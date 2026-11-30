@@ -67,9 +67,12 @@ export const description: INodeProperties[] = [
       { name: 'Cancelled', value: 'cancelled' },
       { name: 'Completed', value: 'completed' },
       { name: 'Failed', value: 'failed' },
+      { name: 'Quota Exceeded', value: 'quota_exceeded' },
       { name: 'Running', value: 'running' },
+      { name: 'Skipped', value: 'skipped' },
     ],
-    description: 'Only return runs with one of these statuses',
+    description:
+      'Only return runs with one of these statuses. Cancelled runs were stopped on purpose, skipped runs ended on their own. Failed and skipped runs include a status_reason.',
   },
 ];
 

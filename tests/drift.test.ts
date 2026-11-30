@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as automations from '../nodes/Resend/actions/automation';
+import { description as listRunsDescription } from '../nodes/Resend/actions/automation/listRuns.operation';
 import * as contacts from '../nodes/Resend/actions/contact';
 import * as contactProperties from '../nodes/Resend/actions/contactProperty';
 import * as email from '../nodes/Resend/actions/email';
@@ -569,6 +570,40 @@ describe('automation drift', () => {
       after: 'run_1',
     });
     expect(result.map((item) => item.json.id)).toEqual(['run_1', 'run_2']);
+  });
+
+  it('offers every run status the API filters by', () => {
+    const status = listRunsDescription.find(
+      (p) => p.name === 'automationRunStatus',
+    );
+    const options = (status?.options ?? []) as Array<{ value: string }>;
+    const values = options.map((o) => o.value);
+    expect(values).toEqual([
+      'cancelled',
+      'completed',
+      'failed',
+      'quota_exceeded',
+      'running',
+      'skipped',
+    ]);
+  });
+
+  it('sends the quota_exceeded and skipped statuses as a filter', async () => {
+    const { context, httpRequest } = createExecuteMock({
+      parameters: {
+        automationId: 'auto_1',
+        returnAll: false,
+        limit: 10,
+        automationRunStatus: ['quota_exceeded', 'skipped'],
+      },
+      responses: [{ data: [], has_more: false }],
+    });
+
+    await automations.execute.call(context, 0, 'listRuns');
+
+    expect(httpRequest.mock.calls[0][1].qs).toMatchObject({
+      status: 'quota_exceeded,skipped',
+    });
   });
 
   it('limits runs to the configured limit', async () => {
