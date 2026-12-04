@@ -5,6 +5,7 @@ import type {
   INodeProperties,
 } from 'n8n-workflow';
 import { apiRequest } from '../../transport';
+import { idempotencyHeaders, idempotencyKeyField } from '../inboxThread/shared';
 
 export const description: INodeProperties[] = [
   {
@@ -87,6 +88,24 @@ export const description: INodeProperties[] = [
     description:
       'An optional object containing custom data to pass to the workflow. This data can be used in template variables and conditions.',
   },
+  {
+    displayName: 'Additional Options',
+    name: 'additionalOptions',
+    type: 'collection',
+    placeholder: 'Add Option',
+    default: {},
+    displayOptions: {
+      show: {
+        resource: ['events'],
+        operation: ['send'],
+      },
+    },
+    options: [
+      idempotencyKeyField(
+        'A unique key, up to 256 characters, to ensure the event is sent only once. Useful for retries to prevent duplicate Automation runs. A retry with the same key, event and contact within 24 hours returns the first successful response and starts no runs. A failed request is not stored, so you can retry it with the same key.',
+      ),
+    ],
+  },
 ];
 
 export async function execute(
@@ -114,7 +133,20 @@ export async function execute(
         : payloadRaw;
   }
 
-  const response = await apiRequest.call(this, 'POST', '/events/send', body);
+  const options = this.getNodeParameter(
+    'additionalOptions',
+    index,
+    {},
+  ) as IDataObject;
+
+  const response = await apiRequest.call(
+    this,
+    'POST',
+    '/events/send',
+    body,
+    undefined,
+    idempotencyHeaders(options),
+  );
 
   return [{ json: response, pairedItem: { item: index } }];
 }
