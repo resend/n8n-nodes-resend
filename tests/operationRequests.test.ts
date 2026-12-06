@@ -1833,6 +1833,21 @@ describe('event send idempotency key', () => {
     });
   });
 
+  it('sends a numeric idempotency key as a string header', async () => {
+    const { context, httpRequest } = createExecuteMock({
+      parameters: {
+        ...sendParameters,
+        additionalOptions: { idempotencyKey: 12345 },
+      },
+    });
+
+    await events.execute.call(context, 0, 'send');
+
+    expect(httpRequest.mock.calls[0][1].headers).toMatchObject({
+      'Idempotency-Key': '12345',
+    });
+  });
+
   it('omits the header when no key is set', async () => {
     const { context, httpRequest } = createExecuteMock({
       parameters: sendParameters,
