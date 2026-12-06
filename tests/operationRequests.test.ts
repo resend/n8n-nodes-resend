@@ -1859,4 +1859,19 @@ describe('event send idempotency key', () => {
       'Idempotency-Key',
     );
   });
+
+  it('omits the header when the key is empty', async () => {
+    const { context, httpRequest } = createExecuteMock({
+      parameters: {
+        ...sendParameters,
+        additionalOptions: { idempotencyKey: '' },
+      },
+    });
+
+    await events.execute.call(context, 0, 'send');
+
+    expect(httpRequest.mock.calls[0][1].headers).not.toHaveProperty(
+      'Idempotency-Key',
+    );
+  });
 });
