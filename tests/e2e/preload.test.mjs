@@ -47,11 +47,12 @@ async function start() {
 }
 
 /**
- * Runs `code` (an ES module) under the preload, with the connect backstop
- * imported first so the preload's guard wraps it. The script reports through
- * `out(value)` (last call wins). Rejects if any connect reached the
- * backstop for a non-loopback host. Resolves to the value, or to
- * `{ value, stderr }` with `withStderr`.
+ * Runs `code` (an ES module) under the preload, with the backstop imported
+ * first. The backstop hooks the raw TCP handle (`tcp_wrap` connect and
+ * connect6) and `dns.lookup`, below every JavaScript layer, and refuses and
+ * records any non-loopback address or name. The script reports through
+ * `out(value)` (last call wins). Rejects if anything reached the backstop.
+ * Resolves to the value, or to `{ value, stderr }` with `withStderr`.
  */
 function run(code, { env = {}, file, withStderr = false } = {}) {
   const prelude = `import { writeSync as __write } from 'node:fs';
@@ -612,17 +613,25 @@ out([
     expect(result).toEqual([true, true, true, false, true]);
   });
 
-  it("warns about the env proxy only when it's on", async () => {
+  it('warns about the env proxy only when Node turns it on', async () => {
     await start();
+    const cases = [
+      [{ NODE_USE_ENV_PROXY: '0' }, false],
+      [{ NODE_USE_ENV_PROXY: '' }, false],
+      [{ NODE_USE_ENV_PROXY: 'true' }, false],
+      [{ NODE_USE_ENV_PROXY: '1' }, true],
+      [{ NODE_OPTIONS: '--use-env-proxy' }, true],
+      [{ NODE_OPTIONS: '--use-env-proxy --no-use-env-proxy' }, false],
+    ];
     const warnings = [];
-    for (const value of ['0', '', '1', 'true']) {
+    for (const [env] of cases) {
       const { stderr } = await run('out(1);', {
-        env: { ...fakeEnv(), NODE_USE_ENV_PROXY: value },
+        env: { ...fakeEnv(), ...env },
         withStderr: true,
       });
       warnings.push(/env proxy is on/.test(stderr));
     }
-    expect(warnings).toEqual([false, false, true, true]);
+    expect(warnings).toEqual(cases.map(([, warns]) => warns));
   });
 
   it('lets fetch read data: and blob: URLs', async () => {
@@ -655,5 +664,89 @@ server.close();
 out([req instanceof Tagged, req.tag(), status, blocked instanceof Tagged, code]);`,
     );
     expect(result).toEqual([true, 'tagged', 200, true, 'E2E_BLOCKED']);
+  });
+});
+
+describe('preload: review round 3', () => {
+  it('checks the host when an adopted TCP handle ignores path', async () => {
+    const { fake } = await start();
+    const result = await run(
+      `import net from 'node:net';
+const code = (socket) => new Promise((ok) => {
+  socket.on('error', (e) => ok(e.code));
+  socket.on('connect', () => ok('CONNECTED'));
+});
+const bound = () =>
+  new net.Socket({ handle: new net.BoundSocket({ host: '127.0.0.1' }) });
+out([
+  await code(bound().connect({ path: '/tmp/e2e-no.sock', host: '192.0.2.77', port: 80 })),
+  await code(bound().connect({ path: '/tmp/e2e-no.sock', host: 'leakbs.invalid', port: 80 })),
+]);`,
+      { env: fakeEnv() },
+    );
+    expect(result).toEqual(['E2E_BLOCKED', 'E2E_BLOCKED']);
+    expect(blockedHosts(fake)).toEqual(['192.0.2.77', 'leakbs.invalid']);
+  });
+
+  it('hands Node the snapshot it checked (getters, Proxies)', async () => {
+    const { fake } = await start();
+    const result = await run(
+      `import net from 'node:net';
+const code = (socket) => new Promise((ok) => {
+  socket.on('error', (e) => ok(e.code));
+  socket.on('connect', () => ok('CONNECTED'));
+});
+let marker;
+{
+  const proto = net.Socket.prototype;
+  const connect = proto.connect;
+  proto.connect = function (x) {
+    marker = Object.getOwnPropertySymbols(x).find((s) => x[s] === true);
+    return this;
+  };
+  net.connect({ path: '/x' });
+  proto.connect = connect;
+}
+const r = [];
+// The first read of path says unix socket, every later one says TCP.
+let reads = 0;
+r.push(await code(new net.Socket().connect({
+  get path() { return reads++ === 0 ? '/tmp/e2e-no.sock' : undefined; },
+  host: 'leakg1.invalid',
+  port: 80,
+})));
+// The other way round: the first read says TCP to a blocked host.
+let flips = 0;
+r.push(await code(new net.Socket().connect({
+  get path() { return flips++ === 0 ? undefined : '/tmp/e2e-no.sock'; },
+  host: 'leakg2.invalid',
+  port: 80,
+})));
+// A Proxy array whose marker read flips from false to true.
+let markerReads = 0;
+const flipping = new Proxy([{ host: 'leaka6.invalid', port: 80 }, null], {
+  get(target, key) {
+    if (key === marker) return markerReads++ > 0;
+    if (key === 'path') return '/tmp/e2e-no.sock';
+    return target[key];
+  },
+});
+r.push(await code(new net.Socket().connect(flipping)));
+// A Proxy array whose marker read flips from true to false.
+let markerReads2 = 0;
+const flipping2 = new Proxy([{ host: 'leaka7.invalid', port: 80 }, null], {
+  get(target, key) {
+    if (key === marker) return markerReads2++ === 0;
+    if (key === 'path') return '/tmp/e2e-no.sock';
+    return target[key];
+  },
+});
+r.push(await code(new net.Socket().connect(flipping2)));
+out(r);`,
+      { env: fakeEnv() },
+    );
+    // Unix-socket readings fail locally (ENOENT); TCP ones are blocked.
+    expect(result).toEqual(['ENOENT', 'E2E_BLOCKED', 'ENOENT', 'E2E_BLOCKED']);
+    expect(blockedHosts(fake)).toEqual(['leaka7.invalid', 'leakg2.invalid']);
   });
 });

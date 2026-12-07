@@ -87,12 +87,17 @@ function readFakeUrl() {
 
 const FAKE = readFakeUrl();
 
+/** The last of `--use-env-proxy` / `--no-use-env-proxy` wins, CLI last. */
+function envProxyFlag() {
+  const flags = [
+    ...(process.env.NODE_OPTIONS ?? '').split(/\s+/),
+    ...process.execArgv,
+  ].filter((arg) => arg === '--use-env-proxy' || arg === '--no-use-env-proxy');
+  return flags.at(-1) === '--use-env-proxy';
+}
+
 function warnAboutEnvProxy() {
-  const flag = '--use-env-proxy';
-  const on =
-    ['1', 'true'].includes(process.env.NODE_USE_ENV_PROXY) ||
-    process.execArgv.includes(flag) ||
-    (process.env.NODE_OPTIONS ?? '').split(/\s+/).includes(flag);
+  const on = process.env.NODE_USE_ENV_PROXY === '1' || envProxyFlag();
   if (!on) return;
   process.stderr.write(
     "[e2e preload] warning: Node's env proxy is on (NODE_USE_ENV_PROXY or " +
@@ -475,34 +480,73 @@ function captureNormalizedMarker() {
 }
 
 const NORMALIZED = captureNormalizedMarker();
+if (NORMALIZED === undefined) {
+  process.stderr.write(
+    "[e2e preload] warning: could not find Node's normalized connect marker; " +
+      'every Socket#connect will be blocked.\n',
+  );
+}
 
 /** Node's `isPipeName`: a string that isn't a number >= 0 is a path. */
 const isPipeName = (value) =>
   typeof value === 'string' && !(Number(value) >= 0);
 
-/** Node's `normalizeArgs`, for the fields the guard reads. */
-function normalizeConnectArgs(args) {
-  const [first] = args;
-  if (args.length === 0) return {};
-  if (first !== null && typeof first === 'object') return first;
-  if (isPipeName(first)) return { path: first };
-  return {
-    port: first,
-    host: args.length > 1 && typeof args[1] === 'string' ? args[1] : undefined,
-  };
+/** Option names `net` and `tls` read, copied even when not enumerable. */
+const CONNECT_KEYS = [
+  'path',
+  'host',
+  'port',
+  'localAddress',
+  'localPort',
+  'family',
+  'hints',
+  'lookup',
+  'autoSelectFamily',
+  'autoSelectFamilyAttemptTimeout',
+  'timeout',
+  'noDelay',
+  'keepAlive',
+  'keepAliveInitialDelay',
+  'blockList',
+  'onread',
+];
+
+/**
+ * A plain copy of a connect options object, each property read exactly
+ * once. Node then acts on this copy, so getters, Proxies and later
+ * mutation can't change what the guard checked.
+ */
+function snapshotOptions(options) {
+  const keys = new Set(CONNECT_KEYS);
+  for (const key in options) keys.add(key);
+  const copy = {};
+  for (const key of keys) {
+    const value = options[key];
+    if (value !== undefined) copy[key] = value;
+  }
+  return copy;
 }
 
 /**
- * The options `Socket#connect` will use, as Node reads its arguments. A
- * pre-normalized array counts only with Node's marker; any other array is
- * an options object. If the marker couldn't be captured, both readings of an
- * array are returned and both must pass.
+ * `[options, callback]` exactly as `Socket#connect` would normalize `args`
+ * (Node's marker or `normalizeArgs`), with the options snapshotted.
  */
-function connectOptions(args) {
+function snapshotConnectArgs(args) {
   const [first] = args;
-  if (!Array.isArray(first)) return [normalizeConnectArgs(args)];
-  if (NORMALIZED === undefined) return [first[0] ?? {}, first];
-  return [first[NORMALIZED] ? (first[0] ?? {}) : first];
+  if (Array.isArray(first) && first[NORMALIZED]) {
+    const callback = first[1];
+    return [snapshotOptions(first[0] ?? {}), callback ?? null];
+  }
+  const last = args.at(-1);
+  const callback = typeof last === 'function' ? last : null;
+  if (args.length === 0) return [{}, callback];
+  if (first !== null && typeof first === 'object') {
+    return [snapshotOptions(first), callback];
+  }
+  if (isPipeName(first)) return [{ path: first }, callback];
+  const options = { port: first };
+  if (args.length > 1 && typeof args[1] === 'string') options.host = args[1];
+  return [options, callback];
 }
 
 const GUARDED = Symbol('e2eLookupGuard');
@@ -520,21 +564,45 @@ function guardLookup(socket) {
   });
 }
 
-/** The transport guard: see the module comment. */
+/** Blocks `socket`: reported now, destroyed with the error next tick. */
+function refuse(socket, host, url) {
+  report(host, url, detectSource());
+  // Queue writes like a connecting socket until the error lands.
+  socket.connecting = true;
+  process.nextTick(() => socket.destroy(blockedError(host)));
+  return socket;
+}
+
+/**
+ * The transport guard: see the module comment. It checks a snapshot of the
+ * arguments and hands Node that same snapshot as pre-normalized arguments.
+ * A `path` is a unix socket only while the socket has no handle yet or a
+ * pipe handle; an adopted TCP handle (`net.BoundSocket`) connects over TCP,
+ * so its host is checked too.
+ */
 function connect(...args) {
-  for (const options of connectOptions(args)) {
-    if (options.path) continue;
-    const host = normalizeHost(options.host || 'localhost');
-    if (isLoopback(host)) continue;
-    const shown = host.includes(':') ? `[${host}]` : host;
-    report(host, `tcp://${shown}:${options.port}`, detectSource());
-    // Queue writes like a connecting socket until the error lands.
-    this.connecting = true;
-    process.nextTick(() => this.destroy(blockedError(host)));
-    return this;
+  if (NORMALIZED === undefined) {
+    return refuse(this, 'unknown', 'tcp://unknown (no connect marker)');
   }
+  let normalized;
+  try {
+    normalized = snapshotConnectArgs(args);
+  } catch {
+    return refuse(this, 'unknown', 'tcp://unknown (unreadable arguments)');
+  }
+  const [options] = normalized;
+  const handle = this._handle;
+  const tcpHandle = Boolean(handle) && typeof handle.connect6 === 'function';
+  if (!options.path || tcpHandle) {
+    const host = normalizeHost(options.host || 'localhost');
+    if (!isLoopback(host)) {
+      const shown = host.includes(':') ? `[${host}]` : host;
+      return refuse(this, host, `tcp://${shown}:${options.port}`);
+    }
+  }
+  normalized[NORMALIZED] = true;
   guardLookup(this);
-  return original.connect.apply(this, args);
+  return original.connect.call(this, normalized);
 }
 
 net.Socket.prototype.connect = connect;
