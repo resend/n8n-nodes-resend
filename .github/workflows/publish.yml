@@ -17,7 +17,7 @@ jobs:
     name: Publish to npm
     runs-on: ubuntu-latest
     environment: npm-publish
-    timeout-minutes: 30
+    timeout-minutes: 60
 
     permissions:
       id-token: write
@@ -49,17 +49,15 @@ jobs:
       - name: Scan with n8n's community package scanner
         run: pnpm run scan
 
+      # npm scans new versions for malware before they show up, which can take
+      # a while. pnpm 12 reports success as soon as npm accepts the upload, so
+      # wait (up to 40 minutes) until the version can actually be installed.
+      # If the wait times out, the upload is still accepted: don't publish the
+      # same version again, just re-run the scan below once it's on npm.
       - name: Publish to npm with provenance
-        run: pnpm publish --provenance --no-git-checks
+        run: pnpm publish --provenance --no-git-checks --publish-wait-timeout 2400000
 
       - name: Scan the published package (provenance and source checks)
         run: |
           version="$(node -p "require('./package.json').version")"
-          for attempt in 1 2 3 4 5 6; do
-            if npm view "n8n-nodes-resend@${version}" version >/dev/null 2>&1; then
-              break
-            fi
-            echo "Waiting for n8n-nodes-resend@${version} on npm (attempt ${attempt})"
-            sleep 20
-          done
           pnpm dlx @n8n/scan-community-package@1.5.0 "n8n-nodes-resend@${version}"
