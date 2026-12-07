@@ -511,6 +511,8 @@ describe('sendResendEmail', () => {
 });
 
 describe('sendAndWaitWebhook', () => {
+  const respondedAt = expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/);
+
   it('records an approval from the query string', async () => {
     const { context, response } = createWebhookMock({
       parameters: { responseType: 'approval' },
@@ -520,11 +522,10 @@ describe('sendAndWaitWebhook', () => {
     const result = await sendAndWaitWebhook.call(context);
 
     expect(result).toEqual({
-      webhookResponse: undefined,
-      workflowData: [[{ json: { data: { approved: true } } }]],
+      webhookResponse: ACTION_RECORDED_PAGE,
+      workflowData: [[{ json: { data: { approved: true, respondedAt } } }]],
     });
-    expect(response.body).toBe(ACTION_RECORDED_PAGE);
-    expect(response.headers['Content-Type']).toBe('text/html');
+    expect(response.body).toBeUndefined();
   });
 
   it('records a disapproval', async () => {
@@ -536,11 +537,53 @@ describe('sendAndWaitWebhook', () => {
     const result = await sendAndWaitWebhook.call(context);
 
     expect(result.workflowData).toEqual([
-      [{ json: { data: { approved: false } } }],
+      [{ json: { data: { approved: false, respondedAt } } }],
     ]);
   });
 
-  it('renders the free text form on GET', async () => {
+  it.each([
+    'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)',
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) SkypeUriPreview Preview/0.5',
+    'Mozilla/5.0 (Windows NT 10.0) AppleWebKit/537.36 Teams/1.6',
+    'python-requests/2.31.0',
+  ])('ignores an approval link opened by a link scanner (%s)', async (ua) => {
+    const { context, response } = createWebhookMock({
+      parameters: { responseType: 'approval' },
+      request: {
+        method: 'GET',
+        query: { approved: 'true' },
+        headers: { 'user-agent': ua },
+      },
+    });
+
+    const result = await sendAndWaitWebhook.call(context);
+
+    expect(result).toEqual({ noWebhookResponse: true });
+    expect(response.statusCode).toBe(200);
+    expect(response.body).toBe('');
+  });
+
+  it('still records an approval from a regular browser', async () => {
+    const { context } = createWebhookMock({
+      parameters: { responseType: 'approval' },
+      request: {
+        method: 'GET',
+        query: { approved: 'true' },
+        headers: {
+          'user-agent':
+            'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15',
+        },
+      },
+    });
+
+    const result = await sendAndWaitWebhook.call(context);
+
+    expect(result.workflowData).toEqual([
+      [{ json: { data: { approved: true, respondedAt } } }],
+    ]);
+  });
+
+  it('renders the free text form on GET, posting back to the URL it was opened from', async () => {
     const { context, response } = createWebhookMock({
       parameters: {
         responseType: 'freeText',
@@ -559,7 +602,9 @@ describe('sendAndWaitWebhook', () => {
     expect(result).toEqual({ noWebhookResponse: true });
     expect(response.body).toContain('<h1>Feedback &lt;b&gt;</h1>');
     expect(response.body).toContain('Line one\nLine two');
-    expect(response.body).toContain('action="https://n8n.test/webhook/form"');
+    expect(response.body).toContain('<form method="POST">');
+    expect(response.body).not.toContain('action=');
+    expect(response.body).not.toContain('https://n8n.test/webhook/form');
     expect(response.body).toContain('<button type="submit">Send</button>');
   });
 
@@ -588,10 +633,11 @@ describe('sendAndWaitWebhook', () => {
 
     const result = await sendAndWaitWebhook.call(context);
 
-    expect(result.workflowData).toEqual([
-      [{ json: { data: { text: 'looks good' } } }],
-    ]);
-    expect(response.body).toBe(ACTION_RECORDED_PAGE);
+    expect(result).toEqual({
+      webhookResponse: ACTION_RECORDED_PAGE,
+      workflowData: [[{ json: { data: { text: 'looks good', respondedAt } } }]],
+    });
+    expect(response.body).toBeUndefined();
   });
 
   it('defaults an empty free text submission to an empty string', async () => {
@@ -602,7 +648,9 @@ describe('sendAndWaitWebhook', () => {
 
     const result = await sendAndWaitWebhook.call(context);
 
-    expect(result.workflowData).toEqual([[{ json: { data: { text: '' } } }]]);
+    expect(result.workflowData).toEqual([
+      [{ json: { data: { text: '', respondedAt } } }],
+    ]);
   });
 });
 

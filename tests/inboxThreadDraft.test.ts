@@ -937,8 +937,8 @@ describe('inbox thread and draft requests', () => {
   });
 
   it('runs inbox-scoped lists once per item', () => {
-    expect([...inboxThreads.execute.listOperations]).toEqual([]);
-    expect([...inboxDrafts.execute.listOperations]).toEqual([]);
+    expect([...inboxThreads.execute.runOnceOperations]).toEqual([]);
+    expect([...inboxDrafts.execute.runOnceOperations]).toEqual([]);
   });
 
   it('pairs listed threads with the item that scoped them', async () => {

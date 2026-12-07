@@ -15,7 +15,6 @@ import * as update from './update.operation';
 export const execute = createOperationRouter(
   {
     send,
-    [SEND_AND_WAIT_OPERATION]: sendAndWait,
     sendBatch,
     retrieve,
     update,
@@ -25,5 +24,5 @@ export const execute = createOperationRouter(
     getAttachment,
     getMetrics,
   },
-  { list },
+  { list, [SEND_AND_WAIT_OPERATION]: sendAndWait },
 );

@@ -325,7 +325,6 @@ function createFreeTextFormPage(
   formTitle: string,
   formDescription: string,
   buttonLabel: string,
-  actionUrl: string,
 ): string {
   return `
 <!DOCTYPE html>
@@ -413,7 +412,7 @@ function createFreeTextFormPage(
 		<div class="card">
 			${formTitle ? `<h1>${escapeHtml(formTitle)}</h1>` : ''}
 			${formDescription ? `<div class="description">${escapeHtml(formDescription)}</div>` : ''}
-			<form method="POST" action="${actionUrl}">
+			<form method="POST">
 				<textarea name="response" placeholder="Enter your response..." required></textarea>
 				<button type="submit">${escapeHtml(buttonLabel)}</button>
 			</form>
@@ -429,6 +428,15 @@ function createFreeTextFormPage(
 	`;
 }
 
+const LINK_SCANNER_USER_AGENT =
+  /bot|crawl|spider|slurp|preview|facebookexternalhit|embedly|skypeuripreview|teams|safelinks|proofpoint|mimecast|barracuda|headlesschrome|python-requests|go-http-client|okhttp|wget|curl\//i;
+
+export function isLinkScanner(userAgent: unknown): boolean {
+  return (
+    typeof userAgent === 'string' && LINK_SCANNER_USER_AGENT.test(userAgent)
+  );
+}
+
 export async function sendAndWaitWebhook(this: IWebhookFunctions) {
   const method = this.getRequestObject().method;
   const res = this.getResponseObject();
@@ -438,21 +446,21 @@ export async function sendAndWaitWebhook(this: IWebhookFunctions) {
     | 'approval'
     | 'freeText';
 
+  if (
+    responseType === 'approval' &&
+    isLinkScanner(req.headers?.['user-agent'])
+  ) {
+    res.status(200).send('');
+    return { noWebhookResponse: true };
+  }
+
   if (responseType === 'freeText') {
     if (method === 'GET') {
       const { formTitle, formDescription, buttonLabel } =
         getFormResponseCustomizations(this);
-      const webhookUrl = this.getNodeWebhookUrl('default') as string;
-
-      const formPage = createFreeTextFormPage(
-        formTitle,
-        formDescription,
-        buttonLabel,
-        webhookUrl,
-      );
 
       res.setHeader('Content-Type', 'text/html');
-      res.send(formPage);
+      res.send(createFreeTextFormPage(formTitle, formDescription, buttonLabel));
 
       return {
         noWebhookResponse: true,
@@ -460,27 +468,33 @@ export async function sendAndWaitWebhook(this: IWebhookFunctions) {
     }
     if (method === 'POST') {
       const body = req.body as { response?: string };
-      const responseText = body.response || '';
-
-      res.setHeader('Content-Type', 'text/html');
-      res.send(ACTION_RECORDED_PAGE);
 
       return {
-        webhookResponse: undefined,
-        workflowData: [[{ json: { data: { text: responseText } } }]],
+        webhookResponse: ACTION_RECORDED_PAGE,
+        workflowData: [
+          [
+            {
+              json: {
+                data: {
+                  text: body?.response ?? '',
+                  respondedAt: new Date().toISOString(),
+                },
+              },
+            },
+          ],
+        ],
       };
     }
   }
 
-  const query = req.query as { approved: 'false' | 'true' };
+  const query = req.query as { approved?: 'false' | 'true' };
   const approved = query.approved === 'true';
 
-  res.setHeader('Content-Type', 'text/html');
-  res.send(ACTION_RECORDED_PAGE);
-
   return {
-    webhookResponse: undefined,
-    workflowData: [[{ json: { data: { approved } } }]],
+    webhookResponse: ACTION_RECORDED_PAGE,
+    workflowData: [
+      [{ json: { data: { approved, respondedAt: new Date().toISOString() } } }],
+    ],
   };
 }
 

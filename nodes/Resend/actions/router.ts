@@ -55,12 +55,13 @@ const REMOVED_TRACKING_DOMAIN_OPERATIONS = new Set([
   'verifyTrackingDomain',
 ]);
 
-function isListOperationAt(this: IExecuteFunctions, index: number): boolean {
+function isRunOnceOperationAt(this: IExecuteFunctions, index: number): boolean {
   try {
     const resource = this.getNodeParameter('resource', index) as string;
     const operation = this.getNodeParameter('operation', index, '') as string;
     return (
-      resourceModules[resource]?.execute.listOperations.has(operation) ?? false
+      resourceModules[resource]?.execute.runOnceOperations.has(operation) ??
+      false
     );
   } catch {
     return false;
@@ -73,13 +74,14 @@ export async function router(
   const items = this.getInputData();
   const returnData: INodeExecutionData[] = [];
 
-  // List operations have no per-item input: they resolve their parameters at
-  // item index 0 and return a whole collection, so running them once per input
+  // Run-once operations have no per-item input: list operations resolve their
+  // parameters at item index 0 and return a whole collection, and Send and Wait
+  // sends one email and pauses the execution once. Running them once per input
   // item would repeat the same API calls and emit duplicate output rows. Item 0
-  // decides: if its `resource`/`operation` resolve to a list operation, only
+  // decides: if its `resource`/`operation` resolve to a run-once operation, only
   // item 0 is executed. Otherwise every item runs with its own resolved
   // `resource`/`operation`.
-  const itemCount = isListOperationAt.call(this, 0) ? 1 : items.length;
+  const itemCount = isRunOnceOperationAt.call(this, 0) ? 1 : items.length;
 
   for (let i = 0; i < itemCount; i++) {
     try {
