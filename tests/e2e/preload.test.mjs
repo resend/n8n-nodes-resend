@@ -11,7 +11,17 @@ const { spec } = loadSpec();
 const PRELOAD = resolve(import.meta.dirname, '../../e2e/preload.mjs');
 /** `E2E_PRELOAD_NODE` runs the children on another Node (n8n's Node 24). */
 const NODE = process.env.E2E_PRELOAD_NODE || process.execPath;
+const BACKSTOP = resolve(import.meta.dirname, 'helpers/connect-backstop.mjs');
 const KEY = 're_preload_0001';
+const PROXY_VARS = [
+  'NODE_USE_ENV_PROXY',
+  'HTTP_PROXY',
+  'HTTPS_PROXY',
+  'NO_PROXY',
+  'http_proxy',
+  'https_proxy',
+  'no_proxy',
+];
 
 let server;
 let tempDir;
@@ -37,11 +47,16 @@ async function start() {
 }
 
 /**
- * Runs `code` (an ES module) under the preload. It reports through
- * `out(value)`, which prints one JSON line; resolves to the last one.
+ * Runs `code` (an ES module) under the preload, with the connect backstop
+ * imported first so the preload's guard wraps it. The script reports through
+ * `out(value)` (last call wins). Rejects if any connect reached the
+ * backstop for a non-loopback host. Resolves to the value, or to
+ * `{ value, stderr }` with `withStderr`.
  */
-function run(code, { env = {}, file } = {}) {
-  const prelude = `globalThis.out = (v) => console.log(JSON.stringify(v));
+function run(code, { env = {}, file, withStderr = false } = {}) {
+  const prelude = `import { writeSync as __write } from 'node:fs';
+globalThis.out = (v) => { globalThis.__out = v; };
+process.on('exit', () => __write(1, JSON.stringify({ value: globalThis.__out, leaks: globalThis.__leaks }) + '\\n'));
 globalThis.KEY = ${JSON.stringify(KEY)};
 globalThis.readAll = (res) => new Promise((ok, fail) => {
   const chunks = [];
@@ -49,14 +64,16 @@ globalThis.readAll = (res) => new Promise((ok, fail) => {
   res.on('end', () => ok(Buffer.concat(chunks).toString('utf8')));
   res.on('error', fail);
 });\n`;
-  const args = ['--import', PRELOAD];
+  const args = ['--import', BACKSTOP, '--import', PRELOAD];
   if (file) {
     writeFileSync(file, prelude + code);
     args.push(file);
   } else {
     args.push('--input-type=module', '-e', prelude + code);
   }
-  const childEnv = { ...process.env, ...env };
+  const childEnv = { ...process.env };
+  for (const name of PROXY_VARS) delete childEnv[name];
+  Object.assign(childEnv, env);
   for (const [name, value] of Object.entries(childEnv)) {
     if (value === undefined) delete childEnv[name];
   }
@@ -78,7 +95,12 @@ globalThis.readAll = (res) => new Promise((ok, fail) => {
         fail(new Error(`child exited ${code}\n${stdout}\n${stderr}`));
         return;
       }
-      done(JSON.parse(lines.at(-1)));
+      const { value, leaks } = JSON.parse(lines.at(-1));
+      if (leaks.length > 0) {
+        fail(new Error(`connects got past the guard: ${leaks.join(', ')}`));
+        return;
+      }
+      done(withStderr ? { value, stderr } : value);
     });
   });
 }
@@ -309,5 +331,227 @@ https.get('https://api.resend.com/topics').on('error', (e) => out(e.message));`,
       { env: { E2E_FAKE_URL: 'http://example.org:8080' } },
     );
     expect(result).toBe('E2E blocked request to api.resend.com');
+  });
+});
+
+/** Helpers for the scripts below: a status line or an error code. */
+const RESULT = `import http from 'node:http';
+import https from 'node:https';
+const outcome = (req) => new Promise((ok) => {
+  req.on('response', async (res) => ok(res.statusCode + ' ' + await readAll(res)));
+  req.on('error', (e) => ok(e.code + ' ' + e.message));
+});
+const sent = (req) => { const p = outcome(req); req.end(); return p; };
+const auth = { authorization: 'Bearer ' + KEY };
+`;
+const blockedHosts = (fake) => fake.blocked.map((b) => b.host).sort();
+
+describe('preload: bypasses closed in review round 1', () => {
+  it('absolute-form paths pass only when connection and target are loopback', async () => {
+    const { fake } = await start();
+    const result = await run(
+      `${RESULT}
+const port = new URL(process.env.E2E_FAKE_URL).port;
+out([
+  await sent(http.request({ hostname: 'proxy3.invalid', port: 3128, path: 'http://localhost:5678/x' })),
+  await sent(http.request({ hostname: '127.0.0.1', port: 3128, path: 'http://leak3.invalid/x' })),
+  await sent(http.request({ hostname: 'proxy3.invalid', port: 3128, path: 'https://API.resend.com./topics?limit=7', headers: auth })),
+  await sent(http.request({ hostname: '127.0.0.1', port, path: 'http://[::1]:' + port + '/topics?limit=8', headers: auth })),
+]);`,
+      { env: fakeEnv() },
+    );
+    expect(result).toEqual([
+      'E2E_BLOCKED E2E blocked request to proxy3.invalid',
+      'E2E_BLOCKED E2E blocked request to leak3.invalid',
+      expect.stringMatching(/^200 /),
+      expect.stringMatching(/^200 /),
+    ]);
+    expect(fake.records.map((r) => r.query.limit)).toEqual(['7', '8']);
+    expect(blockedHosts(fake)).toEqual(['leak3.invalid', 'proxy3.invalid']);
+  });
+
+  it('a falsy socketPath does not bypass the patch', async () => {
+    const { fake } = await start();
+    const result = await run(
+      `${RESULT}
+out([
+  await sent(http.request({ hostname: 'leak1.invalid', socketPath: null })),
+  await sent(http.request({ hostname: 'leak2.invalid', socketPath: '' })),
+]);`,
+      { env: fakeEnv() },
+    );
+    expect(result).toEqual([
+      'E2E_BLOCKED E2E blocked request to leak1.invalid',
+      'E2E_BLOCKED E2E blocked request to leak2.invalid',
+    ]);
+    expect(blockedHosts(fake)).toEqual(['leak1.invalid', 'leak2.invalid']);
+  });
+
+  it("Node's env proxy carries nothing off the machine", async () => {
+    const { fake } = await start();
+    const proxy = 'http://proxy9.invalid:3128';
+    const { value, stderr } = await run(
+      `${RESULT}
+const seen = [
+  (await sent(https.request('https://api.resend.com/topics', { headers: auth }))).slice(0, 3),
+  (await sent(http.request(process.env.E2E_FAKE_URL + '/topics', { headers: auth }))).slice(0, 3),
+  await sent(https.request('https://example.invalid/')),
+];
+try {
+  const res = await fetch('https://api.resend.com/topics', { headers: auth });
+  seen.push('fetch ' + res.status);
+} catch (error) {
+  seen.push('fetch ' + (error.cause?.code ?? error.code));
+}
+await new Promise((ok) => setTimeout(ok, 100));
+out(seen);`,
+      {
+        env: {
+          ...fakeEnv(),
+          NODE_USE_ENV_PROXY: '1',
+          HTTP_PROXY: proxy,
+          HTTPS_PROXY: proxy,
+        },
+        withStderr: true,
+      },
+    );
+    expect(value.slice(0, 3)).toEqual([
+      '200',
+      '200',
+      'E2E_BLOCKED E2E blocked request to example.invalid',
+    ]);
+    // fetch goes through undici's env proxy: the guard stops it.
+    expect(value[3]).toBe('fetch E2E_BLOCKED');
+    expect(blockedHosts(fake)).toContain('proxy9.invalid');
+    expect(stderr.match(/env proxy is on/g)).toHaveLength(1);
+    expect(fake.records.filter((r) => r.path === '/topics')).toHaveLength(2);
+    expect(blockedHosts(fake)).toContain('example.invalid');
+    expect(blockedHosts(fake).every((h) => !h.endsWith('resend.com'))).toBe(
+      true,
+    );
+  });
+
+  it('the transport guard stops every other way out', async () => {
+    const { fake } = await start();
+    const result = await run(
+      `${RESULT}
+import net from 'node:net';
+import tls from 'node:tls';
+import http2 from 'node:http2';
+const code = (emitter) => new Promise((ok) => emitter.on('error', (e) => ok(e.code)));
+class UrlLike {
+  get href() { return 'http://leak5.invalid/'; }
+  get protocol() { return 'http:'; }
+  get hostname() { return 'leak5.invalid'; }
+  get pathname() { return '/'; }
+  get search() { return ''; }
+  get port() { return ''; }
+  get hash() { return ''; }
+  get username() { return ''; }
+  get password() { return ''; }
+}
+const redirector = http.createServer((q, s) => {
+  s.writeHead(302, { location: 'http://leak7.invalid/' });
+  s.end();
+});
+await new Promise((ok) => redirector.listen(0, '127.0.0.1', ok));
+const r = {};
+const ctor = new http.ClientRequest('http://leak6.invalid/');
+r.instance = ctor instanceof http.ClientRequest;
+r.ctor = await sent(ctor);
+r.urlLike = await sent(http.request(new UrlLike()));
+try {
+  await fetch('http://127.0.0.1:' + redirector.address().port + '/');
+  r.fetchRedirect = 'no error';
+} catch (error) {
+  r.fetchRedirect = error.cause?.code ?? error.code;
+}
+redirector.close();
+r.webSocket = await new Promise((ok) => {
+  const ws = new WebSocket('ws://leak8.invalid/');
+  ws.onerror = () => ok('error');
+  ws.onopen = () => ok('open');
+});
+r.net = await code(net.connect(80, 'leak9.invalid'));
+r.tls = await code(tls.connect({ host: 'leak10.invalid', port: 443 }));
+r.http2 = await code(http2.connect('https://leak11.invalid'));
+r.lookup = await code(net.connect({
+  host: 'localhost',
+  port: 1,
+  lookup: (host, options, cb) =>
+    options.all ? cb(null, [{ address: '192.0.2.1', family: 4 }]) : cb(null, '192.0.2.1', 4),
+}));
+await new Promise((ok) => setTimeout(ok, 100));
+out(r);`,
+      { env: fakeEnv() },
+    );
+    expect(result).toEqual({
+      instance: true,
+      ctor: 'E2E_BLOCKED E2E blocked request to leak6.invalid',
+      urlLike: 'E2E_BLOCKED E2E blocked request to leak5.invalid',
+      fetchRedirect: 'E2E_BLOCKED',
+      webSocket: 'error',
+      net: 'E2E_BLOCKED',
+      tls: 'E2E_BLOCKED',
+      http2: 'E2E_BLOCKED',
+      lookup: 'E2E_BLOCKED',
+    });
+    expect(blockedHosts(fake)).toEqual(
+      expect.arrayContaining([
+        '192.0.2.1',
+        'leak10.invalid',
+        'leak11.invalid',
+        'leak5.invalid',
+        'leak6.invalid',
+        'leak7.invalid',
+        'leak8.invalid',
+        'leak9.invalid',
+      ]),
+    );
+  });
+
+  it('fails closed on input it cannot parse', async () => {
+    const result = await run(
+      `import http from 'node:http';
+const r = [];
+try { http.request('not a url'); r.push('no throw'); } catch (e) { r.push(e.code); }
+try { new http.ClientRequest('::'); r.push('no throw'); } catch (e) { r.push(e.code); }
+try { await fetch('nope'); r.push('no reject'); } catch (e) { r.push(e.name); }
+out(r);`,
+    );
+    expect(result).toEqual(['ERR_INVALID_URL', 'ERR_INVALID_URL', 'TypeError']);
+  });
+
+  it('passes loopback through for ::1 and [::1]', async () => {
+    const result = await run(
+      `${RESULT}
+const server = http.createServer((q, s) => s.end('v6 ' + q.url));
+await new Promise((ok) => server.listen(0, '::1', ok));
+const { port } = server.address();
+const r = [
+  await sent(http.request('http://[::1]:' + port + '/a')),
+  await sent(http.request({ hostname: '::1', port, path: '/b' })),
+  await (await fetch('http://[::1]:' + port + '/c')).text(),
+];
+server.close();
+out(r);`,
+    );
+    expect(result).toEqual(['200 v6 /a', '200 v6 /b', 'v6 /c']);
+  });
+
+  it('supports the (url, callback) call form', async () => {
+    await start();
+    const result = await run(
+      `import http from 'node:http';
+import https from 'node:https';
+const status = (fn) => new Promise((ok) => fn((res) => { res.resume(); ok(res.statusCode); }));
+out([
+  await status((cb) => https.request('https://api.resend.com/topics', cb).end()),
+  await status((cb) => http.get(process.env.E2E_FAKE_URL + '/topics', cb)),
+]);`,
+      { env: fakeEnv() },
+    );
+    // No key: the fake answers 401, which proves both requests reached it.
+    expect(result).toEqual([401, 401]);
   });
 });
