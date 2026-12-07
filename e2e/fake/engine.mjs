@@ -551,8 +551,21 @@ export function createFake({
             ? { ...ctx, params: { ...ctx.params, ...overrideParams } }
             : ctx,
         ),
-      emit(type, data) {
-        account.events.push({ type, created_at: account.clock.iso(), data });
+      /**
+       * Adds an event to `account.events`, stamped now, or at `at` (ISO or
+       * ms) for one that happened earlier, such as a scheduled email whose
+       * time the clock jumped past.
+       */
+      emit(type, data, { at } = {}) {
+        const created = at === undefined ? account.clock.now() : at;
+        if (Number.isNaN(new Date(created).getTime())) {
+          throw new Error(`emit ${type}: at ${JSON.stringify(at)} is no date`);
+        }
+        account.events.push({
+          type,
+          created_at: new Date(created).toISOString(),
+          data,
+        });
       },
     };
     const override = overrides[route.key];

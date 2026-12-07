@@ -180,6 +180,69 @@ function validateSetup(c) {
   return problems;
 }
 
+const KNOWN_ISSUE_KEYS = ['issue', 'match'];
+
+/**
+ * Problems with a case's `knownIssue`: a non-empty string, or
+ * `{ issue, match? }` with `match` a RegExp.
+ */
+function validateKnownIssue(known) {
+  if (known === undefined) return [];
+  if (typeof known === 'string') {
+    return known.trim() ? [] : ['knownIssue is an empty string'];
+  }
+  if (!isObject(known) || known instanceof RegExp) {
+    return ['knownIssue must be a string or { issue, match }'];
+  }
+  const problems = [];
+  for (const key of Object.keys(known)) {
+    if (!KNOWN_ISSUE_KEYS.includes(key)) {
+      problems.push(
+        `unknown knownIssue key ${quote(key)} (known: ${KNOWN_ISSUE_KEYS.join(', ')})`,
+      );
+    }
+  }
+  if (typeof known.issue !== 'string' || !known.issue.trim()) {
+    problems.push('knownIssue.issue must be a non-empty string');
+  }
+  if (known.match !== undefined && !(known.match instanceof RegExp)) {
+    problems.push('knownIssue.match must be a RegExp');
+  }
+  return problems;
+}
+
+/** A case's `knownIssue` as `{ issue, match? }`; undefined without one. */
+export function knownIssueOf(c) {
+  const known = c?.knownIssue;
+  if (known === undefined) return undefined;
+  return typeof known === 'string' ? { issue: known } : known;
+}
+
+/**
+ * Whether the case's known issue excuses `failure`: every failure when it
+ * has no `match`, otherwise those whose message matches `match`.
+ */
+export function isKnownFailure(c, failure) {
+  const known = knownIssueOf(c);
+  if (!known) return false;
+  if (!known.match) return true;
+  // `search` ignores `lastIndex`, so a /g RegExp answers the same each time.
+  return String(failure.message ?? '').search(known.match) !== -1;
+}
+
+/**
+ * A checked case's status. A case error wins. A case with a known issue
+ * is `known-issue` when the known issue excuses every failure,
+ * `fixed-known-issue` with no failure, and `failed` when any failure isn't
+ * excused; any other case is `passed` or `failed`.
+ */
+export function caseStatus(c, failures) {
+  if (failures.some((f) => f.kind === 'case-error')) return 'case-error';
+  if (!knownIssueOf(c)) return failures.length ? 'failed' : 'passed';
+  if (failures.length === 0) return 'fixed-known-issue';
+  return failures.every((f) => isKnownFailure(c, f)) ? 'known-issue' : 'failed';
+}
+
 /**
  * What `fake.createAccount` gets for a case: its `setup`, with the engine
  * keys (`rateLimit`, `quota`, `faults`) from the top level or from `setup`
@@ -210,6 +273,7 @@ export function validateCase(c, operationsAt) {
   if (c.credential !== undefined && !CREDENTIALS.includes(c.credential)) {
     problems.push(`unknown credential ${quote(c.credential)}`);
   }
+  problems.push(...validateKnownIssue(c.knownIssue));
   problems.push(...validateSetup(c));
   if (kind === 'server') {
     if (typeof c.run !== 'function') problems.push('a server case needs run()');

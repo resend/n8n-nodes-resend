@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { fromStep, ref, rl } from '../_helpers.mjs';
-import { MISSING_ID, send } from './_common.mjs';
+import { fromStep, MISSING_ID, ref, rl } from '../_helpers.mjs';
+import { send } from './_common.mjs';
 
 // The fake clock starts at 2026-01-15T10:00:00.000Z (a Thursday), so every
 // time here is fixed; n8n's own `$now` is the real date.

@@ -116,6 +116,15 @@ function checkAttachments(attachments) {
 function prepareEmail(ctx, body) {
   let email = { ...body };
   if (email.template !== undefined) {
+    // The spec: with a template, "do not include html or text".
+    // unverified: that Resend answers 422, and its wording.
+    if (email.html !== undefined || email.text !== undefined) {
+      return {
+        error: validationError(
+          'The `html` and `text` fields cannot be used with `template`.',
+        ),
+      };
+    }
     const applied = applyTemplate(ctx.store, email);
     if (applied.error) return applied;
     email = applied.email;
@@ -257,6 +266,8 @@ const handlers = {
       if (failed) return failed.error;
     }
     const good = prepared.filter((p) => !p.error);
+    // unverified: a permissive batch counts only the emails it sends
+    // against the quota.
     const quota = quotaError(ctx.account, good.length);
     if (quota) return quota;
     const data = good.map((p) => deliver(ctx, p.email));
@@ -325,6 +336,7 @@ const handlers = {
     if (error) return error;
     const path = `/emails/${email.id}/attachments`;
     // Newest-first paging over the reversed list keeps the send order.
+    // unverified: that Resend lists an email's attachments in send order.
     return listReply(ctx.query, [...email.attachments].reverse(), (a) =>
       attachmentView(ctx, a, path),
     );
@@ -353,7 +365,7 @@ export const overrides = Object.fromEntries(
   Object.entries(handlers).map(([key, handler]) => [
     key,
     (ctx) => {
-      settleEmails(ctx);
+      settleEmails(ctx.account, ctx);
       return handler(ctx);
     },
   ]),

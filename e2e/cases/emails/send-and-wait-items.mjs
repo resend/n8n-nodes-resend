@@ -3,8 +3,13 @@ import { FROM } from './_common.mjs';
 
 export default {
   name: 'emails: Send and Wait with 3 input items sends 1 email',
-  knownIssue:
-    'pending: Send and Wait sends its email without the n8n-nodes-resend User-Agent',
+  knownIssue: {
+    issue:
+      'pending: Send and Wait sends its email without the n8n-nodes-resend User-Agent',
+    // Only the runner's user-agent invariant is excused; any other failure
+    // (a second request, a wrong body) still fails the case.
+    match: /^\d+ request\(s\) without the n8n-nodes-resend user agent/,
+  },
   steps: [
     {
       name: 'Send and wait',

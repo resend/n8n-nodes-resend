@@ -18,7 +18,13 @@ import { join } from 'node:path';
 import { createFake } from './fake/engine.mjs';
 import { listen } from './fake/server.mjs';
 import { failingBlocked, summarizeBlocked } from './runner/blocked.mjs';
-import { accountSetup, loadCases } from './runner/cases.mjs';
+import {
+  accountSetup,
+  caseStatus,
+  isKnownFailure,
+  knownIssueOf,
+  loadCases,
+} from './runner/cases.mjs';
 import { readExecution, waitForPublished } from './runner/executions.mjs';
 import { checkCase } from './runner/expect.mjs';
 import {
@@ -160,13 +166,6 @@ async function pool(items, limit, fn) {
   );
 }
 
-function statusOf(c, failures) {
-  if (failures.some((f) => f.kind === 'case-error')) return 'case-error';
-  if (c.knownIssue)
-    return failures.length ? 'known-issue' : 'fixed-known-issue';
-  return failures.length ? 'failed' : 'passed';
-}
-
 /** Step results trimmed for the report. */
 const stepsForReport = (execution) =>
   Object.fromEntries(
@@ -189,7 +188,11 @@ function prepareCase(fake, entry, ci) {
     failures: [],
     requests: [],
   };
-  if (entry.case?.knownIssue) result.knownIssue = entry.case.knownIssue;
+  const known = knownIssueOf(entry.case);
+  if (known) {
+    result.knownIssue = known.issue;
+    if (known.match) result.knownIssueMatch = String(known.match);
+  }
   const caseError = (message) => {
     result.status = 'case-error';
     result.failures.push({ kind: 'case-error', message });
@@ -631,7 +634,10 @@ async function runOne(ctx, base, entry) {
       blocked: fake.blocked.slice(blockedFrom),
       account,
     });
-    result.status = statusOf(c, result.failures);
+    result.status = caseStatus(c, result.failures);
+    for (const failure of result.failures) {
+      if (isKnownFailure(c, failure)) failure.known = true;
+    }
     if (result.status !== 'passed') result.steps = stepsForReport(execution);
   }
   const mark =

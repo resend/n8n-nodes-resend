@@ -4,7 +4,11 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createFake } from '../../e2e/fake/engine.mjs';
-import { accountSetup, loadCases } from '../../e2e/runner/cases.mjs';
+import {
+  accountSetup,
+  caseStatus,
+  loadCases,
+} from '../../e2e/runner/cases.mjs';
 import { loadSpec } from '../../e2e/spec/load.mjs';
 import { Resend } from '../../nodes/Resend/Resend.node';
 
@@ -271,6 +275,47 @@ describe('loadCases', () => {
     }
   });
 
+  it('takes knownIssue as a string or { issue, match }', async () => {
+    const sub = mkdtempSync(join(tmpdir(), 'e2e-cases-known-'));
+    const withKnown = (name, source) =>
+      [
+        `const c = ${JSON.stringify({ ...valid, name })};`,
+        `c.knownIssue = ${source};`,
+        'export default c;',
+      ].join('\n');
+    const files = {
+      'string.mjs': "'pending: x'",
+      'object.mjs': "{ issue: 'pending: x', match: /user agent/i }",
+      'no-match.mjs': "{ issue: 'pending: x' }",
+      'empty.mjs': "''",
+      'number.mjs': '42',
+      'no-issue.mjs': '{ match: /x/ }',
+      'text-match.mjs': "{ issue: 'pending: x', match: 'agent' }",
+      'typo.mjs': "{ issue: 'pending: x', matches: /x/ }",
+    };
+    try {
+      for (const [file, source] of Object.entries(files)) {
+        writeFileSync(join(sub, file), withKnown(file, source));
+      }
+      const results = await loadCases(sub, { description });
+      const errorOf = (file) => results.find((r) => r.file === file).error;
+      expect(errorOf('string.mjs')).toBeUndefined();
+      expect(errorOf('object.mjs')).toBeUndefined();
+      expect(errorOf('no-match.mjs')).toBeUndefined();
+      expect(errorOf('empty.mjs')).toMatch(/knownIssue/);
+      expect(errorOf('number.mjs')).toMatch(
+        /knownIssue must be a string or \{ issue, match \}/,
+      );
+      expect(errorOf('no-issue.mjs')).toMatch(/knownIssue\.issue/);
+      expect(errorOf('text-match.mjs')).toMatch(
+        /knownIssue\.match must be a RegExp/,
+      );
+      expect(errorOf('typo.mjs')).toMatch(/unknown knownIssue key "matches"/);
+    } finally {
+      rmSync(sub, { recursive: true, force: true });
+    }
+  });
+
   it('rejects a fromStep that names a step the case lacks', async () => {
     const sub = mkdtempSync(join(tmpdir(), 'e2e-cases-ref-'));
     const helpers = pathToFileURL(
@@ -339,5 +384,56 @@ describe('accountSetup', () => {
       quota: undefined,
       faults: [],
     });
+  });
+});
+
+describe('caseStatus', () => {
+  const failure = (kind, message) => ({ kind, message });
+  const agent = failure(
+    'invariant',
+    '1 request(s) without the n8n-nodes-resend user agent (first: POST /emails sent "n8n")',
+  );
+  const count = failure(
+    'request',
+    'expected 1 POST /emails (step "Send and wait") request(s), got 3',
+  );
+  const matching = {
+    knownIssue: {
+      issue: 'pending: no user agent',
+      match: /without the n8n-nodes-resend user agent/,
+    },
+  };
+
+  it('passes or fails a case without a known issue', () => {
+    expect(caseStatus({}, [])).toBe('passed');
+    expect(caseStatus({}, [count])).toBe('failed');
+  });
+
+  it('a known issue without match excuses every failure', () => {
+    for (const knownIssue of ['pending: x', { issue: 'pending: x' }]) {
+      expect(caseStatus({ knownIssue }, [agent, count])).toBe('known-issue');
+      expect(caseStatus({ knownIssue }, [])).toBe('fixed-known-issue');
+    }
+  });
+
+  it('with match, excuses only the failures whose message matches', () => {
+    expect(caseStatus(matching, [agent])).toBe('known-issue');
+    expect(caseStatus(matching, [agent, count])).toBe('failed');
+    expect(caseStatus(matching, [count])).toBe('failed');
+    expect(caseStatus(matching, [])).toBe('fixed-known-issue');
+  });
+
+  it('gives the same answer every time for a global match', () => {
+    const c = { knownIssue: { issue: 'pending: x', match: /user agent/g } };
+    expect(caseStatus(c, [agent, agent])).toBe('known-issue');
+    expect(caseStatus(c, [agent, agent])).toBe('known-issue');
+  });
+
+  it('a case error wins over a known issue', () => {
+    const error = failure('case-error', 'the fake rejected the case setup');
+    expect(caseStatus({ knownIssue: 'pending: x' }, [error])).toBe(
+      'case-error',
+    );
+    expect(caseStatus(matching, [error])).toBe('case-error');
   });
 });

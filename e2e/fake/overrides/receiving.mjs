@@ -190,6 +190,8 @@ const handlers = {
     const email = ctx.store.collection(RECEIVED).get(ctx.params.email_id);
     if (!email) return emailMissing();
     const path = `/emails/receiving/${email.id}/attachments`;
+    // Newest-first paging over the reversed list keeps the setup's order.
+    // unverified: that Resend lists an email's attachments in that order.
     return listReply(ctx.query, [...email.attachments].reverse(), (a) =>
       attachmentView(ctx, a, path),
     );

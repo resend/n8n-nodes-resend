@@ -3,6 +3,13 @@
  */
 export { absent, any, fromStep } from '../runner/expect.mjs';
 
+/** A UUID nothing in a fake account has. */
+export const MISSING_ID = '00000000-0000-4000-8000-000000000000';
+
+/** A 1×1 PNG, base64. */
+export const PIXEL =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
 /** A resource locator in `id` mode, the way the node's id fields take it. */
 export const rl = (value) => ({ __rl: true, mode: 'id', value });
 

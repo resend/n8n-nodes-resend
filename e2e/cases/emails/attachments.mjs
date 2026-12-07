@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict';
-import { any, fromStep, ref, rl, textFile } from '../_helpers.mjs';
-import { MISSING_ID, send } from './_common.mjs';
+import {
+  any,
+  fromStep,
+  MISSING_ID,
+  PIXEL,
+  ref,
+  rl,
+  textFile,
+} from '../_helpers.mjs';
+import { send } from './_common.mjs';
 
 const NOTE = 'e2e attachment body';
-/** A 1×1 PNG. */
-const PIXEL =
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 const emailId = rl(ref('Send with attachments'));
 
 export default {

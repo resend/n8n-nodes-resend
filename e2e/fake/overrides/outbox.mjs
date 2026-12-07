@@ -274,6 +274,9 @@ export const createdBetween = (account, from, to) =>
  * A 429 `daily_quota_exceeded` when sending `count` more emails today (UTC,
  * on the account clock) would pass `quota.daily`; undefined otherwise.
  */
+// unverified: that the quota window is the UTC day (resetting at UTC
+// midnight), that the 429 carries `retry-after` with the seconds until
+// then, and the message's wording.
 export function quotaError(account, count) {
   const daily = account.config.quota?.daily;
   if (daily === undefined) return undefined;
@@ -400,6 +403,9 @@ const SUPPRESSED = {
 };
 
 /** The events each outcome emits, in order, with extra event data. */
+// unverified: the sequences — Resend documents which event each test
+// address ends in, not that `sent` comes first, that a complaint follows
+// `delivered`, or that a suppressed email emits nothing else.
 const OUTCOME_EVENTS = {
   delivered: [['email.sent'], ['email.delivered']],
   bounced: [['email.sent'], ['email.bounced', { bounce: BOUNCE }]],
@@ -451,13 +457,25 @@ function eventData(email) {
 }
 
 /**
+ * Emits an email's outcome events through `ctx.emit`, stamped now or at
+ * `at`, and sets its `last_event`.
+ */
+function emitOutcome(ctx, email, at) {
+  const outcome = outcomeOf(email);
+  for (const [type, extra] of OUTCOME_EVENTS[outcome]) {
+    ctx.emit(type, { ...eventData(email), ...extra }, { at });
+  }
+  email.last_event = outcome;
+}
+
+/**
  * Emits what happens to an email through `ctx.emit` (into
  * `account.events`) and sets its `last_event`: `email.scheduled` while its
- * time is ahead; otherwise its outcome — `email.sent` then
- * `email.delivered` (`delivered@resend.dev` and any other address),
- * `email.bounced` (`bounced@`), `email.complained` (`complained@`), or
- * only `email.suppressed` (`suppressed@`). `ctx` needs `account` and
- * `emit`.
+ * time is ahead (`settleEmails` sends it later); otherwise its outcome —
+ * `email.sent` then `email.delivered` (`delivered@resend.dev` and any
+ * other address), `email.bounced` (`bounced@`), `email.complained`
+ * (`complained@`), or only `email.suppressed` (`suppressed@`). `ctx` needs
+ * `account` and `emit`.
  */
 export function emitEmailEvents(ctx, email) {
   const now = ctx.account.clock.now();
@@ -466,24 +484,28 @@ export function emitEmailEvents(ctx, email) {
     ctx.emit('email.scheduled', eventData(email));
     return;
   }
-  const outcome = outcomeOf(email);
-  for (const [type, extra] of OUTCOME_EVENTS[outcome]) {
-    ctx.emit(type, { ...eventData(email), ...extra });
-  }
-  email.last_event = outcome;
+  emitOutcome(ctx, email);
 }
 
-/** Sends the scheduled emails whose time the account clock has passed. */
-export function settleEmails(ctx) {
-  const now = ctx.account.clock.now();
-  const due = ctx.account.outbox
+/**
+ * Sends the account's scheduled emails whose time its clock has passed,
+ * oldest first, their events stamped with the scheduled time, not the
+ * moment they are settled (so `account.events` is in emit order, which is
+ * not always `created_at` order). Every emails override calls it first;
+ * an area that reads `account.events` (broadcasts, webhooks) calls it
+ * before reading. `ctx` needs `emit(type, data, { at })`, as an
+ * override's has.
+ */
+export function settleEmails(account, ctx) {
+  const now = account.clock.now();
+  const due = account.outbox
     .filter(
       (email) =>
         email.last_event === 'scheduled' &&
         Date.parse(email.scheduled_at) <= now,
     )
     .sort((a, b) => Date.parse(a.scheduled_at) - Date.parse(b.scheduled_at));
-  for (const email of due) emitEmailEvents(ctx, email);
+  for (const email of due) emitOutcome(ctx, email, email.scheduled_at);
 }
 
 /** The email with `id` in the outbox. */

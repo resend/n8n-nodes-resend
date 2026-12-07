@@ -62,7 +62,8 @@ export function summaryLine(report) {
 function formatFailure(result, failure) {
   const lines = [];
   const where = failure.step ? ` — step "${failure.step}"` : '';
-  lines.push(`#### ${result.file}${where} (${failure.kind})`);
+  const known = failure.known ? ', known issue' : '';
+  lines.push(`#### ${result.file}${where} (${failure.kind}${known})`);
   lines.push('');
   lines.push(failure.message);
   const req = failure.request;
@@ -129,9 +130,17 @@ export function formatReport(report, { caseList = true } = {}) {
   if (known.length) {
     lines.push('## Known issues', '');
     for (const result of known) {
+      const matching = result.knownIssueMatch
+        ? ` (matching ${result.knownIssueMatch})`
+        : '';
       lines.push(
-        `- ${result.file} — ${result.name}: ${result.knownIssue} (${result.failures.length} failure(s))`,
+        `- ${result.file} — ${result.name}: ${result.knownIssue}${matching} (${result.failures.length} failure(s))`,
       );
+      if (!result.knownIssueMatch) {
+        lines.push(
+          "  Warning: this known issue has no `match`, so it excuses every failure: the case's other checks are not enforced.",
+        );
+      }
     }
     lines.push('');
   }

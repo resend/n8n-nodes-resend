@@ -408,6 +408,27 @@ describe('overrides', () => {
     ]);
   });
 
+  it('stamps an emitted event at `at` when one is given', async () => {
+    const { account, call } = setup({
+      overrides: {
+        'GET /topics': (ctx) => {
+          ctx.emit('topic.listed', { n: 1 }, { at: '2026-01-15T09:00:00Z' });
+          ctx.emit(
+            'topic.listed',
+            { n: 2 },
+            { at: Date.parse('2026-01-15T09:30:00.000Z') },
+          );
+          return ctx.generic();
+        },
+      },
+    });
+    await call('GET', '/topics');
+    expect(account.events.map((e) => e.created_at)).toEqual([
+      '2026-01-15T09:00:00.000Z',
+      '2026-01-15T09:30:00.000Z',
+    ]);
+  });
+
   it('validates override responses', async () => {
     const { fake, account, call } = setup({
       overrides: {

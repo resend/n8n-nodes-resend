@@ -9,6 +9,8 @@ import { isObject, listReply, reply } from './contacts-store.mjs';
  */
 
 /** The account's answered requests, oldest first. */
+// unverified: that a request is logged once answered, so a `GET /logs` is
+// not in its own answer (Resend may log a request before answering it).
 const logsOf = (ctx) =>
   ctx.fake.records.filter(
     (record) =>

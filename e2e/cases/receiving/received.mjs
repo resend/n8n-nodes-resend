@@ -1,13 +1,9 @@
-import { rl } from '../_helpers.mjs';
+import { MISSING_ID, PIXEL, rl } from '../_helpers.mjs';
 
 const R1 = '33333333-3333-4333-8333-333333333333';
 const R2 = '44444444-4444-4444-8444-444444444444';
 const R3 = '55555555-5555-4555-8555-555555555555';
 const LOGO = '66666666-6666-4666-8666-666666666666';
-const MISSING_ID = '00000000-0000-4000-8000-000000000000';
-/** A 1×1 PNG. */
-const PIXEL =
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
 const list = (name, params) => ({
   name,
@@ -114,6 +110,19 @@ export default {
       operation: 'get',
       params: { receivedEmailId: rl(MISSING_ID) },
     },
+    // The old workflow's checks for an account with no received email.
+    {
+      name: 'List attachments of missing',
+      resource: 'receivingEmails',
+      operation: 'listAttachments',
+      params: { receivedEmailId: rl(MISSING_ID), returnAll: false, limit: 5 },
+    },
+    {
+      name: 'Get attachment of missing',
+      resource: 'receivingEmails',
+      operation: 'getAttachment',
+      params: { receivedEmailId: rl(MISSING_ID), receivedAttachmentId: LOGO },
+    },
     // Last: a list with no rows outputs no items, so nothing runs after it.
     filtered('List to nobody', {
       to: 'nobody@example.com',
@@ -168,6 +177,14 @@ export default {
       'Get missing': {
         error: { statusCode: 404, description: /Email not found/ },
       },
+      // One error item, not an empty list.
+      'List attachments of missing': {
+        items: 1,
+        error: { statusCode: 404, description: /Email not found/ },
+      },
+      'Get attachment of missing': {
+        error: { statusCode: 404, description: /Email not found/ },
+      },
       'List to nobody': { items: 0 },
     },
     requests: [
@@ -193,6 +210,12 @@ export default {
         method: 'GET',
         path: '/emails/receiving/{email_id}',
         query: { html_format: 'cid' },
+        count: 1,
+      },
+      {
+        step: 'List attachments of missing',
+        method: 'GET',
+        path: '/emails/receiving/{email_id}/attachments',
         count: 1,
       },
     ],

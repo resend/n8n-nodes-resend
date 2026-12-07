@@ -71,6 +71,52 @@ describe('report', () => {
     expect(md).not.toContain('topics/ok.mjs (');
   });
 
+  it('warns when a known issue has no match, and marks known failures', () => {
+    const agent = {
+      kind: 'invariant',
+      message: '1 request(s) without the n8n-nodes-resend user agent',
+      known: true,
+    };
+    const result = (file, status, extra) => ({
+      file,
+      name: file,
+      status,
+      ms: 1,
+      failures: [agent],
+      requests: [],
+      knownIssue: `pending: ${file}`,
+      ...extra,
+    });
+    const md = formatReport({
+      ...report,
+      cases: [
+        result('emails/loose.mjs', 'known-issue'),
+        result('emails/tight.mjs', 'known-issue', {
+          knownIssueMatch: '/user agent/',
+        }),
+        result('emails/broken.mjs', 'failed', {
+          knownIssueMatch: '/user agent/',
+          failures: [
+            agent,
+            { kind: 'request', message: 'expected 1 request(s), got 3' },
+          ],
+        }),
+      ],
+    });
+    const lines = md.split('\n');
+    const at = (text) => lines.findIndex((l) => l.includes(text));
+    expect(lines[at('emails/loose.mjs — emails/loose.mjs:') + 1]).toMatch(
+      /no `match`.*other checks are not enforced/,
+    );
+    expect(lines[at('emails/tight.mjs — emails/tight.mjs:') + 1]).not.toMatch(
+      /not enforced/,
+    );
+    expect(md).toContain('emails/tight.mjs — emails/tight.mjs: pending:');
+    expect(md).toContain('(matching /user agent/)');
+    expect(md).toContain('#### emails/broken.mjs (invariant, known issue)');
+    expect(md).toContain('#### emails/broken.mjs (request)');
+  });
+
   it('report.json keeps objects shared between failures and requests', () => {
     const parsed = JSON.parse(toJson(report));
     expect(parsed.cases[1].requests[0]).toEqual(

@@ -2,12 +2,14 @@ import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import { describe, expect, it } from 'vitest';
 import { createFake } from '../../e2e/fake/engine.mjs';
+import { overrides } from '../../e2e/fake/overrides/index.mjs';
 import {
   addToOutbox,
   emitEmailEvents,
   isVerifiedSender,
   parseAddress,
   parseScheduledAt,
+  settleEmails,
 } from '../../e2e/fake/overrides/outbox.mjs';
 import { loadSpec } from '../../e2e/spec/load.mjs';
 
@@ -249,6 +251,30 @@ describe('POST /emails', () => {
     expect(fake.violations).toEqual([]);
   });
 
+  it('rejects a template send that also has html or text', async () => {
+    const { account, call } = setup();
+    const template = await call('POST', '/templates', {
+      name: 'plain',
+      from: FROM,
+      subject: 'Plain',
+      html: '<p>template</p>',
+    });
+    for (const body of [{ html: '<p>own</p>' }, { text: 'own' }]) {
+      const res = await call('POST', '/emails', {
+        to: 'a@example.com',
+        template: { id: template.body.id },
+        ...body,
+      });
+      expectError(res, 422, 'validation_error');
+      expect(res.body.message).toMatch(/template/);
+    }
+    const batch = await call('POST', '/emails/batch', [
+      { to: 'a@example.com', template: { id: template.body.id }, text: 'x' },
+    ]);
+    expectError(batch, 422, 'validation_error');
+    expect(account.outbox).toEqual([]);
+  });
+
   it('counts sends against quota.daily and answers 429 past it', async () => {
     const { account, send, email, call } = setup({ quota: { daily: 2 } });
     expect((await send()).status).toBe(200);
@@ -482,6 +508,73 @@ describe('scheduling', () => {
       'validation_error',
     );
     expectSpecEvents(account);
+  });
+
+  it('stamps settled events with the scheduled time, not the settle time', async () => {
+    const { account, send, call } = setup();
+    const id = (await send({ scheduled_at: '2026-01-15T11:00:00.000Z' })).body
+      .id;
+    account.clock.advance(5 * HOUR);
+    expect((await call('GET', `/emails/${id}`)).body.last_event).toBe(
+      'delivered',
+    );
+    expect(
+      account.events
+        .filter((e) => e.data.email_id === id)
+        .map((e) => [e.type, e.created_at]),
+    ).toEqual([
+      ['email.scheduled', '2026-01-15T10:00:00.000Z'],
+      ['email.sent', '2026-01-15T11:00:00.000Z'],
+      ['email.delivered', '2026-01-15T11:00:00.000Z'],
+    ]);
+  });
+
+  it('exports settleEmails(account, ctx) for areas that read the events', async () => {
+    // Another area's override settles the outbox before reading events.
+    const read = [];
+    const fake = createFake({
+      spec,
+      overrides: {
+        ...overrides,
+        'GET /webhooks': (ctx) => {
+          settleEmails(ctx.account, ctx);
+          read.push(ctx.account.events.map((e) => [e.type, e.created_at]));
+          return ctx.generic();
+        },
+      },
+    });
+    const account = fake.createAccount();
+    fake.registerKey('re_full_0001', { account });
+    const call = (method, url, body) =>
+      fake.handle({
+        method,
+        url,
+        headers: {
+          authorization: 'Bearer re_full_0001',
+          'user-agent': 'n8n-nodes-resend',
+          ...(body ? { 'content-type': 'application/json' } : {}),
+        },
+        body: body ? Buffer.from(JSON.stringify(body)) : undefined,
+      });
+    const sent = await call('POST', '/emails', {
+      from: FROM,
+      to: 'delivered@resend.dev',
+      subject: 'later',
+      html: '<p>x</p>',
+      scheduled_at: '2026-01-15T12:00:00.000Z',
+    });
+    expect(sent.status).toBe(200);
+    account.clock.advance(3 * HOUR);
+    expect((await call('GET', '/webhooks')).status).toBe(200);
+    expect((await call('GET', '/webhooks')).status).toBe(200);
+    const settled = [
+      ['email.scheduled', '2026-01-15T10:00:00.000Z'],
+      ['email.sent', '2026-01-15T12:00:00.000Z'],
+      ['email.delivered', '2026-01-15T12:00:00.000Z'],
+    ];
+    // Settled once, and already when the second area read the events.
+    expect(read).toEqual([settled, settled]);
+    expect(account.outbox[0].last_event).toBe('delivered');
   });
 
   it('rejects a bad scheduled_at on send', async () => {
