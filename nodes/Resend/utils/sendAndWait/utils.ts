@@ -429,7 +429,7 @@ function createFreeTextFormPage(
 }
 
 const LINK_SCANNER_USER_AGENT =
-  /bot|crawl|spider|slurp|preview|facebookexternalhit|embedly|skypeuripreview|teams|safelinks|proofpoint|mimecast|barracuda|headlesschrome|python-requests|go-http-client|okhttp|wget|curl\//i;
+  /(?<!cu)bot|crawl|spider|slurp|preview|facebookexternalhit|embedly|skypeuripreview|teams|safelinks|proofpoint|mimecast|barracuda|headlesschrome|python-requests|go-http-client|okhttp|wget|curl\//i;
 
 export function isLinkScanner(userAgent: unknown): boolean {
   return (
