@@ -1,5 +1,6 @@
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
+import { resolvePointer } from '../spec/ref.mjs';
 
 /**
  * Validates requests the node sends against the spec with closed schemas
@@ -41,11 +42,7 @@ const isObject = (value) =>
 
 function lookup(spec, ref) {
   if (!ref.startsWith('#/')) throw new Error(`Unsupported $ref "${ref}"`);
-  const target = ref
-    .slice(2)
-    .split('/')
-    .map((part) => part.replace(/~1/g, '/').replace(/~0/g, '~'))
-    .reduce((node, token) => node?.[token], spec);
+  const target = resolvePointer(spec, ref);
   if (target === undefined) throw new Error(`Unresolved $ref "${ref}"`);
   return target;
 }

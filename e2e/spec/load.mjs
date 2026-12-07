@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parsePointer, resolvePointer } from './ref.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const METHODS = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options'];
@@ -32,17 +33,6 @@ function deepMerge(target, patch) {
     out[key] = key in out ? deepMerge(out[key], value) : clone(value);
   }
   return out;
-}
-
-function parsePointer(pointer) {
-  if (pointer === '') return [];
-  if (!pointer.startsWith('/')) {
-    throw new Error(`Invalid JSON Pointer "${pointer}"`);
-  }
-  return pointer
-    .slice(1)
-    .split('/')
-    .map((part) => part.replace(/~1/g, '/').replace(/~0/g, '~'));
 }
 
 /** Walks to the container of the last token; null when a parent is missing. */
@@ -166,10 +156,7 @@ function resolveRefs(node, spec, seen = []) {
   if (!isPlainObject(node)) return node;
   if (typeof node.$ref === 'string') {
     if (seen.includes(node.$ref)) return { $circular: node.$ref };
-    const target = parsePointer(node.$ref.replace(/^#/, '')).reduce(
-      (cur, token) => cur?.[token],
-      spec,
-    );
+    const target = resolvePointer(spec, node.$ref);
     return resolveRefs(target, spec, [...seen, node.$ref]);
   }
   return Object.fromEntries(

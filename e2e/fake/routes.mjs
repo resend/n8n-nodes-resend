@@ -1,3 +1,5 @@
+import { deref } from '../spec/ref.mjs';
+
 /**
  * Maps every spec operation to a route with a generic handler kind.
  *
@@ -8,23 +10,11 @@ const isParam = (segment) => /^\{[^}]+\}$/.test(segment);
 const paramName = (segment) => segment.slice(1, -1);
 const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-function resolveRef(spec, schema) {
-  let node = schema;
-  for (let i = 0; i < 20 && node && typeof node.$ref === 'string'; i++) {
-    node = node.$ref
-      .slice(2)
-      .split('/')
-      .map((p) => p.replace(/~1/g, '/').replace(/~0/g, '~'))
-      .reduce((n, token) => n?.[token], spec);
-  }
-  return node;
-}
-
 /** True when `schema` is (or composes) an object with a `data` array. */
 function hasDataArray(spec, schema, depth = 0) {
-  const node = resolveRef(spec, schema);
+  const node = deref(spec, schema);
   if (!node || depth > 6) return false;
-  const data = resolveRef(spec, node.properties?.data);
+  const data = deref(spec, node.properties?.data);
   if (data && (data.type === 'array' || data.items)) return true;
   return (node.allOf ?? []).some((s) => hasDataArray(spec, s, depth + 1));
 }

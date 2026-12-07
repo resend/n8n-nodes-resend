@@ -1,5 +1,6 @@
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
+import { deref } from '../spec/ref.mjs';
 
 /**
  * Builds spec-valid values for the fake's state and responses: keeps what the
@@ -12,22 +13,6 @@ const ALWAYS = ['id', 'object', 'created_at', 'updated_at'];
 
 const isObject = (value) =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
-
-function lookup(spec, ref) {
-  return ref
-    .slice(2)
-    .split('/')
-    .map((part) => part.replace(/~1/g, '/').replace(/~0/g, '~'))
-    .reduce((node, token) => node?.[token], spec);
-}
-
-function deref(spec, schema) {
-  let node = schema;
-  for (let i = 0; i < 32 && isObject(node) && node.$ref; i++) {
-    node = lookup(spec, node.$ref);
-  }
-  return node ?? {};
-}
 
 /** Merges `allOf` branches into one schema (properties and required). */
 function flatten(spec, schema, depth = 0) {
@@ -71,11 +56,7 @@ function matches(spec, branch, seed) {
 function pickBranch(spec, branches, seed) {
   if (seed !== undefined) {
     for (const branch of branches) {
-      try {
-        if (matches(spec, branch, seed)) return branch;
-      } catch {
-        // an uncompilable branch is never a match
-      }
+      if (matches(spec, branch, seed)) return branch;
     }
   }
   return branches[0];
