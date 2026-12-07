@@ -19,7 +19,7 @@ import { createFake } from './fake/engine.mjs';
 import { listen } from './fake/server.mjs';
 import { failingBlocked, summarizeBlocked } from './runner/blocked.mjs';
 import { loadCases } from './runner/cases.mjs';
-import { readExecution } from './runner/executions.mjs';
+import { readExecution, waitForPublished } from './runner/executions.mjs';
 import { checkCase } from './runner/expect.mjs';
 import {
   build,
@@ -520,10 +520,27 @@ async function runCases(ctx) {
   });
   if (run.aborted) throw new Error(run.reason);
   ready.sort((a, b) => a.ci - b.ci);
-  log(
-    `published ${ready.length} case workflow(s) in ${((Date.now() - t1) / 1000).toFixed(1)} s`,
+  const unpublished = new Set(
+    await waitForPublished({
+      userFolder: ctx.userFolder,
+      workflowIds: ready.map((entry) => entry.workflowId),
+      signal: run.controller.signal,
+    }),
   );
-  const runnableNow = await checkPreload(ctx, ready);
+  if (run.aborted) throw new Error(run.reason);
+  for (const entry of ready) {
+    if (!unpublished.has(entry.workflowId)) continue;
+    entry.result.status = 'case-error';
+    entry.result.failures.push({
+      kind: 'case-error',
+      message: 'n8n did not publish the case workflow within 20 s',
+    });
+  }
+  const published = ready.filter((e) => !unpublished.has(e.workflowId));
+  log(
+    `published ${published.length} case workflow(s) in ${((Date.now() - t1) / 1000).toFixed(1)} s`,
+  );
+  const runnableNow = await checkPreload(ctx, published);
 
   await pool(runnableNow, opts.concurrency, async (entry) => {
     if (run.aborted) return;

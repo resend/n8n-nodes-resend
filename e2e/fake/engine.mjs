@@ -11,7 +11,10 @@ import {
   rateHeaders,
   takeRate,
 } from './hooks.mjs';
-import { overrides as defaultOverrides } from './overrides/index.mjs';
+import {
+  overrides as defaultOverrides,
+  seeds as defaultSeeds,
+} from './overrides/index.mjs';
 import { buildRoutes, matchRoute } from './routes.mjs';
 import { createStore, page } from './store.mjs';
 import { createValidator } from './validate.mjs';
@@ -212,11 +215,13 @@ function checkOverrides(routes, overrides) {
 
 /**
  * `wallClock` is the real clock that rate windows use (n8n retries in real
- * time); tests can pass their own.
+ * time); tests can pass their own. `seeds` fill a new account from its
+ * setup: `(account, setup, { newId }) => void`, throwing on a bad setup.
  */
 export function createFake({
   spec,
   overrides = defaultOverrides,
+  seeds = defaultSeeds,
   chaos,
   wallClock = Date.now,
 } = {}) {
@@ -265,6 +270,7 @@ export function createFake({
     handle,
   };
 
+  /** A new account, seeded from `setup` (see `Setup` in store.mjs). */
   function createAccount(setup = {}) {
     const perSecond = setup.rateLimit?.perSecond;
     if (
@@ -292,6 +298,7 @@ export function createFake({
       /** Idempotency entries by `key method path` (hooks.mjs). */
       idempotency: new Map(),
     };
+    for (const seed of seeds) seed(account, setup, { newId });
     accounts.set(account.id, account);
     return account;
   }

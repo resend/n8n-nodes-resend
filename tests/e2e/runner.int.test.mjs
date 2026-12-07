@@ -35,7 +35,7 @@ describe.skipIf(process.env.E2E_INT !== '1')('e2e runner', () => {
   }, 120000);
 
   it('runs the topics case against the fake', () => {
-    const res = runE2e(['--only', 'topics', '--json', '--skip-build']);
+    const res = runE2e(['--only', 'topics/crud', '--json', '--skip-build']);
     expect(res.status, res.stderr).toBe(0);
     const { report } = res;
     expect(report.summary.passed).toBe(1);
@@ -46,7 +46,7 @@ describe.skipIf(process.env.E2E_INT !== '1')('e2e runner', () => {
   }, 240000);
 
   it('n8n crash mid-run writes report', () => {
-    const res = runE2e(['--only', 'topics', '--json', '--skip-build'], {
+    const res = runE2e(['--only', 'topics/crud', '--json', '--skip-build'], {
       E2E_TEST_KILL_N8N_AFTER_MS: '500',
     });
     expect(res.status, res.stderr).toBe(1);

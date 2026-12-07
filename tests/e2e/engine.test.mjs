@@ -164,7 +164,8 @@ describe('CRUD', () => {
   });
 
   it('links and unlinks, 404 for a missing parent', async () => {
-    const { call } = setup();
+    // The generic link handlers, without the contacts area's overrides.
+    const { call } = setup({ overrides: {} });
     const contact = await call('POST', '/contacts', { email: 'a@example.com' });
     const path = `/contacts/${contact.body.id}/segments/seg-1`;
     const linked = await call('POST', path);

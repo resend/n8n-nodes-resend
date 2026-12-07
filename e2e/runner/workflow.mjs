@@ -52,13 +52,18 @@ function clockNode(step, credentialId) {
   };
 }
 
+/**
+ * The Code node that emits a step's `input` items. An item's `$binary` key
+ * becomes the item's binary data (`{ [field]: { data: base64, mimeType,
+ * fileName } }`); the rest is its JSON.
+ */
 function inputNode(step) {
   return {
     name: inputNodeName(step.name),
     type: 'n8n-nodes-base.code',
     typeVersion: 2,
     parameters: {
-      jsCode: `return ${JSON.stringify(step.input)}.map((json) => ({ json }));`,
+      jsCode: `return ${JSON.stringify(step.input)}.map(({ $binary, ...json }) => ($binary ? { json, binary: $binary } : { json }));`,
     },
   };
 }

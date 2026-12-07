@@ -3,6 +3,34 @@
  * with parent ids filled in (such as `/inboxes/<id>/labels`).
  */
 
+/**
+ * What a case's `setup` can put in its fake account before the run. Ids are
+ * optional (a UUID is made up) and must be unique; `created_at` is the
+ * account clock's start.
+ *
+ * @typedef {object} Setup
+ * @property {{ daily?: number }} [quota] Emails per day (Task 10).
+ * @property {{ perSecond: number }} [rateLimit] Enforced request rate.
+ * @property {object[]} [faults] Misbehavior for matching requests (hooks.mjs).
+ * @property {Array<{ id?: string, key: string, type: 'string' | 'number',
+ *   fallback_value?: string | number }>} [contactProperties] Defined first, so
+ *   contacts can use them.
+ * @property {Array<{ id?: string, name: string, filter?: object }>} [segments]
+ * @property {Array<{ id?: string, name: string, description?: string,
+ *   default_subscription?: 'opt_in' | 'opt_out',
+ *   visibility?: 'public' | 'private' }>} [topics] `default_subscription`
+ *   defaults to `opt_in`.
+ * @property {Array<{ id?: string, email: string, first_name?: string,
+ *   last_name?: string, unsubscribed?: boolean,
+ *   properties?: Record<string, string | number>, segments?: string[],
+ *   topics?: Array<{ id: string, subscription: 'opt_in' | 'opt_out' }> }>}
+ *   [contacts] Emails are unique; `segments` are segment ids or names;
+ *   properties must be defined and typed right. Listed oldest first.
+ * @property {Array<{ id?: string, email: string,
+ *   origin?: 'bounce' | 'complaint' | 'manual', source_id?: string }>}
+ *   [suppressions] `origin` defaults to `manual`.
+ */
+
 const normalize = (path) => (path.length > 1 ? path.replace(/\/+$/, '') : path);
 
 const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

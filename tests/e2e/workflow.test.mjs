@@ -114,6 +114,30 @@ describe('buildCaseWorkflow', () => {
     expect(list.onError).toBeUndefined();
     expect(list.executeOnce).toBeFalsy();
   });
+
+  it("turns an input item's $binary into its binary data", () => {
+    const file = { data: { data: 'YQ==', mimeType: 'text/csv' } };
+    const built = buildCaseWorkflow(
+      {
+        name: 'binary',
+        steps: [
+          {
+            name: 'Import',
+            resource: 'contacts',
+            operation: 'createImport',
+            input: [{ rows: 1, $binary: file }, { rows: 2 }],
+          },
+        ],
+      },
+      { id: 'e2eCase000000003', credentialIdFor, latestVersion },
+    );
+    const code = built.nodes.find((n) => n.name === 'Import input');
+    const run = new Function(code.parameters.jsCode);
+    expect(run()).toEqual([
+      { json: { rows: 1 }, binary: file },
+      { json: { rows: 2 } },
+    ]);
+  });
 });
 
 describe('buildDispatcher', () => {

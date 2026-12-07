@@ -59,6 +59,96 @@
       "path": "/components/schemas/SendEmailRequest/required",
       "value": ["to"],
       "reason": "When template is set, Resend fills from and subject from the template. The email override enforces them otherwise. Batch items use the same schema."
+    },
+    {
+      "op": "add",
+      "path": "/paths/~1segments~1metrics",
+      "value": {
+        "get": {
+          "operationId": "segments/metrics",
+          "summary": "Retrieve segment metrics",
+          "tags": ["Segments"],
+          "parameters": [
+            {
+              "name": "metrics",
+              "in": "query",
+              "required": false,
+              "schema": {
+                "type": "string",
+                "pattern": "^(all_contacts|subscribers|unsubscribers)(,(all_contacts|subscribers|unsubscribers))*$"
+              },
+              "description": "Comma-separated metrics; defaults to all."
+            },
+            {
+              "name": "dimensions",
+              "in": "query",
+              "required": false,
+              "schema": { "type": "string", "pattern": "^segment(,segment)*$" },
+              "description": "Comma-separated dimensions; defaults to none (totals only)."
+            },
+            {
+              "name": "segment_id",
+              "in": "query",
+              "required": false,
+              "schema": { "type": "string", "minLength": 1 },
+              "description": "Comma-separated segment ids that narrow the totals and data."
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Segment metrics",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "object": { "type": "string" },
+                      "metrics": {
+                        "type": "array",
+                        "items": { "type": "string" }
+                      },
+                      "dimensions": {
+                        "type": "array",
+                        "items": { "type": "string" }
+                      },
+                      "totals": {
+                        "type": "object",
+                        "additionalProperties": { "type": "integer" }
+                      },
+                      "data": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "id": { "type": "string" },
+                            "name": { "type": "string" }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "reason": "Segment > Get Metrics calls GET /segments/metrics, which Resend documents (private beta) but the pinned spec does not have yet. Lists go comma-separated, so the query parameters are patterned strings.",
+      "link": "https://resend.com/docs/api-reference/segments/get-segment-metrics"
+    },
+    {
+      "op": "replace",
+      "path": "/paths/~1contacts~1{contact_id}~1topics/patch/requestBody/content/application~1json/schema",
+      "value": {
+        "oneOf": [
+          { "$ref": "#/components/schemas/UpdateContactTopicsOptions" },
+          {
+            "$ref": "#/components/schemas/UpdateContactTopicsOptions/properties/topics"
+          }
+        ]
+      },
+      "reason": "Resend also takes the topics as a bare array, as its docs' cURL example sends them; the node sends that form, and the #219 run against the real API passed with it.",
+      "link": "https://resend.com/docs/api-reference/contacts/update-contact-topics"
     }
   ]
 }

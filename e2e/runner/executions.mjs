@@ -135,3 +135,47 @@ export async function readExecution({
     await pause(100);
   }
 }
+
+/**
+ * Waits until n8n has published every workflow in `workflowIds`: n8n 2.x
+ * activates through an outbox, so a workflow can be active before a sub-
+ * workflow call finds its published version. Polls
+ * `workflow_published_version` every 100 ms and returns the ids still not
+ * published after `timeoutMs` (or once `signal` is aborted).
+ */
+export async function waitForPublished({
+  userFolder,
+  workflowIds,
+  timeoutMs = 20000,
+  signal,
+}) {
+  const dbFile = join(userFolder, '.n8n', 'database.sqlite');
+  const deadline = Date.now() + timeoutMs;
+  let missing = [...workflowIds];
+  for (;;) {
+    if (missing.length === 0) return [];
+    try {
+      if (existsSync(dbFile)) {
+        const db = new DatabaseSync(dbFile, { readOnly: true });
+        try {
+          const rows = db
+            .prepare(
+              `SELECT workflowId FROM workflow_published_version
+               WHERE publishedVersionId IS NOT NULL`,
+            )
+            .all();
+          const published = new Set(rows.map((row) => row.workflowId));
+          missing = missing.filter((id) => !published.has(id));
+        } finally {
+          db.close();
+        }
+      }
+    } catch (error) {
+      // A busy database: try again until the deadline.
+      if (Date.now() >= deadline) throw error;
+    }
+    if (missing.length === 0) return [];
+    if (Date.now() >= deadline || signal?.aborted) return missing;
+    await pause(100);
+  }
+}
