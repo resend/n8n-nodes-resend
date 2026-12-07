@@ -165,7 +165,9 @@ pnpm run lint
 pnpm run scan
 ```
 
-`pnpm run scan` runs n8n's community package scanner (`@n8n/scan-community-package`), the same check n8n runs when it reviews a new release. CI runs it on every pull request and before publishing, and a release can't be published while it fails.
+`pnpm run scan` runs n8n's community package scanner (`@n8n/scan-community-package`) on the local source. It covers the checks that run before publishing, such as n8n's community node lint rules. CI runs it on every pull request and before publishing, and a release can't be published while it fails.
+
+npm provenance and attested-source checks only work on a published package. The publish workflow runs them on the new version right after it reaches npm. If they fail, the workflow fails, but the version is already published, and the fix has to ship in a new release.
 
 ## License
 
