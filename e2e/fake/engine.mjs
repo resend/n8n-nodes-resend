@@ -1,0 +1,539 @@
+import { randomUUID } from 'node:crypto';
+import { listOperations, loadSpec } from '../spec/load.mjs';
+import { deref } from '../spec/ref.mjs';
+import { createClock } from './clock.mjs';
+import { fakeError, notFound, validationError } from './errors.mjs';
+import { fill } from './fill.mjs';
+import { overrides as defaultOverrides } from './overrides/index.mjs';
+import { buildRoutes, matchRoute } from './routes.mjs';
+import { createStore, page } from './store.mjs';
+import { createValidator } from './validate.mjs';
+
+/**
+ * The fake Resend API: accounts behind API keys, a store per account, generic
+ * handlers per route kind, and per-operation overrides.
+ *
+ * Request pipeline: URL → auth → route → body → request validation →
+ * `fake.hooks` → override or generic handler → response validation → record.
+ */
+
+/** What a `sending` key may call; everything else is `restricted_api_key`. */
+const SENDING_OPERATIONS = new Set(['POST /emails', 'POST /emails/batch']);
+/** Kinds whose last path parameter names the item itself, not a parent. */
+const ITEM_KINDS = new Set(['get', 'update', 'delete', 'link', 'unlink']);
+const COMPOSITION_RULES = new Set(['oneOf', 'anyOf', 'allOf']);
+
+const isObject = (value) =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const isParam = (segment) => /^\{[^}]+\}$/.test(segment);
+
+const maskKey = (token) => `re_…${token.slice(-4)}`;
+
+function deepMerge(target, patch) {
+  if (!isObject(target) || !isObject(patch)) return structuredClone(patch);
+  const out = { ...target };
+  for (const [key, value] of Object.entries(patch)) {
+    out[key] = key in out ? deepMerge(out[key], value) : structuredClone(value);
+  }
+  return out;
+}
+
+/** Collects repeated keys into arrays. */
+function entriesToObject(entries) {
+  const out = {};
+  for (const [key, value] of entries) {
+    if (!(key in out)) out[key] = value;
+    else if (Array.isArray(out[key])) out[key].push(value);
+    else out[key] = [out[key], value];
+  }
+  return out;
+}
+
+/** A multipart file as the validator expects it; `content` is hidden. */
+async function toFile(file) {
+  const out = { filename: file.name, size: file.size };
+  if (file.type) out.type = file.type;
+  const content = Buffer.from(await file.arrayBuffer());
+  Object.defineProperty(out, 'content', { value: content, enumerable: false });
+  return out;
+}
+
+async function parseBody(buffer, contentType) {
+  if (buffer === undefined || buffer.length === 0) return { body: undefined };
+  const media = contentType?.split(';')[0].trim().toLowerCase();
+  if (media === 'application/x-www-form-urlencoded') {
+    return {
+      body: entriesToObject(new URLSearchParams(buffer.toString('utf8'))),
+    };
+  }
+  if (media === 'multipart/form-data') {
+    try {
+      const form = await new Response(buffer, {
+        headers: { 'content-type': contentType },
+      }).formData();
+      const entries = [];
+      for (const [key, value] of form) {
+        entries.push([
+          key,
+          typeof value === 'string' ? value : await toFile(value),
+        ]);
+      }
+      return { body: entriesToObject(entries) };
+    } catch (error) {
+      return { error: `Invalid multipart body: ${error.message}` };
+    }
+  }
+  if (
+    media === undefined ||
+    media === 'application/json' ||
+    media.endsWith('+json')
+  ) {
+    try {
+      return { body: JSON.parse(buffer.toString('utf8')) };
+    } catch {
+      return { error: 'Invalid JSON in the request body' };
+    }
+  }
+  return { body: buffer.toString('utf8') };
+}
+
+/** `limit` 1–100 and at most one cursor, for any operation that pages. */
+function paginationError(query) {
+  if (query.after !== undefined && query.before !== undefined) {
+    return 'You can only use one of `after` or `before`, not both.';
+  }
+  if (query.limit !== undefined) {
+    const limit = Number(query.limit);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+      return 'The `limit` parameter must be an integer between 1 and 100.';
+    }
+  }
+  return undefined;
+}
+
+/** The violation whose message a 422 shows: field rules before compositions. */
+function pickViolation(violations) {
+  const rank = (v) =>
+    v.rule === 'unknownField' || v.rule === 'required'
+      ? 0
+      : COMPOSITION_RULES.has(v.rule)
+        ? 2
+        : 1;
+  return violations.reduce((best, v) => (rank(v) < rank(best) ? v : best));
+}
+
+/** Fills `{name}` segments of a template from `params`. */
+const concrete = (template, params) =>
+  template.replace(/\{([^}]+)\}/g, (_, name) => params[name]);
+
+/** Each path parameter as `{ collection, id }`, outermost first. */
+function parentsOf(route, params) {
+  const segments = route.template.split('/');
+  const out = [];
+  segments.forEach((segment, i) => {
+    if (!isParam(segment)) return;
+    const name = segment.slice(1, -1);
+    const isItem = i === segments.length - 1 && ITEM_KINDS.has(route.kind);
+    if (isItem) return;
+    out.push({
+      collection: concrete(segments.slice(0, i).join('/') || '/', params),
+      id: params[name],
+    });
+  });
+  return out;
+}
+
+/** Top-level properties the schema declares, or null when it stays open. */
+function declaredKeys(spec, schema) {
+  const keys = new Set();
+  const walk = (node, depth) => {
+    const s = deref(spec, node);
+    if (!isObject(s) || depth > 8) return false;
+    if (s.oneOf || s.anyOf) return false;
+    if (
+      s.additionalProperties !== undefined &&
+      s.additionalProperties !== false
+    ) {
+      return false;
+    }
+    for (const key of Object.keys(s.properties ?? {})) keys.add(key);
+    return (s.allOf ?? []).every((part) => walk(part, depth + 1));
+  };
+  return walk(schema, 0) && keys.size > 0 ? keys : null;
+}
+
+function dataItemsSchema(spec, schema, depth = 0) {
+  const node = deref(spec, schema);
+  if (!isObject(node) || depth > 8) return undefined;
+  const data = deref(spec, node.properties?.data);
+  if (data?.items) return data.items;
+  for (const part of node.allOf ?? []) {
+    const found = dataItemsSchema(spec, part, depth + 1);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+function successOf(operation) {
+  const codes = Object.keys(operation.op.responses ?? {})
+    .filter((code) => /^2\d\d$/.test(code))
+    .sort();
+  const status = Number(codes[0] ?? 200);
+  const schema =
+    operation.op.responses?.[String(status)]?.content?.['application/json']
+      ?.schema;
+  return { status, schema };
+}
+
+function checkOverrides(routes, overrides) {
+  const keys = new Set(routes.map((r) => r.key));
+  const unknown = Object.keys(overrides).filter((key) => !keys.has(key));
+  if (unknown.length > 0) {
+    throw new Error(
+      `Overrides registered for operations that are not in the spec: ${unknown.join(', ')}`,
+    );
+  }
+  for (const [key, override] of Object.entries(overrides)) {
+    if (typeof override !== 'function') {
+      throw new Error(`Override for ${key} is not a function`);
+    }
+  }
+}
+
+export function createFake({ spec, overrides = defaultOverrides, chaos } = {}) {
+  const theSpec = spec ?? loadSpec().spec;
+  const routes = buildRoutes(listOperations(theSpec), theSpec);
+  checkOverrides(routes, overrides);
+  const validator = createValidator(theSpec);
+  const newId = () => randomUUID();
+  const keys = new Map();
+  const accounts = new Map();
+  let seq = 0;
+
+  /** The `get` route for a collection, which defines its stored item shape. */
+  const itemSchemaFor = (route) => {
+    const get = routes.find(
+      (r) => r.kind === 'get' && r.collection === route.collection,
+    );
+    const source = get ? successOf(get.operation) : successOf(route.operation);
+    return source.schema ?? {};
+  };
+
+  const fake = {
+    spec: theSpec,
+    routes,
+    chaos,
+    accounts,
+    records: [],
+    violations: [],
+    /**
+     * Middleware run after request validation and before dispatch:
+     * `(ctx, next) => FakeResponse | Promise<FakeResponse>`. A hook may
+     * answer itself or call `next()` and adjust the result. Task 6 adds
+     * faults, rate limits and idempotency here.
+     */
+    hooks: [],
+    createAccount,
+    registerKey,
+    handle,
+  };
+
+  function createAccount(setup = {}) {
+    const account = {
+      id: newId(),
+      clock: createClock(),
+      store: createStore(),
+      config: {
+        quota: setup.quota,
+        rateLimit: setup.rateLimit,
+        faults: [...(setup.faults ?? [])],
+      },
+      counters: { emailsSent: 0 },
+      outbox: [],
+      events: [],
+    };
+    accounts.set(account.id, account);
+    return account;
+  }
+
+  function registerKey(
+    key,
+    { account, step, scope = 'full', kind = 'apiKey' },
+  ) {
+    if (!account || accounts.get(account.id) !== account) {
+      throw new Error('registerKey needs an account from this fake');
+    }
+    if (!['full', 'sending'].includes(scope)) {
+      throw new Error(`Unknown key scope "${scope}"`);
+    }
+    if (!['apiKey', 'oauth'].includes(kind)) {
+      throw new Error(`Unknown key kind "${kind}"`);
+    }
+    keys.set(key, { account, step, scope, kind });
+  }
+
+  const fillCtx = (account) => ({ spec: theSpec, clock: account.clock, newId });
+
+  /** `fill(schema, seed)` limited to the schema's own top-level fields. */
+  const shapeAndFill = (ctx, schema, seed) => {
+    const allowed = isObject(seed) ? declaredKeys(theSpec, schema) : null;
+    const shaped = allowed
+      ? Object.fromEntries(Object.entries(seed).filter(([k]) => allowed.has(k)))
+      : seed;
+    return ctx.fill(schema, shaped);
+  };
+
+  /** The operation's success response, built from `seed`. */
+  const respond = (ctx, seed) => {
+    const { status, schema } = successOf(ctx.route.operation);
+    const body =
+      schema === undefined ? undefined : shapeAndFill(ctx, schema, seed);
+    return { status, headers: {}, body };
+  };
+
+  const missingParent = (ctx) => {
+    for (const { collection, id } of parentsOf(ctx.route, ctx.params)) {
+      if (!ctx.store.collection(collection).has(id)) {
+        return notFound(`No item "${id}" in ${collection}`);
+      }
+    }
+    return undefined;
+  };
+
+  const genericHandlers = {
+    list(ctx) {
+      const items = [...ctx.store.collection(ctx.collectionPath).values()];
+      const { data, has_more } = page(items, {
+        limit: ctx.query.limit === undefined ? 20 : Number(ctx.query.limit),
+        after: ctx.query.after,
+        before: ctx.query.before,
+      });
+      const { schema } = successOf(ctx.route.operation);
+      const itemSchema = schema && dataItemsSchema(theSpec, schema);
+      const shapeItem = (item) =>
+        itemSchema ? shapeAndFill(ctx, itemSchema, item) : item;
+      return respond(ctx, {
+        object: 'list',
+        has_more,
+        data: data.map(shapeItem),
+      });
+    },
+
+    create(ctx) {
+      const item = ctx.fill(itemSchemaFor(ctx.route), ctx.body ?? {});
+      const id = item.id ?? newId();
+      ctx.store.collection(ctx.collectionPath).set(id, item);
+      return respond(ctx, item);
+    },
+
+    get(ctx) {
+      return respond(ctx, ctx.item);
+    },
+
+    update(ctx) {
+      const updated = isObject(ctx.body)
+        ? deepMerge(ctx.item, ctx.body)
+        : ctx.item;
+      ctx.store.collection(ctx.collectionPath).set(ctx.itemId, updated);
+      return respond(ctx, updated);
+    },
+
+    delete(ctx) {
+      ctx.store.collection(ctx.collectionPath).delete(ctx.itemId);
+      return respond(ctx, { ...ctx.item, deleted: true });
+    },
+
+    link(ctx) {
+      const pair = { ...ctx.params, id: ctx.itemId };
+      ctx.store.collection(ctx.collectionPath).set(ctx.itemId, pair);
+      return respond(ctx, pair);
+    },
+
+    unlink(ctx) {
+      ctx.store.collection(ctx.collectionPath).delete(ctx.itemId);
+      return respond(ctx, { ...ctx.item, deleted: true });
+    },
+
+    action(ctx) {
+      const parents = parentsOf(ctx.route, ctx.params);
+      const last = parents.at(-1);
+      const parent = last
+        ? ctx.store.collection(last.collection).get(last.id)
+        : {};
+      return respond(ctx, parent);
+    },
+  };
+
+  async function generic(ctx) {
+    const missing = missingParent(ctx);
+    if (missing) return missing;
+    const { route, params } = ctx;
+    const scope = {
+      ...ctx,
+      collectionPath: concrete(route.collection, params),
+    };
+    if (ITEM_KINDS.has(route.kind)) {
+      scope.itemId = params[route.itemParam];
+      scope.item = ctx.store.collection(scope.collectionPath).get(scope.itemId);
+      const needsItem = route.kind !== 'link';
+      if (needsItem && scope.item === undefined) {
+        return notFound(`No item "${scope.itemId}" in ${scope.collectionPath}`);
+      }
+    }
+    return genericHandlers[route.kind](scope);
+  }
+
+  const runHooks = (ctx, dispatch) => {
+    const next = (i) =>
+      i < fake.hooks.length
+        ? Promise.resolve(fake.hooks[i](ctx, () => next(i + 1)))
+        : Promise.resolve(dispatch());
+    return next(0);
+  };
+
+  function handlerError(record, error) {
+    const violation = {
+      where: 'fake',
+      pointer: '',
+      rule: 'handlerError',
+      message: `${record.operationKey} handler failed: ${error?.message ?? error}`,
+    };
+    record.violations.push(violation);
+    fake.violations.push({
+      ...violation,
+      accountId: record.accountId,
+      operationKey: record.operationKey,
+    });
+    return fakeError(500, 'internal_server_error', violation.message);
+  }
+
+  async function pipeline(req, record) {
+    const header = req.headers?.authorization;
+    const token = /^Bearer\s+(\S+)\s*$/i.exec(header ?? '')?.[1];
+    if (!token) {
+      return fakeError(
+        401,
+        'missing_api_key',
+        'Missing API key in the authorization header. Include the following header Authorization: Bearer YOUR_API_KEY in the request.',
+      );
+    }
+    record.key = maskKey(token);
+    const entry = keys.get(token);
+    if (!entry) return fakeError(403, 'invalid_api_key', 'API key is invalid');
+    const { account } = entry;
+    record.accountId = account.id;
+    record.step = entry.step;
+
+    const matched = matchRoute(routes, req.method, record.path);
+    if (!matched) return notFound('Route not found');
+    const { route, params } = matched;
+    record.operationKey = route.key;
+    if (entry.scope === 'sending' && !SENDING_OPERATIONS.has(route.key)) {
+      return fakeError(
+        401,
+        'restricted_api_key',
+        'This API key is restricted to only send emails',
+      );
+    }
+
+    const contentType = req.headers['content-type'];
+    const parsed = await parseBody(req.body, contentType);
+    if (parsed.error) return validationError(parsed.error);
+    record.body = parsed.body;
+
+    const requestViolations = validator.validateRequest(route.operation, {
+      pathParams: params,
+      query: record.query,
+      body: parsed.body,
+      contentType,
+    });
+    record.violations.push(...requestViolations);
+    if (requestViolations.length > 0) {
+      return validationError(pickViolation(requestViolations).message);
+    }
+    const pagination = paginationError(record.query);
+    if (pagination) return validationError(pagination);
+
+    const ctx = {
+      fake,
+      account,
+      route,
+      params,
+      query: record.query,
+      body: parsed.body,
+      headers: req.headers,
+      record,
+      clock: account.clock,
+      store: account.store,
+      fill: (schema, seed) => fill(schema, seed, fillCtx(account)),
+      fakeError,
+      generic: () => generic(ctx),
+      emit(type, data) {
+        account.events.push({ type, created_at: account.clock.iso(), data });
+      },
+    };
+    const override = overrides[route.key];
+    let response;
+    try {
+      response = await runHooks(ctx, () =>
+        override ? override(ctx) : generic(ctx),
+      );
+      if (!isObject(response) || typeof response.status !== 'number') {
+        throw new Error('returned no response');
+      }
+    } catch (error) {
+      return handlerError(record, error);
+    }
+    response = { ...response, headers: response.headers ?? {} };
+
+    const responseViolations = validator.validateResponse(
+      route.operation,
+      response.status,
+      response.body,
+    );
+    record.violations.push(...responseViolations);
+    for (const violation of responseViolations) {
+      fake.violations.push({
+        ...violation,
+        accountId: account.id,
+        operationKey: route.key,
+      });
+    }
+    return response;
+  }
+
+  async function handle(req) {
+    const url = new URL(req.url, 'http://fake.invalid');
+    const headers = { ...(req.headers ?? {}) };
+    if (headers.authorization !== undefined) {
+      const token = /^Bearer\s+(\S+)/i.exec(headers.authorization)?.[1];
+      headers.authorization = token ? `Bearer ${maskKey(token)}` : '<invalid>';
+    }
+    const record = {
+      seq: ++seq,
+      accountId: null,
+      step: undefined,
+      key: undefined,
+      method: req.method.toUpperCase(),
+      path: url.pathname,
+      query: entriesToObject(url.searchParams),
+      headers,
+      body: undefined,
+      status: undefined,
+      response: undefined,
+      operationKey: undefined,
+      violations: [],
+    };
+    fake.records.push(record);
+    const response = await pipeline(
+      { ...req, headers: req.headers ?? {} },
+      record,
+    );
+    record.status = response.status;
+    record.response = response.body;
+    return response;
+  }
+
+  return fake;
+}

@@ -120,7 +120,7 @@ export function applyOverlay(spec, overlay) {
   return { spec: out, report };
 }
 
-function listOperations(spec) {
+export function listOperations(spec) {
   const operations = [];
   for (const [path, item] of Object.entries(spec.paths ?? {})) {
     for (const method of METHODS) {

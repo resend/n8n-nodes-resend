@@ -1,0 +1,66 @@
+/**
+ * One account's state: a map of collections, each keyed by its concrete path
+ * with parent ids filled in (such as `/inboxes/<id>/labels`).
+ */
+
+const normalize = (path) => (path.length > 1 ? path.replace(/\/+$/, '') : path);
+
+const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** `/inboxes/{inbox_id}/labels` matches `/inboxes/<any id>/labels`. */
+function templateRegex(template) {
+  const source = normalize(template)
+    .split('/')
+    .map((s) => (/^\{[^}]+\}$/.test(s) ? '[^/]+' : escapeRegex(s)))
+    .join('/');
+  return new RegExp(`^${source}$`);
+}
+
+export function createStore() {
+  const collections = new Map();
+  return {
+    /** The items under `path`, in insertion order (created on first use). */
+    collection(path) {
+      const key = normalize(path);
+      let items = collections.get(key);
+      if (!items) {
+        items = new Map();
+        collections.set(key, items);
+      }
+      return items;
+    },
+
+    /** The first item, under any parent, that satisfies `predicate`. */
+    find(collectionTemplate, predicate) {
+      const regex = templateRegex(collectionTemplate);
+      for (const [path, items] of collections) {
+        if (!regex.test(path)) continue;
+        for (const item of items.values()) {
+          if (predicate(item)) return item;
+        }
+      }
+      return undefined;
+    },
+  };
+}
+
+/**
+ * Pages items newest first. `after` and `before` are ids; an unknown cursor
+ * gives an empty page. Validating `limit` and the cursors is the caller's job.
+ */
+export function page(items, { limit = 20, after, before } = {}) {
+  const newest = [...items].reverse();
+  if (after !== undefined) {
+    const at = newest.findIndex((item) => item.id === after);
+    if (at === -1) return { data: [], has_more: false };
+    const rest = newest.slice(at + 1);
+    return { data: rest.slice(0, limit), has_more: rest.length > limit };
+  }
+  if (before !== undefined) {
+    const at = newest.findIndex((item) => item.id === before);
+    if (at === -1) return { data: [], has_more: false };
+    const start = Math.max(0, at - limit);
+    return { data: newest.slice(start, at), has_more: start > 0 };
+  }
+  return { data: newest.slice(0, limit), has_more: newest.length > limit };
+}

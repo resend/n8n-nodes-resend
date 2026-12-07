@@ -1,0 +1,398 @@
+import { describe, expect, it } from 'vitest';
+import { createClock } from '../../e2e/fake/clock.mjs';
+import { createFake } from '../../e2e/fake/engine.mjs';
+import { fakeError } from '../../e2e/fake/errors.mjs';
+import { loadSpec } from '../../e2e/spec/load.mjs';
+
+const { spec } = loadSpec();
+const START = '2026-01-15T10:00:00.000Z';
+
+/** A fake with one account behind `re_full_0001` and a request helper. */
+function setup(options = {}) {
+  const fake = createFake({ spec, ...options });
+  const account = fake.createAccount();
+  fake.registerKey('re_full_0001', { account, step: 'step-1' });
+  const call = (method, url, body, key = 're_full_0001') =>
+    fake.handle({
+      method,
+      url,
+      headers: {
+        ...(key ? { authorization: `Bearer ${key}` } : {}),
+        ...(body ? { 'content-type': 'application/json' } : {}),
+      },
+      body: body ? Buffer.from(JSON.stringify(body)) : undefined,
+    });
+  return { fake, account, call };
+}
+
+const topic = (name) => ({ name, default_subscription: 'opt_in' });
+
+const expectError = (res, status, name) => {
+  expect(res.status).toBe(status);
+  expect(res.body).toEqual({
+    statusCode: status,
+    name,
+    message: expect.any(String),
+  });
+};
+
+describe('clock and errors', () => {
+  it('starts at the fixed time and only moves when told', () => {
+    const clock = createClock();
+    expect(clock.iso()).toBe(START);
+    clock.advance(60_000);
+    expect(clock.iso()).toBe('2026-01-15T10:01:00.000Z');
+    expect(clock.now()).toBe(Date.parse(START) + 60_000);
+  });
+
+  it('builds Resend error bodies', () => {
+    expect(fakeError(404, 'not_found', 'x')).toEqual({
+      status: 404,
+      headers: {},
+      body: { statusCode: 404, name: 'not_found', message: 'x' },
+    });
+  });
+});
+
+describe('auth', () => {
+  it('rejects a request without a key', async () => {
+    const { call, fake } = setup();
+    expectError(
+      await call('GET', '/topics', undefined, null),
+      401,
+      'missing_api_key',
+    );
+    expect(fake.records[0].accountId).toBeNull();
+  });
+
+  it('rejects an unknown key', async () => {
+    const { call } = setup();
+    expectError(
+      await call('GET', '/topics', undefined, 're_nope_9999'),
+      403,
+      'invalid_api_key',
+    );
+  });
+
+  it('limits a sending key to sending', async () => {
+    const { fake, account, call } = setup();
+    fake.registerKey('re_send_0002', { account, scope: 'sending' });
+    expectError(
+      await call('GET', '/domains', undefined, 're_send_0002'),
+      401,
+      'restricted_api_key',
+    );
+    const sent = await call(
+      'POST',
+      '/emails',
+      {
+        from: 'Acme <me@example.com>',
+        to: ['you@example.com'],
+        subject: 'Hi',
+        html: '<p>Hi</p>',
+      },
+      're_send_0002',
+    );
+    expect(sent.status).toBe(200);
+    expect(sent.body.id).toEqual(expect.any(String));
+  });
+
+  it('masks the key in records', async () => {
+    const { fake, account, call } = setup();
+    await call('GET', '/topics');
+    const [record] = fake.records;
+    expect(record.headers.authorization).toBe('Bearer re_…0001');
+    expect(record.accountId).toBe(account.id);
+    expect(record.step).toBe('step-1');
+    expect(record.operationKey).toBe('GET /topics');
+  });
+});
+
+describe('CRUD', () => {
+  it('creates and gets a topic', async () => {
+    const { call } = setup();
+    const created = await call('POST', '/topics', topic('News'));
+    expect(created.status).toBe(201);
+    expect(created.body).toEqual({ object: 'topic', id: expect.any(String) });
+    expect(created.body.id).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    );
+    const got = await call('GET', `/topics/${created.body.id}`);
+    expect(got.status).toBe(200);
+    expect(got.body).toMatchObject({
+      object: 'topic',
+      id: created.body.id,
+      name: 'News',
+      default_subscription: 'opt_in',
+      created_at: START,
+    });
+  });
+
+  it('merges a patch into the stored object', async () => {
+    const { call } = setup();
+    const { body } = await call('POST', '/topics', topic('News'));
+    const patched = await call('PATCH', `/topics/${body.id}`, {
+      description: 'Weekly',
+    });
+    expect(patched.status).toBe(200);
+    expect(patched.body).toEqual({ object: 'topic', id: body.id });
+    const got = await call('GET', `/topics/${body.id}`);
+    expect(got.body).toMatchObject({ name: 'News', description: 'Weekly' });
+  });
+
+  it('deletes, then 404s', async () => {
+    const { call } = setup();
+    const { body } = await call('POST', '/topics', topic('News'));
+    const removed = await call('DELETE', `/topics/${body.id}`);
+    expect(removed.status).toBe(200);
+    expect(removed.body).toEqual({
+      object: 'topic',
+      id: body.id,
+      deleted: true,
+    });
+    const got = await call('GET', `/topics/${body.id}`);
+    expect(got.status).toBe(404);
+    expect(Object.keys(got.body)).toEqual(['statusCode', 'name', 'message']);
+    expectError(got, 404, 'not_found');
+  });
+
+  it('404s an unknown route', async () => {
+    const { call } = setup();
+    const res = await call('GET', '/nothing-here');
+    expectError(res, 404, 'not_found');
+    expect(res.body.message).toBe('Route not found');
+  });
+
+  it('links and unlinks, 404 for a missing parent', async () => {
+    const { call } = setup();
+    const contact = await call('POST', '/contacts', { email: 'a@example.com' });
+    const path = `/contacts/${contact.body.id}/segments/seg-1`;
+    const linked = await call('POST', path);
+    expect(linked.status).toBe(200);
+    expect(linked.body).toMatchObject({
+      contact_id: contact.body.id,
+      segment_id: 'seg-1',
+    });
+    const unlinked = await call('DELETE', path);
+    expect(unlinked.body).toMatchObject({ segment_id: 'seg-1', deleted: true });
+    expectError(await call('DELETE', path), 404, 'not_found');
+    expectError(
+      await call('POST', '/contacts/missing/segments/seg-1'),
+      404,
+      'not_found',
+    );
+  });
+
+  it('runs an action on its parent, 404 when missing', async () => {
+    const { call } = setup();
+    expectError(
+      await call('POST', '/domains/missing/verify'),
+      404,
+      'not_found',
+    );
+    const domain = await call('POST', '/domains', { name: 'a.com' });
+    const verified = await call('POST', `/domains/${domain.body.id}/verify`);
+    expect(verified.status).toBe(200);
+    expect(verified.body.id).toBe(domain.body.id);
+  });
+});
+
+describe('lists', () => {
+  async function withTopics(n) {
+    const ctx = setup();
+    const ids = [];
+    for (let i = 0; i < n; i++) {
+      ids.push((await ctx.call('POST', '/topics', topic(`t${i}`))).body.id);
+    }
+    return { ...ctx, ids };
+  }
+
+  it('pages newest first with after', async () => {
+    const { call, ids } = await withTopics(25);
+    const first = await call('GET', '/topics');
+    expect(first.status).toBe(200);
+    expect(first.body.object).toBe('list');
+    expect(first.body.has_more).toBe(true);
+    expect(first.body.data.map((t) => t.id)).toEqual(ids.slice(5).reverse());
+    const twentieth = first.body.data[19].id;
+    const rest = await call('GET', `/topics?after=${twentieth}`);
+    expect(rest.body.has_more).toBe(false);
+    expect(rest.body.data.map((t) => t.id)).toEqual(ids.slice(0, 5).reverse());
+  });
+
+  it('pages back with before', async () => {
+    const { call, ids } = await withTopics(5);
+    const res = await call('GET', `/topics?limit=2&before=${ids[1]}`);
+    expect(res.body.data.map((t) => t.id)).toEqual([ids[3], ids[2]]);
+    expect(res.body.has_more).toBe(true);
+  });
+
+  it('rejects a bad limit and both cursors', async () => {
+    const { call } = setup();
+    expectError(await call('GET', '/topics?limit=0'), 422, 'validation_error');
+    expectError(
+      await call('GET', '/topics?limit=101'),
+      422,
+      'validation_error',
+    );
+    expectError(
+      await call('GET', '/topics?after=a&before=b'),
+      422,
+      'validation_error',
+    );
+  });
+});
+
+describe('validation', () => {
+  it('rejects an unknown body field', async () => {
+    const { fake, call } = setup();
+    const res = await call('POST', '/topics', { ...topic('x'), colour: 'red' });
+    expectError(res, 422, 'validation_error');
+    expect(res.body.message).toContain('colour');
+    const record = fake.records.at(-1);
+    expect(record.violations).toHaveLength(1);
+    expect(record.violations[0].rule).toBe('unknownField');
+  });
+
+  it('shows a field violation before a composition one', async () => {
+    const { fake, call } = setup();
+    const res = await call('POST', '/emails', {
+      from: 'me@example.com',
+      to: 5,
+      colour: 'red',
+    });
+    expectError(res, 422, 'validation_error');
+    expect(res.body.message).toBe('unknown field "colour"');
+    const rules = fake.records.at(-1).violations.map((v) => v.rule);
+    expect(rules).toContain('oneOf');
+  });
+
+  it('parses urlencoded bodies', async () => {
+    const { fake } = setup();
+    const res = await fake.handle({
+      method: 'POST',
+      url: '/oauth/revoke',
+      headers: {
+        authorization: 'Bearer re_full_0001',
+        'content-type': 'application/x-www-form-urlencoded',
+      },
+      body: Buffer.from('token=abc&token_type_hint=access_token'),
+    });
+    expect(res.status).toBe(200);
+    expect(fake.records.at(-1).body).toEqual({
+      token: 'abc',
+      token_type_hint: 'access_token',
+    });
+  });
+
+  it('parses multipart bodies, files as filename and size', async () => {
+    const { fake } = setup();
+    const form = new FormData();
+    form.append('file', new Blob(['email\na@example.com\n']), 'c.csv');
+    const request = new Request('http://x/', { method: 'POST', body: form });
+    const res = await fake.handle({
+      method: 'POST',
+      url: '/contacts/imports',
+      headers: {
+        authorization: 'Bearer re_full_0001',
+        'content-type': request.headers.get('content-type'),
+      },
+      body: Buffer.from(await request.arrayBuffer()),
+    });
+    const { body } = fake.records.at(-1);
+    expect(body.file).toMatchObject({ filename: 'c.csv', size: 20 });
+    expect(body.file.content.toString()).toBe('email\na@example.com\n');
+    expect(res.status).toBeLessThan(500);
+  });
+});
+
+describe('accounts are isolated', () => {
+  it('keeps each account to its own data', async () => {
+    const { fake, call } = setup();
+    const other = fake.createAccount();
+    fake.registerKey('re_other_0003', { account: other });
+    const a = await call('POST', '/contacts', { email: 'a@example.com' });
+    const b = await call(
+      'POST',
+      '/contacts',
+      { email: 'a@example.com' },
+      're_other_0003',
+    );
+    expect(a.status).toBeLessThan(300);
+    expect(b.status).toBeLessThan(300);
+    const listA = await call('GET', '/contacts');
+    const listB = await call('GET', '/contacts', undefined, 're_other_0003');
+    expect(listA.body.data.map((c) => c.id)).toEqual([a.body.id]);
+    expect(listB.body.data.map((c) => c.id)).toEqual([b.body.id]);
+  });
+});
+
+describe('overrides', () => {
+  it('override for unknown operation fails startup', () => {
+    expect(() =>
+      createFake({ spec, overrides: { 'GET /nope': () => {} } }),
+    ).toThrow(/GET \/nope/);
+  });
+
+  it('runs an override with the generic handler available', async () => {
+    const { call } = setup({
+      overrides: {
+        'POST /topics': async (ctx) => {
+          const res = await ctx.generic();
+          ctx.emit('topic.created', { id: res.body.id });
+          return { ...res, headers: { 'x-override': '1' } };
+        },
+      },
+    });
+    const res = await call('POST', '/topics', topic('News'));
+    expect(res.headers['x-override']).toBe('1');
+    expect(res.body.id).toEqual(expect.any(String));
+  });
+
+  it('records emitted events on the account', async () => {
+    const { account, call } = setup({
+      overrides: {
+        'GET /topics': (ctx) => {
+          ctx.emit('topic.listed', { n: 1 });
+          return ctx.generic();
+        },
+      },
+    });
+    await call('GET', '/topics');
+    expect(account.events).toEqual([
+      { type: 'topic.listed', created_at: START, data: { n: 1 } },
+    ]);
+  });
+
+  it('validates override responses', async () => {
+    const { fake, account, call } = setup({
+      overrides: {
+        'GET /inboxes/{inbox_id}': () => ({
+          status: 200,
+          headers: {},
+          body: { object: 'inbox' },
+        }),
+      },
+    });
+    await call('GET', '/inboxes/abc');
+    expect(fake.violations.length).toBeGreaterThan(0);
+    expect(fake.violations[0]).toMatchObject({
+      accountId: account.id,
+      operationKey: 'GET /inboxes/{inbox_id}',
+      rule: 'required',
+    });
+    expect(fake.records.at(-1).violations.length).toBeGreaterThan(0);
+  });
+
+  it('turns a throwing override into a 500 and a violation', async () => {
+    const { fake, call } = setup({
+      overrides: {
+        'GET /topics': () => {
+          throw new Error('boom');
+        },
+      },
+    });
+    expectError(await call('GET', '/topics'), 500, 'internal_server_error');
+    expect(fake.violations.at(-1)).toMatchObject({ rule: 'handlerError' });
+  });
+});
