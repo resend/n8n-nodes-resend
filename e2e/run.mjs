@@ -707,7 +707,12 @@ async function sweepLeftovers(ctx) {
       const qs = `?limit=100${after ? `&after=${after}` : ''}`;
       const res = await resendRequest(ctx, 'GET', `${kind.list}${qs}`);
       await pause(300);
-      if (!res.ok) break;
+      if (!res.ok) {
+        // Without the list, leftovers of this type can't be found. Report
+        // it, so the run doesn't look cleaned up when it may not be.
+        failed.push(`listing ${kind.list} (${res.status})`);
+        break;
+      }
       const items = res.body.data ?? [];
       for (const item of items) {
         if (!carriesPrefix(item) || (kind.match && !kind.match(item))) continue;
