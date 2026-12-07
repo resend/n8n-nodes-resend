@@ -1806,3 +1806,72 @@ describe('received email list filters', () => {
     ).rejects.toThrow('To accepts at most 20 values (got 21)');
   });
 });
+
+describe('event send idempotency key', () => {
+  const sendParameters = {
+    eventName: 'signup',
+    identifyBy: 'email',
+    contactEmail: 'ada@example.com',
+  };
+
+  it('sends the idempotency key as a header', async () => {
+    const { context, httpRequest } = createExecuteMock({
+      parameters: {
+        ...sendParameters,
+        additionalOptions: { idempotencyKey: 'order/123' },
+      },
+    });
+
+    await events.execute.call(context, 0, 'send');
+
+    expect(httpRequest.mock.calls[0][1].headers).toMatchObject({
+      'Idempotency-Key': 'order/123',
+    });
+    expect(httpRequest.mock.calls[0][1].body).toEqual({
+      event: 'signup',
+      email: 'ada@example.com',
+    });
+  });
+
+  it('sends a numeric idempotency key as a string header', async () => {
+    const { context, httpRequest } = createExecuteMock({
+      parameters: {
+        ...sendParameters,
+        additionalOptions: { idempotencyKey: 12345 },
+      },
+    });
+
+    await events.execute.call(context, 0, 'send');
+
+    expect(httpRequest.mock.calls[0][1].headers).toMatchObject({
+      'Idempotency-Key': '12345',
+    });
+  });
+
+  it('omits the header when no key is set', async () => {
+    const { context, httpRequest } = createExecuteMock({
+      parameters: sendParameters,
+    });
+
+    await events.execute.call(context, 0, 'send');
+
+    expect(httpRequest.mock.calls[0][1].headers).not.toHaveProperty(
+      'Idempotency-Key',
+    );
+  });
+
+  it('omits the header when the key is empty', async () => {
+    const { context, httpRequest } = createExecuteMock({
+      parameters: {
+        ...sendParameters,
+        additionalOptions: { idempotencyKey: '' },
+      },
+    });
+
+    await events.execute.call(context, 0, 'send');
+
+    expect(httpRequest.mock.calls[0][1].headers).not.toHaveProperty(
+      'Idempotency-Key',
+    );
+  });
+});
