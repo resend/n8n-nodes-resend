@@ -4,6 +4,12 @@ import { deref } from '../spec/ref.mjs';
 import { createClock } from './clock.mjs';
 import { fakeError, notFound, validationError } from './errors.mjs';
 import { fill } from './fill.mjs';
+import {
+  createRateWindow,
+  defaultHooks,
+  rateHeaders,
+  takeRate,
+} from './hooks.mjs';
 import { overrides as defaultOverrides } from './overrides/index.mjs';
 import { buildRoutes, matchRoute } from './routes.mjs';
 import { createStore, page } from './store.mjs';
@@ -15,6 +21,8 @@ import { createValidator } from './validate.mjs';
  *
  * Request pipeline: URL → auth → route → body → request validation →
  * `fake.hooks` → override or generic handler → response validation → record.
+ * Any error thrown on the way becomes a 500, and every response gets the
+ * `ratelimit-*` headers.
  */
 
 /** What a `sending` key may call; everything else is `restricted_api_key`. */
@@ -201,7 +209,16 @@ function checkOverrides(routes, overrides) {
   }
 }
 
-export function createFake({ spec, overrides = defaultOverrides, chaos } = {}) {
+/**
+ * `wallClock` is the real clock that rate windows use (n8n retries in real
+ * time); tests can pass their own.
+ */
+export function createFake({
+  spec,
+  overrides = defaultOverrides,
+  chaos,
+  wallClock = Date.now,
+} = {}) {
   const theSpec = spec ?? loadSpec().spec;
   const routes = buildRoutes(listOperations(theSpec), theSpec);
   checkOverrides(routes, overrides);
@@ -209,6 +226,8 @@ export function createFake({ spec, overrides = defaultOverrides, chaos } = {}) {
   const newId = () => randomUUID();
   const keys = new Map();
   const accounts = new Map();
+  /** The rate window of requests that never reach an account. */
+  const anonymousWindow = createRateWindow();
   let seq = 0;
 
   /** The `get` route for a collection, which defines its stored item shape. */
@@ -224,22 +243,33 @@ export function createFake({ spec, overrides = defaultOverrides, chaos } = {}) {
     spec: theSpec,
     routes,
     chaos,
+    wallClock,
     accounts,
     records: [],
     violations: [],
+    /** Requests the preload blocked: `{ host, url, source }`. */
+    blocked: [],
     /**
      * Middleware run after request validation and before dispatch:
      * `(ctx, next) => FakeResponse | Promise<FakeResponse>`. A hook may
-     * answer itself or call `next()` and adjust the result. Task 6 adds
-     * faults, rate limits and idempotency here.
+     * answer itself or call `next()` and adjust the result. Defaults to
+     * faults, rate limit, idempotency (hooks.mjs).
      */
-    hooks: [],
+    hooks: defaultHooks(),
     createAccount,
     registerKey,
+    authenticate,
     handle,
   };
 
   function createAccount(setup = {}) {
+    const perSecond = setup.rateLimit?.perSecond;
+    if (
+      setup.rateLimit !== undefined &&
+      !(Number.isInteger(perSecond) && perSecond > 0)
+    ) {
+      throw new Error('rateLimit.perSecond must be a positive integer');
+    }
     const account = {
       id: newId(),
       clock: createClock(),
@@ -252,6 +282,9 @@ export function createFake({ spec, overrides = defaultOverrides, chaos } = {}) {
       counters: { emailsSent: 0 },
       outbox: [],
       events: [],
+      rateWindow: createRateWindow(),
+      /** Idempotency entries by `key method path` (hooks.mjs). */
+      idempotency: new Map(),
     };
     accounts.set(account.id, account);
     return account;
@@ -270,7 +303,35 @@ export function createFake({ spec, overrides = defaultOverrides, chaos } = {}) {
     if (!['apiKey', 'oauth'].includes(kind)) {
       throw new Error(`Unknown key kind "${kind}"`);
     }
+    if (keys.has(key)) {
+      throw new Error(`Key ${maskKey(key)} is already registered`);
+    }
     keys.set(key, { account, step, scope, kind });
+  }
+
+  /**
+   * Resolves an authorization header to `{ token, entry }`, where `entry` is
+   * `{ account, step, scope, kind }`, or to `{ token?, error }`.
+   */
+  function authenticate(header) {
+    const token = /^Bearer\s+(\S+)\s*$/i.exec(header ?? '')?.[1];
+    if (!token) {
+      return {
+        error: fakeError(
+          401,
+          'missing_api_key',
+          'Missing API key in the authorization header. Include the following header Authorization: Bearer YOUR_API_KEY in the request.',
+        ),
+      };
+    }
+    const entry = keys.get(token);
+    if (!entry) {
+      return {
+        token,
+        error: fakeError(403, 'invalid_api_key', 'API key is invalid'),
+      };
+    }
+    return { token, entry };
   }
 
   const fillCtx = (account) => ({ spec: theSpec, clock: account.clock, newId });
@@ -322,7 +383,8 @@ export function createFake({ spec, overrides = defaultOverrides, chaos } = {}) {
 
     create(ctx) {
       const item = ctx.fill(itemSchemaFor(ctx.route), ctx.body ?? {});
-      const id = item.id ?? newId();
+      if (isObject(item) && item.id === undefined) item.id = newId();
+      const id = item.id;
       ctx.store.collection(ctx.collectionPath).set(id, item);
       return respond(ctx, item);
     },
@@ -397,7 +459,7 @@ export function createFake({ spec, overrides = defaultOverrides, chaos } = {}) {
       where: 'fake',
       pointer: '',
       rule: 'handlerError',
-      message: `${record.operationKey} handler failed: ${error?.message ?? error}`,
+      message: `${record.operationKey ?? `${record.method} ${record.path}`} handler failed: ${error?.message ?? error}`,
     };
     record.violations.push(violation);
     fake.violations.push({
@@ -409,18 +471,10 @@ export function createFake({ spec, overrides = defaultOverrides, chaos } = {}) {
   }
 
   async function pipeline(req, record) {
-    const header = req.headers?.authorization;
-    const token = /^Bearer\s+(\S+)\s*$/i.exec(header ?? '')?.[1];
-    if (!token) {
-      return fakeError(
-        401,
-        'missing_api_key',
-        'Missing API key in the authorization header. Include the following header Authorization: Bearer YOUR_API_KEY in the request.',
-      );
-    }
-    record.key = maskKey(token);
-    const entry = keys.get(token);
-    if (!entry) return fakeError(403, 'invalid_api_key', 'API key is invalid');
+    const auth = authenticate(req.headers.authorization);
+    if (auth.token) record.key = maskKey(auth.token);
+    if (auth.error) return auth.error;
+    const { entry } = auth;
     const { account } = entry;
     record.accountId = account.id;
     record.step = entry.step;
@@ -468,22 +522,23 @@ export function createFake({ spec, overrides = defaultOverrides, chaos } = {}) {
       store: account.store,
       fill: (schema, seed) => fill(schema, seed, fillCtx(account)),
       fakeError,
-      generic: () => generic(ctx),
+      /** `params` override ids for the generic handler; ctx stays as is. */
+      generic: ({ params: overrideParams } = {}) =>
+        generic(
+          overrideParams
+            ? { ...ctx, params: { ...ctx.params, ...overrideParams } }
+            : ctx,
+        ),
       emit(type, data) {
         account.events.push({ type, created_at: account.clock.iso(), data });
       },
     };
     const override = overrides[route.key];
-    let response;
-    try {
-      response = await runHooks(ctx, () =>
-        override ? override(ctx) : generic(ctx),
-      );
-      if (!isObject(response) || typeof response.status !== 'number') {
-        throw new Error('returned no response');
-      }
-    } catch (error) {
-      return handlerError(record, error);
+    let response = await runHooks(ctx, () =>
+      override ? override(ctx) : generic(ctx),
+    );
+    if (!isObject(response) || typeof response.status !== 'number') {
+      throw new Error('returned no response');
     }
     response = { ...response, headers: response.headers ?? {} };
 
@@ -526,10 +581,23 @@ export function createFake({ spec, overrides = defaultOverrides, chaos } = {}) {
       violations: [],
     };
     fake.records.push(record);
-    const response = await pipeline(
-      { ...req, headers: req.headers ?? {} },
+    let response;
+    try {
+      response = await pipeline({ ...req, headers: req.headers ?? {} }, record);
+    } catch (error) {
+      response = handlerError(record, error);
+    }
+    const account = accounts.get(record.accountId);
+    const rate = takeRate(
       record,
+      account?.rateWindow ?? anonymousWindow,
+      account?.config.rateLimit,
+      wallClock(),
     );
+    response = {
+      ...response,
+      headers: { ...rateHeaders(rate), ...response.headers },
+    };
     record.status = response.status;
     record.response = response.body;
     return response;

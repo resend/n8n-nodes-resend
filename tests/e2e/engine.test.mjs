@@ -396,3 +396,144 @@ describe('overrides', () => {
     expect(fake.violations.at(-1)).toMatchObject({ rule: 'handlerError' });
   });
 });
+
+describe('review follow-ups', () => {
+  it('generic takes a params override without touching ctx.params', async () => {
+    let seen;
+    const { call } = setup({
+      overrides: {
+        'GET /topics/{id}': async (ctx) => {
+          const found = ctx.store.find(
+            '/topics',
+            (t) => t.name === ctx.params.id,
+          );
+          if (!found) return ctx.generic();
+          const res = await ctx.generic({ params: { id: found.id } });
+          seen = ctx.params.id;
+          return res;
+        },
+      },
+    });
+    const created = await call('POST', '/topics', topic('News'));
+    const byName = await call('GET', '/topics/News');
+    expect(byName.status).toBe(200);
+    expect(byName.body.id).toBe(created.body.id);
+    expect(seen).toBe('News');
+  });
+
+  it('turns a throwing response validation into a 500', async () => {
+    const { fake, call } = setup({
+      overrides: {
+        'GET /topics': () => ({
+          status: 200,
+          headers: {},
+          body: {
+            get object() {
+              throw new Error('getter boom');
+            },
+          },
+        }),
+      },
+    });
+    const res = await call('GET', '/topics');
+    expectError(res, 500, 'internal_server_error');
+    expect(fake.records.at(-1).status).toBe(500);
+    expect(fake.violations.at(-1)).toMatchObject({ rule: 'handlerError' });
+  });
+
+  it('writes the generated id into a stored item without one', async () => {
+    const named = {
+      type: 'object',
+      properties: { name: { type: 'string' } },
+    };
+    const json = (schema) => ({ content: { 'application/json': { schema } } });
+    const mini = {
+      openapi: '3.1.0',
+      info: { title: 'mini', version: '1' },
+      paths: {
+        '/things': {
+          post: { requestBody: json(named), responses: { 201: json(named) } },
+        },
+        '/things/{id}': {
+          get: {
+            parameters: [
+              {
+                name: 'id',
+                in: 'path',
+                required: true,
+                schema: { type: 'string' },
+              },
+            ],
+            responses: { 200: json(named) },
+          },
+        },
+      },
+    };
+    const fake = createFake({ spec: mini, overrides: {} });
+    const account = fake.createAccount();
+    fake.registerKey('re_mini_0001', { account });
+    const res = await fake.handle({
+      method: 'POST',
+      url: '/things',
+      headers: {
+        authorization: 'Bearer re_mini_0001',
+        'content-type': 'application/json',
+      },
+      body: Buffer.from(JSON.stringify({ name: 'a' })),
+    });
+    expect(res.status).toBe(201);
+    const [[id, item]] = [...account.store.collection('/things')];
+    expect(item.id).toBe(id);
+  });
+
+  it('a topic CRUD and list flow leaves no violations', async () => {
+    const { fake, call } = setup();
+    const created = await call('POST', '/topics', topic('News'));
+    const { id } = created.body;
+    expect((await call('GET', `/topics/${id}`)).status).toBe(200);
+    expect(
+      (await call('PATCH', `/topics/${id}`, { description: 'Weekly' })).status,
+    ).toBe(200);
+    expect((await call('GET', '/topics')).status).toBe(200);
+    expect((await call('DELETE', `/topics/${id}`)).status).toBe(200);
+    expect(fake.violations).toEqual([]);
+  });
+
+  it('puts ratelimit headers on every response', async () => {
+    const { call } = setup();
+    const responses = [
+      await call('GET', '/topics', undefined, null),
+      await call('GET', '/topics', undefined, 're_nope_9999'),
+      await call('GET', '/nothing-here'),
+      await call('GET', '/topics?limit=0'),
+      await call('GET', '/topics'),
+    ];
+    expect(responses.map((r) => r.status)).toEqual([401, 403, 404, 422, 200]);
+    for (const res of responses) {
+      expect(res.headers).toMatchObject({
+        'ratelimit-limit': '10',
+        'ratelimit-remaining': expect.stringMatching(/^\d+$/),
+        'ratelimit-reset': expect.stringMatching(/^\d+$/),
+      });
+    }
+  });
+
+  it('never blocks without a configured rate limit', async () => {
+    const { call } = setup({ wallClock: () => 5_000 });
+    const statuses = [];
+    let last;
+    for (let i = 0; i < 15; i++) {
+      last = await call('GET', '/topics');
+      statuses.push(last.status);
+    }
+    expect(new Set(statuses)).toEqual(new Set([200]));
+    expect(last.headers['ratelimit-remaining']).toBe('0');
+  });
+
+  it('refuses to register a key twice', () => {
+    const { fake, account } = setup();
+    expect(() => fake.registerKey('re_full_0001', { account })).toThrow(
+      /already registered/,
+    );
+  });
+});
