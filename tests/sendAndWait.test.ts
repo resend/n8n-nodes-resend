@@ -512,11 +512,15 @@ describe('sendResendEmail', () => {
 
 describe('sendAndWaitWebhook', () => {
   const respondedAt = expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/);
+  const browser = {
+    'user-agent':
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15',
+  };
 
   it('records an approval from the query string', async () => {
     const { context, response } = createWebhookMock({
       parameters: { responseType: 'approval' },
-      request: { method: 'GET', query: { approved: 'true' } },
+      request: { method: 'GET', query: { approved: 'true' }, headers: browser },
     });
 
     const result = await sendAndWaitWebhook.call(context);
@@ -531,7 +535,11 @@ describe('sendAndWaitWebhook', () => {
   it('records a disapproval', async () => {
     const { context } = createWebhookMock({
       parameters: { responseType: 'approval' },
-      request: { method: 'GET', query: { approved: 'false' } },
+      request: {
+        method: 'GET',
+        query: { approved: 'false' },
+        headers: browser,
+      },
     });
 
     const result = await sendAndWaitWebhook.call(context);
@@ -546,13 +554,15 @@ describe('sendAndWaitWebhook', () => {
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) SkypeUriPreview Preview/0.5',
     'Mozilla/5.0 (Windows NT 10.0) AppleWebKit/537.36 Teams/1.6',
     'python-requests/2.31.0',
+    '',
+    undefined,
   ])('ignores an approval link opened by a link scanner (%s)', async (ua) => {
     const { context, response } = createWebhookMock({
       parameters: { responseType: 'approval' },
       request: {
         method: 'GET',
         query: { approved: 'true' },
-        headers: { 'user-agent': ua },
+        headers: ua === undefined ? {} : { 'user-agent': ua },
       },
     });
 
@@ -563,16 +573,17 @@ describe('sendAndWaitWebhook', () => {
     expect(response.body).toBe('');
   });
 
-  it('still records an approval from a regular browser', async () => {
+  it.each([
+    browser['user-agent'],
+    // Cubot phones put "cubot" in an otherwise normal Chrome user agent.
+    'Mozilla/5.0 (Linux; Android 10; CUBOT X30) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36',
+  ])('still records an approval from a regular browser (%s)', async (ua) => {
     const { context } = createWebhookMock({
       parameters: { responseType: 'approval' },
       request: {
         method: 'GET',
         query: { approved: 'true' },
-        headers: {
-          'user-agent':
-            'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15',
-        },
+        headers: { 'user-agent': ua },
       },
     });
 

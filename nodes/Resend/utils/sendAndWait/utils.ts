@@ -428,13 +428,18 @@ function createFreeTextFormPage(
 	`;
 }
 
+// Link scanners and chat previews open the approval link before the
+// recipient does. Like n8n's own Send and Wait, this is a user agent check,
+// so it only catches clients that say what they are. `teams`, `skype` and
+// `preview` cover the Microsoft Teams preview service, as in n8n. Cubot
+// phones send a normal browser user agent that contains "bot".
 const LINK_SCANNER_USER_AGENT =
-  /bot|crawl|spider|slurp|preview|facebookexternalhit|embedly|skypeuripreview|teams|safelinks|proofpoint|mimecast|barracuda|headlesschrome|python-requests|go-http-client|okhttp|wget|curl\//i;
+  /(?<!cu)bot|crawl|spider|slurp|preview|facebookexternalhit|embedly|skype|teams|safelinks|proofpoint|mimecast|barracuda|headlesschrome|python-requests|go-http-client|okhttp|wget|curl\//i;
 
 export function isLinkScanner(userAgent: unknown): boolean {
-  return (
-    typeof userAgent === 'string' && LINK_SCANNER_USER_AGENT.test(userAgent)
-  );
+  // The Teams preview service sends no user agent at all. Browsers always do.
+  if (typeof userAgent !== 'string' || userAgent.trim() === '') return true;
+  return LINK_SCANNER_USER_AGENT.test(userAgent);
 }
 
 export async function sendAndWaitWebhook(this: IWebhookFunctions) {
