@@ -192,7 +192,19 @@ describe('webhookMethods', () => {
       parameters: { webhookSetup: 'automatic', ...options.parameters },
     });
 
-  it('leaves a manually set up webhook to the user', async () => {
+  it('activates and deactivates a manual setup without an API credential', async () => {
+    const { context, httpRequest, staticData } = createHookMock({
+      parameters: { webhookSetup: 'manual' },
+    });
+
+    await expect(checkExists.call(context)).resolves.toBe(true);
+    await expect(create.call(context)).resolves.toBe(true);
+    await expect(remove.call(context)).resolves.toBe(true);
+    expect(httpRequest).not.toHaveBeenCalled();
+    expect(staticData).toEqual({});
+  });
+
+  it('ignores a leftover API credential and keeps a webhook registered by an older version', async () => {
     const { context, httpRequest, staticData } = createHookMock({
       parameters: { webhookSetup: 'manual' },
       credentials: { resendApi: { apiKey: 'x' } },
