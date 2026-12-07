@@ -109,7 +109,8 @@ function acquireLock() {
         throw new Error('Timed out waiting for the e2e lock');
       if ((Date.now() - started) % 30000 < 1000)
         log(`waiting for another e2e run (pid ${pid}) to finish...`);
-      spawnSync('sleep', ['1']);
+      // Block for a second without a shell command, so this works on Windows.
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000);
     }
   }
 }
@@ -642,6 +643,80 @@ async function resendGet(ctx, path) {
   return r.json();
 }
 
+async function resendRequest(ctx, method, path) {
+  const r = await fetch(`https://api.resend.com${path}`, {
+    method,
+    headers: {
+      Authorization: `Bearer ${ctx.env.apiKey}`,
+      'User-Agent': 'n8n-nodes-resend-e2e',
+    },
+  });
+  return { ok: r.ok, status: r.status, body: await r.json().catch(() => ({})) };
+}
+
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Resources each workflow creates carry the run prefix: in a name, email,
+// key, endpoint or address. Workflows delete what they create, but one that
+// fails part-way stops before its cleanup. This sweep runs after every run and
+// removes whatever still carries this run's prefix, so failures don't pile up
+// resources or hit the account's limits. It never touches anything else.
+const SWEEP = [
+  {
+    list: '/emails',
+    del: (id) => ['POST', `/emails/${id}/cancel`],
+    match: (i) => i.last_event === 'scheduled',
+  },
+  { list: '/broadcasts', del: (id) => ['DELETE', `/broadcasts/${id}`] },
+  { list: '/automations', del: (id) => ['DELETE', `/automations/${id}`] },
+  { list: '/events', del: (id) => ['DELETE', `/events/${id}`] },
+  { list: '/templates', del: (id) => ['DELETE', `/templates/${id}`] },
+  { list: '/contacts', del: (id) => ['DELETE', `/contacts/${id}`] },
+  { list: '/segments', del: (id) => ['DELETE', `/segments/${id}`] },
+  { list: '/topics', del: (id) => ['DELETE', `/topics/${id}`] },
+  {
+    list: '/contact-properties',
+    del: (id) => ['DELETE', `/contact-properties/${id}`],
+  },
+  { list: '/webhooks', del: (id) => ['DELETE', `/webhooks/${id}`] },
+  { list: '/inboxes', del: (id) => ['DELETE', `/inboxes/${id}`] },
+  { list: '/domains', del: (id) => ['DELETE', `/domains/${id}`] },
+];
+
+async function sweepLeftovers(ctx) {
+  const marks = [ctx.prefix, ctx.prefix.replace(/-/g, '_')];
+  const carriesPrefix = (item) =>
+    ['name', 'email', 'key', 'endpoint', 'address', 'subject'].some(
+      (field) =>
+        typeof item[field] === 'string' &&
+        marks.some((mark) => item[field].includes(mark)),
+    );
+  const removed = [];
+  const failed = [];
+  for (const kind of SWEEP) {
+    let after;
+    for (let page = 0; page < 20; page++) {
+      const qs = `?limit=100${after ? `&after=${after}` : ''}`;
+      const res = await resendRequest(ctx, 'GET', `${kind.list}${qs}`);
+      await pause(300);
+      if (!res.ok) break;
+      const items = res.body.data ?? [];
+      for (const item of items) {
+        if (!carriesPrefix(item) || (kind.match && !kind.match(item))) continue;
+        const [method, path] = kind.del(item.id);
+        const del = await resendRequest(ctx, method, path);
+        await pause(300);
+        (del.ok ? removed : failed).push(
+          `${kind.list} ${item.id} (${del.status})`,
+        );
+      }
+      if (!res.body.has_more || !items.length) break;
+      after = items[items.length - 1].id;
+    }
+  }
+  return { removed, failed };
+}
+
 async function findSentEmail(ctx, subject) {
   const deadline = Date.now() + 90000;
   while (Date.now() < deadline) {
@@ -954,9 +1029,22 @@ async function main() {
   }
   listener.server.close();
 
+  const sweep = await sweepLeftovers(ctx).catch((e) => ({
+    removed: [],
+    failed: [`sweep: ${e.message}`],
+  }));
+  if (sweep.removed.length)
+    log(
+      `cleaned up ${sweep.removed.length} resource(s) a workflow left behind: ${sweep.removed.join(', ')}`,
+    );
+  if (sweep.failed.length)
+    log(
+      `could not clean up: ${sweep.failed.join(', ')}. Delete them by hand; they carry the prefix ${prefix}.`,
+    );
+
   writeFileSync(
     join(runDir, 'report.json'),
-    JSON.stringify({ runId, n8n: N8N_VERSION, results }, null, 2),
+    JSON.stringify({ runId, n8n: N8N_VERSION, results, sweep }, null, 2),
   );
   const failed = results.filter((r) => !r.ok);
   log(

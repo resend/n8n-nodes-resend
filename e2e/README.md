@@ -61,9 +61,11 @@ Copy `workflows/topics.json`:
 - Run the delete steps before the `Assert` node.
 - Never update or delete anything the workflow didn't create.
 
+After every run, the runner also deletes anything still carrying that run's prefix (and cancels its scheduled emails), so a workflow that fails before its delete steps doesn't leave resources behind. It lists what it removed, or couldn't remove, at the end of the run.
+
 ## Known limits
 
 - **Email quota.** The email, broadcast, template, event and Send and Wait workflows send real emails to `@resend.dev` addresses. They count toward the account's daily sending quota (100 a day on the free plan). A full run sends a few dozen, so two full runs a day can hit it, and later email steps then fail with a quota error.
-- **Domain limit.** `domains-lifecycle` creates a throwaway domain. If the account is at its plan's domain limit, the workflow checks for that error and passes as skipped. Free a domain slot to run the full lifecycle.
+- **Domain limit.** `domains-lifecycle` creates a throwaway domain. If the account is at its plan's domain limit, the workflow checks for that error and passes as skipped. Free a domain slot to run its create, get, update, verification request and delete checks. A successful verification is never covered: the throwaway domain has no DNS records, so it stays unverified.
 - **Received emails.** `receiving-emails` only runs read-only checks on received emails that already exist. On an account with none, it covers only the error paths.
 - **Not covered:** Account → Disconnect and Revoke Grant, because they revoke real OAuth access.

@@ -121,24 +121,11 @@
       }
     },
     {
-      "id": "n6",
-      "name": "Wait for runs",
-      "type": "n8n-nodes-base.wait",
-      "typeVersion": 1.1,
-      "position": [1200, 0],
-      "parameters": {
-        "resume": "timeInterval",
-        "amount": 6,
-        "unit": "seconds"
-      },
-      "webhookId": "e2eAutomRuns0001-w6"
-    },
-    {
       "id": "n7",
       "name": "List runs",
       "type": "n8n-nodes-resend.resend",
       "typeVersion": 2,
-      "position": [1400, 0],
+      "position": [1200, 0],
       "parameters": {
         "authentication": "apiKey",
         "resource": "automations",
@@ -151,14 +138,69 @@
           "id": "e2eResendApi0001",
           "name": "Resend e2e"
         }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "n23",
+      "name": "Check runs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1400, 0],
+      "parameters": {
+        "jsCode": "// Resend applies this asynchronously. Poll: up to 15 tries, 2 s apart.\nconst fail = (m) => { throw new Error(`assert: ${m}`); };\nconst runs = $('List runs').all().map((i) => i.json).filter((r) => r.id);\nconst ready = runs.length >= 2 && runs.every((r) => r.status === 'running');\nif (!ready && $runIndex >= 14) fail(`timed out after ${$runIndex + 1} polls waiting for 2 running runs, last saw ${JSON.stringify(runs.map((r) => r.status))}`);\nreturn [{ json: { ready, polls: $runIndex + 1 } }];"
       }
+    },
+    {
+      "id": "n24",
+      "name": "Runs ready?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [1600, 0],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.ready }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "n6",
+      "name": "Wait for runs",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [1600, 200],
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": 2,
+        "unit": "seconds"
+      },
+      "webhookId": "e2eAutomRuns0001-w6"
     },
     {
       "id": "n8",
       "name": "List runs limit 1",
       "type": "n8n-nodes-resend.resend",
       "typeVersion": 2,
-      "position": [1600, 0],
+      "position": [1800, 0],
       "parameters": {
         "authentication": "apiKey",
         "resource": "automations",
@@ -180,7 +222,7 @@
       "name": "Get run",
       "type": "n8n-nodes-resend.resend",
       "typeVersion": 2,
-      "position": [1800, 0],
+      "position": [2000, 0],
       "parameters": {
         "authentication": "apiKey",
         "resource": "automations",
@@ -201,7 +243,7 @@
       "name": "Cancel run",
       "type": "n8n-nodes-resend.resend",
       "typeVersion": 2,
-      "position": [2000, 0],
+      "position": [2200, 0],
       "parameters": {
         "authentication": "apiKey",
         "resource": "automations",
@@ -222,7 +264,7 @@
       "name": "Cancel run again",
       "type": "n8n-nodes-resend.resend",
       "typeVersion": 2,
-      "position": [2200, 0],
+      "position": [2400, 0],
       "parameters": {
         "authentication": "apiKey",
         "resource": "automations",
@@ -244,7 +286,7 @@
       "name": "Get cancelled run",
       "type": "n8n-nodes-resend.resend",
       "typeVersion": 2,
-      "position": [2400, 0],
+      "position": [2600, 0],
       "parameters": {
         "authentication": "apiKey",
         "resource": "automations",
@@ -265,7 +307,7 @@
       "name": "List cancelled runs",
       "type": "n8n-nodes-resend.resend",
       "typeVersion": 2,
-      "position": [2600, 0],
+      "position": [2800, 0],
       "parameters": {
         "authentication": "apiKey",
         "resource": "automations",
@@ -281,14 +323,15 @@
           "name": "Resend e2e"
         }
       },
-      "executeOnce": true
+      "executeOnce": true,
+      "alwaysOutputData": true
     },
     {
       "id": "n14",
       "name": "List running or cancelled",
       "type": "n8n-nodes-resend.resend",
       "typeVersion": 2,
-      "position": [2800, 0],
+      "position": [3000, 0],
       "parameters": {
         "authentication": "apiKey",
         "resource": "automations",
@@ -304,14 +347,69 @@
           "name": "Resend e2e"
         }
       },
-      "executeOnce": true
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "n25",
+      "name": "Check cancel",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [3200, 0],
+      "parameters": {
+        "jsCode": "// Resend applies this asynchronously. Poll: up to 15 tries, 2 s apart.\nconst fail = (m) => { throw new Error(`assert: ${m}`); };\nconst id = $('List runs').first().json.id;\nconst run = $('Get cancelled run').first().json;\nconst hold = (run.steps ?? []).find((s) => s.key === 'hold')?.status;\nconst cancelled = $('List cancelled runs').all().map((i) => i.json.id).filter(Boolean);\nconst both = $('List running or cancelled').all().map((i) => i.json.id).filter(Boolean);\nconst ready = run.status === 'cancelled' && hold === 'skipped' && cancelled.includes(id) && both.length >= 2;\nif (!ready && $runIndex >= 14) fail(`timed out after ${$runIndex + 1} polls waiting for the cancelled run, last saw ${JSON.stringify({ status: run.status, hold, cancelled, both })}`);\nreturn [{ json: { ready, polls: $runIndex + 1 } }];"
+      }
+    },
+    {
+      "id": "n26",
+      "name": "Cancel visible?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [3400, 0],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.ready }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "n27",
+      "name": "Wait for cancel",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [3400, 200],
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": 2,
+        "unit": "seconds"
+      },
+      "webhookId": "e2eAutomRuns0001-w27"
     },
     {
       "id": "n15",
       "name": "Stop automation",
       "type": "n8n-nodes-resend.resend",
       "typeVersion": 2,
-      "position": [3000, 0],
+      "position": [3600, 0],
       "parameters": {
         "authentication": "apiKey",
         "resource": "automations",
@@ -331,7 +429,7 @@
       "name": "Get stopped",
       "type": "n8n-nodes-resend.resend",
       "typeVersion": 2,
-      "position": [3200, 0],
+      "position": [3800, 0],
       "parameters": {
         "authentication": "apiKey",
         "resource": "automations",
@@ -351,7 +449,7 @@
       "name": "Get other run",
       "type": "n8n-nodes-resend.resend",
       "typeVersion": 2,
-      "position": [3400, 0],
+      "position": [4000, 0],
       "parameters": {
         "authentication": "apiKey",
         "resource": "automations",
@@ -368,11 +466,65 @@
       "executeOnce": true
     },
     {
+      "id": "n28",
+      "name": "Check stop",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [4200, 0],
+      "parameters": {
+        "jsCode": "// Resend applies this asynchronously. Poll: up to 15 tries, 2 s apart.\nconst fail = (m) => { throw new Error(`assert: ${m}`); };\nconst auto = $('Get stopped').first().json;\nconst other = $('Get other run').first().json;\nconst ready = auto.status === 'disabled' && other.status === 'cancelled';\nif (!ready && $runIndex >= 14) fail(`timed out after ${$runIndex + 1} polls waiting for stop to disable the automation and cancel the other run, last saw ${JSON.stringify({ automation: auto.status, otherRun: other.status })}`);\nreturn [{ json: { ready, polls: $runIndex + 1 } }];"
+      }
+    },
+    {
+      "id": "n29",
+      "name": "Stop visible?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [4400, 0],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.ready }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "n30",
+      "name": "Wait for stop",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [4400, 200],
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": 2,
+        "unit": "seconds"
+      },
+      "webhookId": "e2eAutomRuns0001-w30"
+    },
+    {
       "id": "n18",
       "name": "Get unknown run",
       "type": "n8n-nodes-resend.resend",
       "typeVersion": 2,
-      "position": [3600, 0],
+      "position": [4600, 0],
       "parameters": {
         "authentication": "apiKey",
         "resource": "automations",
@@ -394,7 +546,7 @@
       "name": "Delete automation",
       "type": "n8n-nodes-resend.resend",
       "typeVersion": 2,
-      "position": [3800, 0],
+      "position": [4800, 0],
       "parameters": {
         "authentication": "apiKey",
         "resource": "automations",
@@ -414,7 +566,7 @@
       "name": "Delete event",
       "type": "n8n-nodes-resend.resend",
       "typeVersion": 2,
-      "position": [4000, 0],
+      "position": [5000, 0],
       "parameters": {
         "authentication": "apiKey",
         "resource": "events",
@@ -434,7 +586,7 @@
       "name": "Delete contact",
       "type": "n8n-nodes-resend.resend",
       "typeVersion": 2,
-      "position": [4200, 0],
+      "position": [5200, 0],
       "parameters": {
         "authentication": "apiKey",
         "resource": "contacts",
@@ -458,9 +610,9 @@
       "name": "Assert",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [4400, 0],
+      "position": [5400, 0],
       "parameters": {
-        "jsCode": "const fail = (m) => { throw new Error(`assert: ${m}`); };\nconst j = (n) => $(n).first().json;\nconst all = (n) => $(n).all().map((i) => i.json);\nconst auto = j('Create automation');\nconst runs = all('List runs');\nconst lim = all('List runs limit 1');\nconst got = j('Get run');\nconst cancel = j('Cancel run');\nconst cancel2 = j('Cancel run again');\nconst gotCancelled = j('Get cancelled run');\nconst cancelledList = all('List cancelled runs');\nconst both = all('List running or cancelled');\nconst stopped = j('Stop automation');\nconst gotStopped = j('Get stopped');\nconst other = j('Get other run');\nconst unknown = j('Get unknown run');\nconst del = j('Delete automation');\nconst delEv = j('Delete event');\nconst delCt = j('Delete contact');\nif (!auto.id) fail('create automation returned no id');\nif (runs.length !== 2) fail(`expected 2 runs, got ${runs.length}`);\nif (runs.some((r) => r.status !== 'running')) fail(`runs should be running (1 day delay): ${runs.map((r) => r.status)}`);\nif (lim.length !== 1) fail(`listRuns limit 1 returned ${lim.length}`);\nif (got.id !== runs[0].id || got.object !== 'automation_run') fail(`getRun returned ${JSON.stringify(got).slice(0, 300)}`);\nif (!Array.isArray(got.steps) || got.steps.length !== 2) fail(`getRun steps: ${JSON.stringify(got.steps)}`);\nif (cancel.id !== runs[0].id || cancel.status !== 'cancelled') fail(`cancelRun returned ${JSON.stringify(cancel)}`);\nif (cancel2.error || cancel2.status !== 'cancelled') fail(`cancelling a cancelled run should succeed (API docs): ${JSON.stringify(cancel2).slice(0, 300)}`);\nif (gotCancelled.status !== 'cancelled') fail(`run status after cancel: ${gotCancelled.status}`);\nif (gotCancelled.steps?.find((s) => s.key === 'hold')?.status !== 'skipped') fail(`cancelled run delay step: ${JSON.stringify(gotCancelled.steps)}`);\nif (cancelledList.length !== 1 || cancelledList[0].id !== runs[0].id) fail(`status filter cancelled: ${JSON.stringify(cancelledList)}`);\nif (both.length !== 2) fail(`status filter running,cancelled returned ${both.length}`);\nif (stopped.id !== auto.id || stopped.status !== 'disabled') fail(`stop returned ${JSON.stringify(stopped)}`);\nif (gotStopped.status !== 'disabled') fail(`status after stop: ${gotStopped.status}`);\nif (other.id !== runs[1].id) fail(`other run: ${JSON.stringify(other).slice(0, 200)}`);\nif (other.status !== 'cancelled') fail(`stop should cancel runs in progress, other run is ${other.status}`);\nif (!unknown.error) fail(`getRun unknown id did not fail: ${JSON.stringify(unknown)}`);\nif (del.deleted !== true) fail(`delete automation returned ${JSON.stringify(del)}`);\nif (delEv.deleted !== true) fail(`delete event returned ${JSON.stringify(delEv)}`);\nif (delCt.deleted !== true) fail(`delete contact returned ${JSON.stringify(delCt)}`);\nreturn [{ json: { ok: true, checked: ['listRuns', 'listRuns limit', 'listRuns status filter', 'getRun', 'cancelRun', 'cancelRun idempotent', 'stop', 'stop cancels runs', 'getRun 404'] } }];"
+        "jsCode": "const fail = (m) => { throw new Error(`assert: ${m}`); };\nconst j = (n) => $(n).first().json;\nconst all = (n) => $(n).all().map((i) => i.json).filter((x) => x.id);\nconst auto = j('Create automation');\nconst runs = all('List runs');\nconst lim = all('List runs limit 1');\nconst got = j('Get run');\nconst cancel = j('Cancel run');\nconst cancel2 = j('Cancel run again');\nconst gotCancelled = j('Get cancelled run');\nconst cancelledList = all('List cancelled runs');\nconst both = all('List running or cancelled');\nconst stopped = j('Stop automation');\nconst gotStopped = j('Get stopped');\nconst other = j('Get other run');\nconst unknown = j('Get unknown run');\nconst del = j('Delete automation');\nconst delEv = j('Delete event');\nconst delCt = j('Delete contact');\nif (!auto.id) fail('create automation returned no id');\nif (runs.length !== 2) fail(`expected 2 runs, got ${runs.length}`);\nif (runs.some((r) => r.status !== 'running')) fail(`runs should be running (1 day delay): ${runs.map((r) => r.status)}`);\nif (lim.length !== 1) fail(`listRuns limit 1 returned ${lim.length}`);\nif (got.id !== runs[0].id || got.object !== 'automation_run') fail(`getRun returned ${JSON.stringify(got).slice(0, 300)}`);\nif (!Array.isArray(got.steps) || got.steps.length !== 2) fail(`getRun steps: ${JSON.stringify(got.steps)}`);\nif (cancel.id !== runs[0].id || cancel.status !== 'cancelled') fail(`cancelRun returned ${JSON.stringify(cancel)}`);\nif (cancel2.error || cancel2.status !== 'cancelled') fail(`cancelling a cancelled run should succeed (API docs): ${JSON.stringify(cancel2).slice(0, 300)}`);\nif (gotCancelled.status !== 'cancelled') fail(`run status after cancel: ${gotCancelled.status}`);\nif (gotCancelled.steps?.find((s) => s.key === 'hold')?.status !== 'skipped') fail(`cancelled run delay step: ${JSON.stringify(gotCancelled.steps)}`);\nif (cancelledList.length !== 1 || cancelledList[0].id !== runs[0].id) fail(`status filter cancelled: ${JSON.stringify(cancelledList)}`);\nif (both.length !== 2) fail(`status filter running,cancelled returned ${both.length}`);\nif (stopped.id !== auto.id || stopped.status !== 'disabled') fail(`stop returned ${JSON.stringify(stopped)}`);\nif (gotStopped.status !== 'disabled') fail(`status after stop: ${gotStopped.status}`);\nif (other.id !== runs[1].id) fail(`other run: ${JSON.stringify(other).slice(0, 200)}`);\nif (other.status !== 'cancelled') fail(`stop should cancel runs in progress, other run is ${other.status}`);\nif (!unknown.error) fail(`getRun unknown id did not fail: ${JSON.stringify(unknown)}`);\nif (del.deleted !== true) fail(`delete automation returned ${JSON.stringify(del)}`);\nif (delEv.deleted !== true) fail(`delete event returned ${JSON.stringify(delEv)}`);\nif (delCt.deleted !== true) fail(`delete contact returned ${JSON.stringify(delCt)}`);\nreturn [{ json: { ok: true, polls: { runs: j('Check runs').polls, cancel: j('Check cancel').polls, stop: j('Check stop').polls }, checked: ['listRuns', 'listRuns limit', 'listRuns status filter', 'getRun', 'cancelRun', 'cancelRun idempotent', 'stop', 'stop cancels runs', 'getRun 404'] } }];"
       }
     }
   ],
@@ -524,6 +676,46 @@
       "main": [
         [
           {
+            "node": "List runs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List runs": {
+      "main": [
+        [
+          {
+            "node": "Check runs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check runs": {
+      "main": [
+        [
+          {
+            "node": "Runs ready?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Runs ready?": {
+      "main": [
+        [
+          {
+            "node": "List runs limit 1",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
             "node": "Wait for runs",
             "type": "main",
             "index": 0
@@ -536,17 +728,6 @@
         [
           {
             "node": "List runs",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "List runs": {
-      "main": [
-        [
-          {
-            "node": "List runs limit 1",
             "type": "main",
             "index": 0
           }
@@ -623,7 +804,47 @@
       "main": [
         [
           {
+            "node": "Check cancel",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check cancel": {
+      "main": [
+        [
+          {
+            "node": "Cancel visible?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cancel visible?": {
+      "main": [
+        [
+          {
             "node": "Stop automation",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Wait for cancel",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait for cancel": {
+      "main": [
+        [
+          {
+            "node": "Get cancelled run",
             "type": "main",
             "index": 0
           }
@@ -656,7 +877,47 @@
       "main": [
         [
           {
+            "node": "Check stop",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check stop": {
+      "main": [
+        [
+          {
+            "node": "Stop visible?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Stop visible?": {
+      "main": [
+        [
+          {
             "node": "Get unknown run",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Wait for stop",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait for stop": {
+      "main": [
+        [
+          {
+            "node": "Get stopped",
             "type": "main",
             "index": 0
           }

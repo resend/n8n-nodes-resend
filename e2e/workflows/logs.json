@@ -111,6 +111,35 @@
       }
     },
     {
+      "id": "n9",
+      "name": "Check logs has more",
+      "position": [1100, 200],
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "executeOnce": true,
+      "parameters": {
+        "url": "https://api.resend.com/logs",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "resendApi",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "limit",
+              "value": "100"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
       "id": "n6",
       "name": "List logs paged",
       "position": [1200, 0],
@@ -161,7 +190,7 @@
       "typeVersion": 2,
       "position": [1600, 0],
       "parameters": {
-        "jsCode": "const fail = (m) => { throw new Error(`assert: ${m}`); };\nconst j = (n) => $(n).first().json;\nconst all = (n) => $(n).all().map((i) => i.json);\nconst errOf = (n) => { const o = j(n); const e = o.error; if (!e) fail(`${n} should have failed but returned ${JSON.stringify(o).slice(0, 300)}`); return typeof e === 'string' ? e : JSON.stringify(e); };\nconst ok = (n) => { const o = j(n); if (o.error) fail(`${n} failed: ${JSON.stringify(o).slice(0, 400)}`); return o; };\nconst ts = (v) => new Date(String(v).replace(' ', 'T').replace(/\\+00$/, 'Z')).getTime();\n\nconst marker = j('Send marker');\nconst logs = all('List logs');\nif (logs.length < 1 || logs.length > 10) fail(`list limit 10 returned ${logs.length}`);\nif (!logs.every((l) => l.id && l.endpoint && l.method)) fail(`log rows missing fields: ${JSON.stringify(logs[0])}`);\nconst fetched = all('Get log');\nconst picked = all('Pick POST logs').map((l) => l.id);\nif (JSON.stringify(fetched.map((l) => l.id)) !== JSON.stringify(picked)) fail(`retrieve returned other ids: ${fetched.map((l) => l.id)} vs ${picked}`);\nconst got = fetched.find((l) => l.response_body?.id === marker.id);\nif (!got) fail(`marker email ${marker.id} not among the newest POST /emails logs: ${JSON.stringify(fetched.map((l) => l.response_body))}`);\nif (got.endpoint !== '/emails' || got.method !== 'POST' || got.response_status !== 200) fail(`log row ${JSON.stringify(got).slice(0, 300)}`);\nif (got.request_body?.subject !== '__E2E_PREFIX__ logs marker') fail(`log request_body ${JSON.stringify(got.request_body).slice(0, 300)}`);\nif (got.request_body?.headers?.['X-Entity-Ref-ID'] !== '__E2E_PREFIX__-logs') fail(`custom header not in logged request: ${JSON.stringify(got.request_body?.headers)}`);\nconst paged = all('List logs paged');\nif (paged.length > 101) fail(`limit 101 returned ${paged.length}`);\nif (new Set(paged.map((l) => l.id)).size !== paged.length) fail('paged logs have duplicate ids');\nif (paged.length === 100) fail('paged logs stopped at 100, pagination did not continue');\nerrOf('Get log missing', /Log not found/);\nreturn [{ json: { ok: true, paged: paged.length } }];"
+        "jsCode": "const fail = (m) => { throw new Error(`assert: ${m}`); };\nconst j = (n) => $(n).first().json;\nconst all = (n) => $(n).all().map((i) => i.json);\nconst errOf = (n, re) => { const o = j(n); if (!o.error) fail(`${n} should have failed but returned ${JSON.stringify(o).slice(0, 300)}`); const t = Object.values(o).map((v) => (typeof v === 'string' ? v : JSON.stringify(v))).join('\\n'); if (!re.test(t)) fail(`${n} failed with an unexpected error (expected ${re}): ${t.slice(0, 400)}`); return t; };\nconst ok = (n) => { const o = j(n); if (o.error) fail(`${n} failed: ${JSON.stringify(o).slice(0, 400)}`); return o; };\nconst ts = (v) => new Date(String(v).replace(' ', 'T').replace(/\\+00$/, 'Z')).getTime();\n\nconst marker = j('Send marker');\nconst logs = all('List logs');\nif (logs.length < 1 || logs.length > 10) fail(`list limit 10 returned ${logs.length}`);\nif (!logs.every((l) => l.id && l.endpoint && l.method)) fail(`log rows missing fields: ${JSON.stringify(logs[0])}`);\nconst fetched = all('Get log');\nconst picked = all('Pick POST logs').map((l) => l.id);\nif (JSON.stringify(fetched.map((l) => l.id)) !== JSON.stringify(picked)) fail(`retrieve returned other ids: ${fetched.map((l) => l.id)} vs ${picked}`);\nconst got = fetched.find((l) => l.response_body?.id === marker.id);\nif (!got) fail(`marker email ${marker.id} not among the newest POST /emails logs: ${JSON.stringify(fetched.map((l) => l.response_body))}`);\nif (got.endpoint !== '/emails' || got.method !== 'POST' || got.response_status !== 200) fail(`log row ${JSON.stringify(got).slice(0, 300)}`);\nif (got.request_body?.subject !== '__E2E_PREFIX__ logs marker') fail(`log request_body ${JSON.stringify(got.request_body).slice(0, 300)}`);\nif (got.request_body?.headers?.['X-Entity-Ref-ID'] !== '__E2E_PREFIX__-logs') fail(`custom header not in logged request: ${JSON.stringify(got.request_body?.headers)}`);\nconst paged = all('List logs paged');\nif (paged.length > 101) fail(`limit 101 returned ${paged.length}`);\nif (new Set(paged.map((l) => l.id)).size !== paged.length) fail('paged logs have duplicate ids');\nconst hasMore = j('Check logs has more').has_more;\nif (typeof hasMore !== 'boolean') fail(`GET /logs?limit=100 gave no has_more: ${JSON.stringify(j('Check logs has more')).slice(0, 300)}`);\nif (hasMore && paged.length !== 101) fail(`account has more than 100 logs but limit 101 returned ${paged.length}, pagination did not continue`);\nerrOf('Get log missing', /Log not found/);\nreturn [{ json: { ok: true, paged: paged.length } }];"
       }
     }
   ],
@@ -225,7 +254,7 @@
       "main": [
         [
           {
-            "node": "List logs paged",
+            "node": "Check logs has more",
             "type": "main",
             "index": 0
           }
@@ -248,6 +277,17 @@
         [
           {
             "node": "Assert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check logs has more": {
+      "main": [
+        [
+          {
+            "node": "List logs paged",
             "type": "main",
             "index": 0
           }

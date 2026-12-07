@@ -180,7 +180,8 @@
           "name": "Resend e2e"
         }
       },
-      "executeOnce": true
+      "executeOnce": true,
+      "alwaysOutputData": true
     },
     {
       "id": "n8",
@@ -969,7 +970,7 @@
       "position": [7200, 0],
       "webhookId": "e2eInboxThreads1-n36",
       "parameters": {
-        "amount": 4
+        "amount": 2
       }
     },
     {
@@ -1000,11 +1001,42 @@
       "executeOnce": true
     },
     {
+      "id": "n45",
+      "name": "Reply and forward listed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [7600, 0],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ ['Reply', 'Forward'].every((n) => $('List emails after send').all().some((i) => i.json.id === $(n).first().json.id)) || $runIndex >= 14 }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
       "id": "n38",
       "name": "List emails limit 1",
       "type": "n8n-nodes-resend.resend",
       "typeVersion": 2,
-      "position": [7600, 0],
+      "position": [7800, 0],
       "parameters": {
         "authentication": "apiKey",
         "resource": "inboxThreads",
@@ -1031,7 +1063,7 @@
       "name": "Get missing thread",
       "type": "n8n-nodes-resend.resend",
       "typeVersion": 2,
-      "position": [7800, 0],
+      "position": [8000, 0],
       "parameters": {
         "authentication": "apiKey",
         "resource": "inboxThreads",
@@ -1057,7 +1089,7 @@
       "name": "Delete thread",
       "type": "n8n-nodes-resend.resend",
       "typeVersion": 2,
-      "position": [8000, 0],
+      "position": [8200, 0],
       "parameters": {
         "authentication": "apiKey",
         "resource": "inboxThreads",
@@ -1082,7 +1114,7 @@
       "name": "Get deleted thread",
       "type": "n8n-nodes-resend.resend",
       "typeVersion": 2,
-      "position": [8200, 0],
+      "position": [8400, 0],
       "parameters": {
         "authentication": "apiKey",
         "resource": "inboxThreads",
@@ -1107,7 +1139,7 @@
       "name": "Delete thread again",
       "type": "n8n-nodes-resend.resend",
       "typeVersion": 2,
-      "position": [8400, 0],
+      "position": [8600, 0],
       "parameters": {
         "authentication": "apiKey",
         "resource": "inboxThreads",
@@ -1132,7 +1164,7 @@
       "name": "Delete inbox",
       "type": "n8n-nodes-resend.resend",
       "typeVersion": 2,
-      "position": [8600, 0],
+      "position": [8800, 0],
       "parameters": {
         "authentication": "apiKey",
         "resource": "inboxes",
@@ -1156,9 +1188,9 @@
       "name": "Assert",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [8800, 0],
+      "position": [9000, 0],
       "parameters": {
-        "jsCode": "const j = (n) => $(n).first().json;\nconst all = (n) => $(n).all().map((i) => i.json).filter((x) => Object.keys(x).length);\nconst fail = (m) => { throw new Error(`assert: ${m}`); };\nconst ids = (arr) => JSON.stringify((arr ?? []).map((l) => l.id).sort());\nconst A = j('Create label A').id, B = j('Create label B').id;\nconst sentId = j('Send draft').id;\nconst found = all('Find thread');\nif (found.length !== 1) fail(`search found ${found.length} threads`);\nconst t = found[0];\nif (t.subject !== '__E2E_PREFIX__ thread') fail(`thread subject ${t.subject}`);\nif (t.folder !== 'sent') fail(`new thread folder ${t.folder}`);\nif (!t.matched_email_id) fail('search result has no matched_email_id');\nif (all('Search no match').length !== 0) fail('excluded word still matched');\nif (!all('Search by sender').some((x) => x.id === t.id)) fail('search by from/hasAttachment/startDate did not find the thread');\nconst badDate = j('Search bad date');\nif (String(badDate.statusCode) !== '422') fail(`bad start date gave ${JSON.stringify(badDate)}`);\nconst sentList = all('List sent threads');\nif (sentList.length !== 1 || sentList[0].id !== t.id) fail(`list sent limit 1: ${JSON.stringify(sentList.map((x) => x.id))}`);\nconst got = j('Get thread');\nif (got.id !== t.id || got.object !== 'inbox_thread' || got.read !== true) fail(`get thread ${JSON.stringify(got)}`);\nconst emails = all('List emails');\nif (emails.length !== 1) fail(`thread had ${emails.length} emails`);\nif (emails[0].direction !== 'outbound') fail(`direction ${emails[0].direction}`);\nconst em = j('Get email');\nif (em.id !== emails[0].id) fail('get email returned another email');\nif (!String(em.text ?? '').includes('zebra')) fail(`email text ${em.text}`);\nif (JSON.stringify(em.to) !== JSON.stringify(['delivered@resend.dev'])) fail(`email to ${JSON.stringify(em.to)}`);\nconst rd = j('Get reply draft');\nif (rd.type !== 'reply' || rd.thread_id !== t.id || rd.reply_to_email_id !== em.id) fail(`reply draft was ${JSON.stringify(rd)}`);\nif (JSON.stringify(rd.to) !== JSON.stringify(['delivered@resend.dev'])) fail(`reply draft recipients ${JSON.stringify(rd.to)}`);\nif (j('Get thread with draft').has_draft !== true) fail('thread does not show has_draft');\nif (!/must be set together/.test(j('Reply draft missing email').error ?? '')) fail('thread id without email id was not rejected');\nif (j('Delete reply draft').deleted !== true) fail('reply draft not deleted');\nif (j('Mark unread').read !== false) fail('update read=false not returned');\nif (j('Get unread thread').read !== false) fail('thread still read after update');\nconst arch = j('Archive thread');\nif (arch.folder !== 'archive' || arch.read !== true) fail(`archive returned ${JSON.stringify(arch)}`);\nif (all('List archived unread').some((x) => x.id === t.id)) fail('read filter false still returned a read thread');\nif (!all('List archived read').some((x) => x.id === t.id)) fail('archived read thread not listed');\nconst addA = j('Add label A');\nif (ids(addA.data) !== JSON.stringify([A])) fail(`add A gave ${JSON.stringify(addA)}`);\nif (ids(j('Add label B').data) !== JSON.stringify([A, B].sort())) fail('add B did not keep A');\nif (!all('List by label B').some((x) => x.id === t.id)) fail('label filter did not find thread');\nif (ids(j('Set labels to B').data) !== JSON.stringify([B])) fail('set labels did not replace');\nif ((j('Remove label B').data ?? []).length !== 0) fail('remove label left labels');\nconst noLabels = j('Add no labels');\nif (!/between 1 and/.test(noLabels.error ?? '')) fail(`add with no labels gave ${JSON.stringify(noLabels)}`);\nif (ids(j('Set labels to A').data) !== JSON.stringify([A])) fail('set labels to A failed');\nif ((j('Set no labels').data ?? []).length !== 0) fail('set empty labels did not clear');\nconst reply = j('Reply');\nif (!reply.id) fail(`reply returned ${JSON.stringify(reply)}`);\nconst noBody = j('Reply without body');\nif (!/HTML Content or Text Content/.test(noBody.error ?? '')) fail(`reply without body gave ${JSON.stringify(noBody)}`);\nconst fwd = j('Forward');\nif (!fwd.id) fail(`forward returned ${JSON.stringify(fwd)}`);\nconst after = all('List emails after send');\nif (!after.some((x) => x.id === reply.id)) fail(`reply not in thread: ${JSON.stringify(after.map((x) => [x.id, x.subject]))}`);\nconst replyEmail = after.find((x) => x.id === reply.id);\nif (JSON.stringify(replyEmail.to) !== JSON.stringify(['delivered@resend.dev'])) fail(`reply went to ${JSON.stringify(replyEmail.to)}`);\nif (all('List emails limit 1').length !== 1) fail('listEmails limit 1 did not return 1');\nconst missing = j('Get missing thread');\nif (String(missing.statusCode) !== '404') fail(`missing thread gave ${JSON.stringify(missing)}`);\nconst del = j('Delete thread');\nif (del.deleted !== true || del.id !== t.id) fail(`delete thread ${JSON.stringify(del)}`);\nif (j('Get deleted thread').folder !== 'trash') fail('deleted thread not in trash');\nif (j('Delete thread again').deleted !== false) fail('second delete should report deleted false');\nif (j('Delete inbox').deleted !== true) fail('delete inbox failed');\nreturn [{ json: { ok: true, emailsAfterSend: after.length, checked: ['search', 'list', 'get', 'listEmails', 'getEmail', 'reply draft', 'update', 'addLabels', 'setLabels', 'removeLabel', 'reply', 'forward', 'delete'] } }];"
+        "jsCode": "const j = (n) => $(n).first().json;\nconst all = (n) => $(n).all().map((i) => i.json).filter((x) => Object.keys(x).length);\nconst fail = (m) => { throw new Error(`assert: ${m}`); };\nconst ids = (arr) => JSON.stringify((arr ?? []).map((l) => l.id).sort());\nconst A = j('Create label A').id, B = j('Create label B').id;\nconst sentId = j('Send draft').id;\nconst found = all('Find thread');\nif (found.length !== 1) fail(`search found ${found.length} threads`);\nconst t = found[0];\nif (t.subject !== '__E2E_PREFIX__ thread') fail(`thread subject ${t.subject}`);\nif (t.folder !== 'sent') fail(`new thread folder ${t.folder}`);\nif (!t.matched_email_id) fail('search result has no matched_email_id');\nif (all('Search no match').length !== 0) fail('excluded word still matched');\nif (!all('Search by sender').some((x) => x.id === t.id)) fail('search by from/hasAttachment/startDate did not find the thread');\nconst badDate = j('Search bad date');\nif (String(badDate.statusCode) !== '422') fail(`bad start date gave ${JSON.stringify(badDate)}`);\nconst sentList = all('List sent threads');\nif (sentList.length !== 1 || sentList[0].id !== t.id) fail(`list sent limit 1: ${JSON.stringify(sentList.map((x) => x.id))}`);\nconst got = j('Get thread');\nif (got.id !== t.id || got.object !== 'inbox_thread' || got.read !== true) fail(`get thread ${JSON.stringify(got)}`);\nconst emails = all('List emails');\nif (emails.length !== 1) fail(`thread had ${emails.length} emails`);\nif (emails[0].id !== sentId) fail(`listed email ${emails[0].id} is not the sent draft ${sentId}`);\nif (t.matched_email_id !== sentId) fail(`search matched ${t.matched_email_id}, not the sent draft ${sentId}`);\nif (emails[0].direction !== 'outbound') fail(`direction ${emails[0].direction}`);\nconst em = j('Get email');\nif (em.id !== emails[0].id) fail('get email returned another email');\nif (!String(em.text ?? '').includes('zebra')) fail(`email text ${em.text}`);\nif (JSON.stringify(em.to) !== JSON.stringify(['delivered@resend.dev'])) fail(`email to ${JSON.stringify(em.to)}`);\nconst rd = j('Get reply draft');\nif (rd.type !== 'reply' || rd.thread_id !== t.id || rd.reply_to_email_id !== em.id) fail(`reply draft was ${JSON.stringify(rd)}`);\nif (JSON.stringify(rd.to) !== JSON.stringify(['delivered@resend.dev'])) fail(`reply draft recipients ${JSON.stringify(rd.to)}`);\nif (j('Get thread with draft').has_draft !== true) fail('thread does not show has_draft');\nif (!/must be set together/.test(j('Reply draft missing email').error ?? '')) fail('thread id without email id was not rejected');\nif (j('Delete reply draft').deleted !== true) fail('reply draft not deleted');\nif (j('Mark unread').read !== false) fail('update read=false not returned');\nif (j('Get unread thread').read !== false) fail('thread still read after update');\nconst arch = j('Archive thread');\nif (arch.folder !== 'archive' || arch.read !== true) fail(`archive returned ${JSON.stringify(arch)}`);\nif (all('List archived unread').some((x) => x.id === t.id)) fail('read filter false still returned a read thread');\nif (!all('List archived read').some((x) => x.id === t.id)) fail('archived read thread not listed');\nconst addA = j('Add label A');\nif (ids(addA.data) !== JSON.stringify([A])) fail(`add A gave ${JSON.stringify(addA)}`);\nif (ids(j('Add label B').data) !== JSON.stringify([A, B].sort())) fail('add B did not keep A');\nif (!all('List by label B').some((x) => x.id === t.id)) fail('label filter did not find thread');\nif (ids(j('Set labels to B').data) !== JSON.stringify([B])) fail('set labels did not replace');\nif ((j('Remove label B').data ?? []).length !== 0) fail('remove label left labels');\nconst noLabels = j('Add no labels');\nif (!/between 1 and/.test(noLabels.error ?? '')) fail(`add with no labels gave ${JSON.stringify(noLabels)}`);\nif (ids(j('Set labels to A').data) !== JSON.stringify([A])) fail('set labels to A failed');\nif ((j('Set no labels').data ?? []).length !== 0) fail('set empty labels did not clear');\nconst reply = j('Reply');\nif (!reply.id) fail(`reply returned ${JSON.stringify(reply)}`);\nconst noBody = j('Reply without body');\nif (!/HTML Content or Text Content/.test(noBody.error ?? '')) fail(`reply without body gave ${JSON.stringify(noBody)}`);\nconst fwd = j('Forward');\nif (!fwd.id) fail(`forward returned ${JSON.stringify(fwd)}`);\nconst after = all('List emails after send');\nif (!after.some((x) => x.id === reply.id)) fail(`reply not in thread after polling: ${JSON.stringify(after.map((x) => [x.id, x.subject]))}`);\nconst replyEmail = after.find((x) => x.id === reply.id);\nif (JSON.stringify(replyEmail.to) !== JSON.stringify(['delivered@resend.dev'])) fail(`reply went to ${JSON.stringify(replyEmail.to)}`);\nconst fwdEmail = after.find((x) => x.id === fwd.id);\nif (!fwdEmail) fail(`forward ${fwd.id} not in thread after polling: ${JSON.stringify(after.map((x) => [x.id, x.subject, x.to]))}`);\nif (JSON.stringify(fwdEmail.to) !== JSON.stringify(['delivered@resend.dev'])) fail(`forward went to ${JSON.stringify(fwdEmail.to)}`);\nif (fwdEmail.direction !== 'outbound' || fwdEmail.subject !== '__E2E_PREFIX__ forwarded') fail(`forward email ${JSON.stringify(fwdEmail)}`);\nif (all('List emails limit 1').length !== 1) fail('listEmails limit 1 did not return 1');\nconst missing = j('Get missing thread');\nif (String(missing.statusCode) !== '404') fail(`missing thread gave ${JSON.stringify(missing)}`);\nconst del = j('Delete thread');\nif (del.deleted !== true || del.id !== t.id) fail(`delete thread ${JSON.stringify(del)}`);\nif (j('Get deleted thread').folder !== 'trash') fail('deleted thread not in trash');\nif (j('Delete thread again').deleted !== false) fail('second delete should report deleted false');\nif (j('Delete inbox').deleted !== true) fail('delete inbox failed');\nreturn [{ json: { ok: true, emailsAfterSend: after.length, checked: ['search', 'list', 'get', 'listEmails', 'getEmail', 'reply draft', 'update', 'addLabels', 'setLabels', 'removeLabel', 'reply', 'forward', 'delete'] } }];"
       }
     }
   ],
@@ -1574,7 +1606,25 @@
       "main": [
         [
           {
+            "node": "Reply and forward listed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reply and forward listed?": {
+      "main": [
+        [
+          {
             "node": "List emails limit 1",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Wait for messages",
             "type": "main",
             "index": 0
           }

@@ -354,6 +354,35 @@
       }
     },
     {
+      "id": "n30",
+      "name": "Check emails has more",
+      "position": [2700, 200],
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "executeOnce": true,
+      "parameters": {
+        "url": "https://api.resend.com/emails",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "resendApi",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "limit",
+              "value": "100"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
       "id": "n14",
       "name": "List emails paged",
       "position": [2800, 0],
@@ -535,7 +564,7 @@
       "typeVersion": 2,
       "position": [4200, 0],
       "parameters": {
-        "jsCode": "const fail = (m) => { throw new Error(`assert: ${m}`); };\nconst j = (n) => $(n).first().json;\nconst all = (n) => $(n).all().map((i) => i.json);\nconst errOf = (n) => { const o = j(n); const e = o.error; if (!e) fail(`${n} should have failed but returned ${JSON.stringify(o).slice(0, 300)}`); return typeof e === 'string' ? e : JSON.stringify(e); };\nconst ok = (n) => { const o = j(n); if (o.error) fail(`${n} failed: ${JSON.stringify(o).slice(0, 400)}`); return o; };\nconst ts = (v) => new Date(String(v).replace(' ', 'T').replace(/\\+00$/, 'Z')).getTime();\n\nconst full = j('Send full'); const gotFull = j('Get full');\nif (!full.id) fail('send returned no id');\nif (gotFull.id !== full.id) fail('retrieve returned another id');\nif (gotFull.subject !== '__E2E_PREFIX__ send full') fail(`subject was ${gotFull.subject}`);\nif (!String(gotFull.from).includes('__E2E_FROM__') || !String(gotFull.from).startsWith('n8n e2e')) fail(`from was ${gotFull.from}`);\nif (JSON.stringify(gotFull.to) !== JSON.stringify(['delivered@resend.dev'])) fail(`to was ${JSON.stringify(gotFull.to)}`);\nif (JSON.stringify(gotFull.cc) !== JSON.stringify(['delivered+cc@resend.dev'])) fail(`cc was ${JSON.stringify(gotFull.cc)}`);\nif (JSON.stringify(gotFull.bcc) !== JSON.stringify(['delivered+bcc@resend.dev'])) fail(`bcc was ${JSON.stringify(gotFull.bcc)}`);\nif (JSON.stringify([...(gotFull.reply_to ?? [])].sort()) !== JSON.stringify(['delivered+reply1@resend.dev', 'delivered+reply2@resend.dev'])) fail(`reply_to was ${JSON.stringify(gotFull.reply_to)}`);\nconst tags = Object.fromEntries((gotFull.tags ?? []).map((t) => [t.name, t.value]));\nif (tags.e2e !== '__E2E_RUN__' || tags.kind !== 'send_full') fail(`tags were ${JSON.stringify(gotFull.tags)}`);\nif (!String(gotFull.html).includes('__E2E_PREFIX__ html body')) fail('html body missing');\n\nconst gotText = j('Get text');\nif (gotText.id !== j('Send text').id) fail('text retrieve id mismatch');\nif (!String(gotText.text).includes('__E2E_PREFIX__ plain text body')) fail(`text was ${gotText.text}`);\nif (gotText.html) fail(`text-only email has html: ${gotText.html}`);\n\nconst gotBoth = j('Get both');\nif (!String(gotBoth.html).includes('both html') || !String(gotBoth.text).includes('both text')) fail(`both: html=${gotBoth.html} text=${gotBoth.text}`);\n\nconst idem1 = j('Send idem 1'); const idem2 = j('Send idem 2');\nif (!idem1.id || idem1.id !== idem2.id) fail(`idempotency key gave different ids: ${idem1.id} vs ${idem2.id}`);\n\nerrOf('Send bad address', /Invalid .to. field/);\nerrOf('Send missing subject', /From and Subject are required/);\nerrOf('Send template without id', /Template/);\n\nconst listed = all('List emails');\nif (listed.length < 1 || listed.length > 10) fail(`list limit 10 returned ${listed.length}`);\nconst mine = [full.id, j('Send text').id, j('Send both').id, idem1.id];\nif (!listed.some((e) => mine.includes(e.id))) fail('list did not include any email sent in this run');\nconst paged = all('List emails paged');\nif (paged.length > 101) fail(`limit 101 returned ${paged.length}`);\nif (new Set(paged.map((e) => e.id)).size !== paged.length) fail('paged list has duplicate ids');\nif (paged.length < 101 && paged.length >= 100) fail(`paged list stopped at ${paged.length}, pagination did not continue`);\n\nconst share = j('Share email');\nif (share.id !== full.id) fail(`share id ${share.id}`);\nif (!/^https:\\/\\//.test(share.url ?? '')) fail(`share url ${share.url}`);\nconst share2 = j('Share default expiry');\nif (!/^https:\\/\\//.test(share2.url ?? '')) fail(`share default url ${share2.url}`);\nerrOf('Share too long', /must not exceed 48 hours/);\n\nconst m = j('Get metrics');\nif (m.object !== 'metrics' || typeof m.totals !== 'object') fail(`metrics: ${JSON.stringify(m).slice(0, 300)}`);\nif (!('sent' in m.totals) || !('received' in m.totals)) fail(`metrics totals missing keys: ${JSON.stringify(m.totals)}`);\nconst mp = j('Get metrics by period');\nif (!Array.isArray(mp.data) || mp.data.length < 1 || !mp.data.every((r) => r.period)) fail(`period metrics: ${JSON.stringify(mp).slice(0, 300)}`);\nerrOf('Get metrics bad combo', /cannot be combined/);\nreturn [{ json: { ok: true, paged: paged.length } }];"
+        "jsCode": "const fail = (m) => { throw new Error(`assert: ${m}`); };\nconst j = (n) => $(n).first().json;\nconst all = (n) => $(n).all().map((i) => i.json);\nconst errOf = (n, re) => { const o = j(n); if (!o.error) fail(`${n} should have failed but returned ${JSON.stringify(o).slice(0, 300)}`); const t = Object.values(o).map((v) => (typeof v === 'string' ? v : JSON.stringify(v))).join('\\n'); if (!re.test(t)) fail(`${n} failed with an unexpected error (expected ${re}): ${t.slice(0, 400)}`); return t; };\nconst ok = (n) => { const o = j(n); if (o.error) fail(`${n} failed: ${JSON.stringify(o).slice(0, 400)}`); return o; };\nconst ts = (v) => new Date(String(v).replace(' ', 'T').replace(/\\+00$/, 'Z')).getTime();\n\nconst full = j('Send full'); const gotFull = j('Get full');\nif (!full.id) fail('send returned no id');\nif (gotFull.id !== full.id) fail('retrieve returned another id');\nif (gotFull.subject !== '__E2E_PREFIX__ send full') fail(`subject was ${gotFull.subject}`);\nif (!String(gotFull.from).includes('__E2E_FROM__') || !String(gotFull.from).startsWith('n8n e2e')) fail(`from was ${gotFull.from}`);\nif (JSON.stringify(gotFull.to) !== JSON.stringify(['delivered@resend.dev'])) fail(`to was ${JSON.stringify(gotFull.to)}`);\nif (JSON.stringify(gotFull.cc) !== JSON.stringify(['delivered+cc@resend.dev'])) fail(`cc was ${JSON.stringify(gotFull.cc)}`);\nif (JSON.stringify(gotFull.bcc) !== JSON.stringify(['delivered+bcc@resend.dev'])) fail(`bcc was ${JSON.stringify(gotFull.bcc)}`);\nif (JSON.stringify([...(gotFull.reply_to ?? [])].sort()) !== JSON.stringify(['delivered+reply1@resend.dev', 'delivered+reply2@resend.dev'])) fail(`reply_to was ${JSON.stringify(gotFull.reply_to)}`);\nconst tags = Object.fromEntries((gotFull.tags ?? []).map((t) => [t.name, t.value]));\nif (tags.e2e !== '__E2E_RUN__' || tags.kind !== 'send_full') fail(`tags were ${JSON.stringify(gotFull.tags)}`);\nif (!String(gotFull.html).includes('__E2E_PREFIX__ html body')) fail('html body missing');\n\nconst gotText = j('Get text');\nif (gotText.id !== j('Send text').id) fail('text retrieve id mismatch');\nif (!String(gotText.text).includes('__E2E_PREFIX__ plain text body')) fail(`text was ${gotText.text}`);\nif (gotText.html) fail(`text-only email has html: ${gotText.html}`);\n\nconst gotBoth = j('Get both');\nif (!String(gotBoth.html).includes('both html') || !String(gotBoth.text).includes('both text')) fail(`both: html=${gotBoth.html} text=${gotBoth.text}`);\n\nconst idem1 = j('Send idem 1'); const idem2 = j('Send idem 2');\nif (!idem1.id || idem1.id !== idem2.id) fail(`idempotency key gave different ids: ${idem1.id} vs ${idem2.id}`);\n\nerrOf('Send bad address', /Invalid .to. field/);\nerrOf('Send missing subject', /From and Subject are required/);\nerrOf('Send template without id', /Template Name or ID is required/);\n\nconst listed = all('List emails');\nif (listed.length < 1 || listed.length > 10) fail(`list limit 10 returned ${listed.length}`);\nconst mine = [full.id, j('Send text').id, j('Send both').id, idem1.id];\nif (!listed.some((e) => mine.includes(e.id))) fail('list did not include any email sent in this run');\nconst paged = all('List emails paged');\nif (paged.length > 101) fail(`limit 101 returned ${paged.length}`);\nif (new Set(paged.map((e) => e.id)).size !== paged.length) fail('paged list has duplicate ids');\nconst hasMore = j('Check emails has more').has_more;\nif (typeof hasMore !== 'boolean') fail(`GET /emails?limit=100 gave no has_more: ${JSON.stringify(j('Check emails has more')).slice(0, 300)}`);\nif (hasMore && paged.length !== 101) fail(`account has more than 100 emails but limit 101 returned ${paged.length}, pagination did not continue`);\n\nconst share = j('Share email');\nif (share.id !== full.id) fail(`share id ${share.id}`);\nif (!/^https:\\/\\//.test(share.url ?? '')) fail(`share url ${share.url}`);\nconst share2 = j('Share default expiry');\nif (!/^https:\\/\\//.test(share2.url ?? '')) fail(`share default url ${share2.url}`);\nerrOf('Share too long', /must not exceed 48 hours/);\n\nconst m = j('Get metrics');\nif (m.object !== 'metrics' || typeof m.totals !== 'object') fail(`metrics: ${JSON.stringify(m).slice(0, 300)}`);\nif (!('sent' in m.totals) || !('received' in m.totals)) fail(`metrics totals missing keys: ${JSON.stringify(m.totals)}`);\nconst mp = j('Get metrics by period');\nif (!Array.isArray(mp.data) || mp.data.length < 1 || !mp.data.every((r) => r.period)) fail(`period metrics: ${JSON.stringify(mp).slice(0, 300)}`);\nerrOf('Get metrics bad combo', /cannot be combined/);\nreturn [{ json: { ok: true, paged: paged.length } }];"
       }
     }
   ],
@@ -687,7 +716,7 @@
       "main": [
         [
           {
-            "node": "List emails paged",
+            "node": "Check emails has more",
             "type": "main",
             "index": 0
           }
@@ -765,6 +794,17 @@
         [
           {
             "node": "Assert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check emails has more": {
+      "main": [
+        [
+          {
+            "node": "List emails paged",
             "type": "main",
             "index": 0
           }
