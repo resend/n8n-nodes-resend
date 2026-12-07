@@ -384,6 +384,47 @@ describe('email sendBatch', () => {
     html: '<p>Hi</p>',
   };
 
+  it('omits from and subject so the template defaults apply', async () => {
+    const { context, httpRequest } = createExecuteMock({
+      parameters: {
+        emails: {
+          emails: [
+            {
+              from: '',
+              to: 'one@example.com',
+              subject: '',
+              useTemplate: true,
+              templateId: 'tmpl_1',
+            },
+          ],
+        },
+      },
+      response: { data: [] },
+    });
+
+    await sendBatch.call(context, 0);
+
+    expect(httpRequest.mock.calls[0][1].body).toStrictEqual([
+      { to: ['one@example.com'], template: { id: 'tmpl_1' } },
+    ]);
+  });
+
+  it.each(['from', 'subject'])(
+    'requires %s when not sending with a template',
+    async (field) => {
+      const { context, httpRequest } = createExecuteMock({
+        parameters: {
+          emails: { emails: [{ ...batchEmail, [field]: '' }] },
+        },
+      });
+
+      await expect(sendBatch.call(context, 0)).rejects.toThrow(
+        'From and Subject are required for batch emails unless sending with a template.',
+      );
+      expect(httpRequest).not.toHaveBeenCalled();
+    },
+  );
+
   it('posts every email in the batch', async () => {
     const { context, httpRequest } = createExecuteMock({
       parameters: {

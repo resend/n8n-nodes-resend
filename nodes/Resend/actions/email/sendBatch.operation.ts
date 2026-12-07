@@ -184,11 +184,10 @@ export const description: INodeProperties[] = [
             displayName: 'From',
             name: 'from',
             type: 'string',
-            required: true,
             default: '',
             placeholder: 'you@example.com',
             description:
-              'Sender email address. Must be from a verified domain. Format: "Name &lt;email@domain.com&gt;" or just email.',
+              'Sender email address. Must be from a verified domain. Format: "Name &lt;email@domain.com&gt;" or just email. Optional when using a template that defines a default sender.',
           },
           {
             displayName: 'HTML Content',
@@ -203,10 +202,10 @@ export const description: INodeProperties[] = [
             displayName: 'Subject',
             name: 'subject',
             type: 'string',
-            required: true,
             default: '',
             placeholder: 'Hello from n8n!',
-            description: 'Email subject line. Keep concise and descriptive.',
+            description:
+              'Email subject line. Keep concise and descriptive. Optional when using a template that defines a default subject.',
           },
           {
             displayName: 'Template Name or ID',
@@ -331,9 +330,9 @@ export const description: INodeProperties[] = [
 ];
 
 interface EmailInput {
-  from: string;
+  from?: string;
   to: string;
-  subject: string;
+  subject?: string;
   useTemplate?: boolean;
   emailFormat?: string;
   html?: string;
@@ -369,11 +368,23 @@ export async function execute(
     const contentType = useTemplate ? 'template' : emailFormat;
     const additionalOptions = email.additionalOptions ?? {};
 
+    if (!useTemplate && (!email.from || !email.subject)) {
+      throw new NodeOperationError(
+        this.getNode(),
+        'From and Subject are required for batch emails unless sending with a template.',
+        { itemIndex: index },
+      );
+    }
+
     const emailObj: Record<string, unknown> = {
-      from: email.from,
       to: normalizeEmailList(email.to),
-      subject: email.subject,
     };
+    if (email.from) {
+      emailObj.from = email.from;
+    }
+    if (email.subject) {
+      emailObj.subject = email.subject;
+    }
 
     const ccValue = additionalOptions.cc;
     if (ccValue) {
