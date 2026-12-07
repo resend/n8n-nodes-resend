@@ -1,18 +1,30 @@
 import { ENGINE_SETUP_KEYS } from '../store.mjs';
+import * as broadcasts from './broadcasts.mjs';
 import * as contacts from './contacts.mjs';
 import * as domains from './domains.mjs';
 import * as emails from './emails.mjs';
 import * as logs from './logs.mjs';
 import * as receiving from './receiving.mjs';
+import * as templates from './templates.mjs';
 import * as usage from './usage.mjs';
 
 /**
  * The area modules. Each exports `overrides` (keyed by `METHOD /template` as
  * in the spec) and may export `seed(account, setup, helpers)`, which fills a
  * new account from its case's `setup`, with `setupKeys`, the `setup` keys
- * that seed handles (see `Setup` in store.mjs).
+ * that seed handles (see `Setup` in store.mjs). Seeds run in this order:
+ * broadcasts name the segments and topics contacts seeds.
  */
-const AREAS = { contacts, domains, emails, receiving, logs, usage };
+const AREAS = {
+  contacts,
+  domains,
+  emails,
+  receiving,
+  logs,
+  usage,
+  templates,
+  broadcasts,
+};
 
 /**
  * The areas' overrides, seeders and setup keys, merged. Two areas may not

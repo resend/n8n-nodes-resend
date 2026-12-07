@@ -100,6 +100,12 @@ function validateStep(step, i, c, operationsAt) {
   if (step.params !== undefined && !isObject(step.params)) {
     problems.push(`${label}: params must be an object`);
   }
+  if (
+    step.alwaysOutputData !== undefined &&
+    typeof step.alwaysOutputData !== 'boolean'
+  ) {
+    problems.push(`${label}: alwaysOutputData must be true or false`);
+  }
   return problems;
 }
 

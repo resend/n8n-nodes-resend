@@ -31,3 +31,13 @@ export const textFile = (
     fileName,
   },
 });
+
+/**
+ * Matches the one empty item a step with `alwaysOutputData` outputs when its
+ * operation returns nothing: `json: [emptyItem]`.
+ */
+export const emptyItem = (item) =>
+  typeof item === 'object' &&
+  item !== null &&
+  !Array.isArray(item) &&
+  Object.keys(item).length === 0;

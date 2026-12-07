@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { fakeError } from '../errors.mjs';
+import { fakeError, validationError } from '../errors.mjs';
 import { canSendFrom, findDomainByName } from './domains-store.mjs';
 
 /**
@@ -68,6 +68,26 @@ export function isVerifiedSender(account, from) {
   const name = domainOf(from);
   const domain = name && findDomainByName(account.store, name);
   return domain ? canSendFrom(domain, account.clock.now()) : false;
+}
+
+/** The 422 for a malformed address in `field` (`from`, `to`, ...). */
+export const invalidAddress = (field) =>
+  validationError(
+    `Invalid \`${field}\` field. The email address needs to follow the \`email@example.com\` or \`Name <email@example.com>\` format.`,
+  );
+
+/**
+ * The 403 for sending from `from` when its domain is not verified
+ * (`isVerifiedSender`); undefined when it may send.
+ */
+// unverified: wording as Resend words it for the onboarding domain.
+export function senderError(account, from) {
+  if (isVerifiedSender(account, from)) return undefined;
+  return fakeError(
+    403,
+    'validation_error',
+    `The ${domainOf(from)} domain is not verified. Please, add and verify your domain on https://resend.com/domains`,
+  );
 }
 
 // ---------- scheduling ----------
@@ -252,11 +272,15 @@ export function readDateBound(value, edge) {
 
 const utcDay = (ms) => Math.floor(ms / DAY_MS);
 
-/** The account's emails created in `[from, to)` (ms). */
+/**
+ * The account's transactional emails created in `[from, to)` (ms):
+ * broadcast emails are marketing email, which Resend limits by contacts,
+ * not by a sending quota (its account quotas docs).
+ */
 export const createdBetween = (account, from, to) =>
   account.outbox.filter((email) => {
     const at = Date.parse(email.created_at);
-    return at >= from && at < to;
+    return !email.broadcast_id && at >= from && at < to;
   });
 
 /**
@@ -333,8 +357,9 @@ export function storeAttachment(attachment) {
  * Stores a send in the outbox and counts it, and returns the stored email
  * with `last_event` `scheduled` or `queued`; `emitEmailEvents` moves it on.
  * `email` is shaped like a send request (a `scheduled_at` already read as
- * ISO), plus `template_id`, `broadcast_id` or `topic_id`. `ctx`, when
- * given, is the request, whose `Idempotency-Key` the email keeps.
+ * ISO), plus `template_id`, `broadcast_id` or `topic_id`, and `created_at`
+ * for an email sent earlier than the clock (a scheduled broadcast's). `ctx`,
+ * when given, is the request, whose `Idempotency-Key` the email keeps.
  */
 export function addToOutbox(account, email, ctx) {
   const id = randomUUID();
@@ -352,7 +377,7 @@ export function addToOutbox(account, email, ctx) {
     tags: (email.tags ?? []).map(({ name, value }) => ({ name, value })),
     attachments: (email.attachments ?? []).map(storeAttachment),
     scheduled_at: email.scheduled_at ?? null,
-    created_at: account.clock.iso(),
+    created_at: email.created_at ?? account.clock.iso(),
     last_event: email.scheduled_at ? 'scheduled' : 'queued',
     idempotencyKey: ctx?.headers?.['idempotency-key'] ?? null,
     // unverified: the Message-ID Resend gives an email.
@@ -463,17 +488,18 @@ function emitOutcome(ctx, email, at) {
  * time is ahead (`settleEmails` sends it later); otherwise its outcome —
  * `email.sent` then `email.delivered` (`delivered@resend.dev` and any
  * other address), `email.bounced` (`bounced@`), `email.complained`
- * (`complained@`), or only `email.suppressed` (`suppressed@`). `ctx` needs
- * `account` and `emit`.
+ * (`complained@`), or only `email.suppressed` (`suppressed@`). The events
+ * are stamped now, or at `at` (ISO or ms) for an email sent earlier, such
+ * as a scheduled broadcast's. `ctx` needs `account` and `emit`.
  */
-export function emitEmailEvents(ctx, email) {
+export function emitEmailEvents(ctx, email, { at } = {}) {
   const now = ctx.account.clock.now();
   if (email.scheduled_at !== null && Date.parse(email.scheduled_at) > now) {
     email.last_event = 'scheduled';
-    ctx.emit('email.scheduled', eventData(email));
+    ctx.emit('email.scheduled', eventData(email), { at });
     return;
   }
-  emitOutcome(ctx, email);
+  emitOutcome(ctx, email, at);
 }
 
 /**

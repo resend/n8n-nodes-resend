@@ -55,6 +55,26 @@
  *   in any order (lists sort by `created_at`). Ids are UUIDs; attachment
  *   `content` is base64; a `cid:` image in `html` with a matching
  *   `content_id` becomes a data URI unless `html_format=cid`.
+ * @property {Array<{ id?: string, name?: string, segment?: string,
+ *   topic?: string, from: string, subject: string, html?: string,
+ *   text?: string, preview_text?: string, reply_to?: string | string[],
+ *   status?: 'draft' | 'scheduled' | 'sent' | 'canceled',
+ *   scheduled_at?: string, sent_at?: string,
+ *   recipients?: Array<{ type: 'sent' | 'delivered' | 'opened' | 'clicked'
+ *   | 'bounced' | 'complained' | 'unsubscribed' | 'suppressed',
+ *   email: string, contact_id?: string | null, count?: number,
+ *   bounce_type?: 'permanent' | 'transient' | 'undetermined',
+ *   clicked_links?: Array<{ url: string, clicks: number }> }>,
+ *   clicked_links?: Array<{ url: string, clicks: number,
+ *   unique_clicks?: number }> }>} [broadcasts] Seeded after contacts:
+ *   `segment` and `topic` are ids or names. `status` defaults to `draft`;
+ *   `scheduled` needs `scheduled_at` (ISO or natural language, in the
+ *   future), which the clock passing sends; `sent_at` defaults to the clock
+ *   start. Only a `sent` or `canceled` broadcast takes `recipients` (rows
+ *   of `GET /broadcasts/{id}/recipients`; `count` defaults to 1,
+ *   `bounce_type` to `permanent`, `contact_id` to the contact with that
+ *   email, if any) and `clicked_links` (`unique_clicks` defaults to
+ *   `clicks`), listed in the order given.
  */
 
 /** The `Setup` keys `createAccount` handles itself; areas seed the rest. */

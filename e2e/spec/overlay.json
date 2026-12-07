@@ -186,6 +186,53 @@
       },
       "reason": "Resend answers null for the body an email was sent without (its retrieve example has \"text\": null); the pinned spec types html and text as strings only.",
       "link": "https://resend.com/docs/api-reference/emails/retrieve-email"
+    },
+    {
+      "op": "replace",
+      "path": "/components/schemas/CreateBroadcastOptions/properties/reply_to",
+      "value": {
+        "description": "The email address, or addresses, to which replies should be sent.",
+        "oneOf": [
+          { "type": "string" },
+          { "type": "array", "items": { "type": "string" } }
+        ]
+      },
+      "reason": "Resend takes one reply-to address as a string or several as an array (its docs: \"For multiple addresses, send as an array of strings\"), and Broadcast > Create sends one as a string; the old live workflow passed against the real API that way. The pinned spec types reply_to as an array only.",
+      "link": "https://resend.com/docs/api-reference/broadcasts/create-broadcast"
+    },
+    {
+      "op": "replace",
+      "path": "/components/schemas/UpdateBroadcastOptions/properties/reply_to",
+      "value": {
+        "description": "The email address, or addresses, to which replies should be sent.",
+        "oneOf": [
+          { "type": "string" },
+          { "type": "array", "items": { "type": "string" } }
+        ]
+      },
+      "reason": "Resend takes one reply-to address as a string or several as an array, and Broadcast > Update sends one as a string; the pinned spec types reply_to as an array only.",
+      "link": "https://resend.com/docs/api-reference/broadcasts/update-broadcast"
+    },
+    {
+      "op": "merge",
+      "path": "/components/schemas/GetBroadcastResponseSuccess/properties",
+      "value": {
+        "reply_to": { "type": ["array", "null"] },
+        "scheduled_at": { "type": ["string", "null"] },
+        "sent_at": { "type": ["string", "null"] }
+      },
+      "reason": "Resend answers null for what a broadcast doesn't have (its retrieve example has \"reply_to\": null, \"scheduled_at\": null and \"sent_at\": null); the pinned spec types them as non-null.",
+      "link": "https://resend.com/docs/api-reference/broadcasts/get-broadcast"
+    },
+    {
+      "op": "merge",
+      "path": "/components/schemas/ListBroadcastsResponseSuccess/properties/data/items/properties",
+      "value": {
+        "scheduled_at": { "type": ["string", "null"] },
+        "sent_at": { "type": ["string", "null"] }
+      },
+      "reason": "Resend lists a broadcast that isn't scheduled or sent with null times (its list example has \"scheduled_at\": null and \"sent_at\": null); the pinned spec types them as strings only.",
+      "link": "https://resend.com/docs/api-reference/broadcasts/list-broadcasts"
     }
   ]
 }

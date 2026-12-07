@@ -1,93 +1,39 @@
 import { randomBytes } from 'node:crypto';
-import { fakeError, notFound, validationError } from '../errors.mjs';
+import { notFound, validationError } from '../errors.mjs';
+import { settleBroadcasts } from './broadcasts-store.mjs';
 import { listReply, reply } from './contacts-store.mjs';
 import { emailMetrics } from './email-metrics.mjs';
 import {
   addToOutbox,
   attachmentView,
   DAY_MS,
-  domainOf,
   emitEmailEvents,
   findEmail,
-  isVerifiedSender,
+  invalidAddress,
   parseAddress,
   parseScheduledAt,
   quotaError,
   recipients,
+  senderError,
   settleEmails,
 } from './outbox.mjs';
 import { seedReceived } from './receiving.mjs';
+import { templateSend } from './templates.mjs';
 
 /**
  * The emails area: sending (single and batch, with templates, scheduling,
  * the daily quota and the domain check), reading, rescheduling, canceling
  * and sharing sent emails, their attachments and metrics. It also seeds
- * `setup.received` (see receiving.mjs). The outbox itself is in outbox.mjs.
+ * `setup.received` (see receiving.mjs). The outbox itself is in outbox.mjs;
+ * what a send with a template becomes is in templates.mjs.
  */
 
-export const TEMPLATES = '/templates';
 const MAX_BATCH = 100;
 /** Base64 attachment content per email, at most (Resend's docs: 40MB). */
 const MAX_ATTACHMENT_CHARS = 40 * 1024 * 1024;
 const MAX_SHARE_MS = 2 * DAY_MS;
 
-// ---------- templates ----------
-
-/** The stored template with this id or alias. */
-export function findTemplate(store, idOrAlias) {
-  const templates = store.collection(TEMPLATES);
-  return (
-    templates.get(idOrAlias) ??
-    [...templates.values()].find((t) => t.alias === idOrAlias)
-  );
-}
-
-/**
- * `{{{KEY}}}` in `source` filled from `variables`, then from the template
- * variables' `fallback_value`; an unknown key renders empty.
- */
-// unverified: a variable with neither a value nor a fallback renders empty
-// (Task 12 owns checking the required ones).
-export function renderTemplate(source, variables = {}, definitions = []) {
-  if (typeof source !== 'string') return source;
-  return source.replace(/\{\{\{\s*([A-Za-z0-9_]+)\s*\}\}\}/g, (_, key) => {
-    const value =
-      variables[key] ?? definitions.find((d) => d?.key === key)?.fallback_value;
-    return value === undefined || value === null ? '' : String(value);
-  });
-}
-
-/**
- * A send with `template` as the plain email it becomes: `from`,
- * `subject` and `reply_to` from the template unless the send has them, and
- * the template's HTML and text rendered with the send's variables.
- */
-function applyTemplate(store, email) {
-  const template = findTemplate(store, email.template.id);
-  // unverified: Resend's status and wording for an unknown template.
-  if (!template) return { error: notFound('Template not found') };
-  const definitions = Array.isArray(template.variables)
-    ? template.variables
-    : [];
-  const variables = email.template.variables ?? {};
-  const { template: _, ...out } = email;
-  out.template_id = template.id;
-  out.from ??= template.from;
-  out.subject ??= template.subject;
-  out.reply_to ??= template.reply_to;
-  out.html = renderTemplate(template.html, variables, definitions);
-  if (typeof template.text === 'string') {
-    out.text = renderTemplate(template.text, variables, definitions);
-  }
-  return { email: out };
-}
-
 // ---------- sending ----------
-
-const badAddress = (field) =>
-  validationError(
-    `Invalid \`${field}\` field. The email address needs to follow the \`email@example.com\` or \`Name <email@example.com>\` format.`,
-  );
 
 function checkAttachments(attachments) {
   if (attachments === undefined) return undefined;
@@ -124,7 +70,7 @@ function prepareEmail(ctx, body) {
         ),
       };
     }
-    const applied = applyTemplate(ctx.store, email);
+    const applied = templateSend(ctx.store, email);
     if (applied.error) return applied;
     email = applied.email;
   }
@@ -135,22 +81,14 @@ function prepareEmail(ctx, body) {
   if (recipients(email.to).length === 0) {
     return { error: validationError('Missing `to` field.') };
   }
-  if (!parseAddress(email.from)) return { error: badAddress('from') };
+  if (!parseAddress(email.from)) return { error: invalidAddress('from') };
   for (const field of ['to', 'cc', 'bcc', 'reply_to']) {
     if (recipients(email[field]).some((address) => !parseAddress(address))) {
-      return { error: badAddress(field) };
+      return { error: invalidAddress(field) };
     }
   }
-  if (!isVerifiedSender(ctx.account, email.from)) {
-    // unverified: wording as Resend words it for the onboarding domain.
-    return {
-      error: fakeError(
-        403,
-        'validation_error',
-        `The ${domainOf(email.from)} domain is not verified. Please, add and verify your domain on https://resend.com/domains`,
-      ),
-    };
-  }
+  const sender = senderError(ctx.account, email.from);
+  if (sender) return { error: sender };
   if (email.scheduled_at !== undefined) {
     const when = parseScheduledAt(email.scheduled_at, ctx.clock.now());
     if (when.error) return { error: validationError(when.error) };
@@ -359,11 +297,15 @@ const handlers = {
   },
 };
 
-/** Every override first sends the scheduled emails that are due. */
+/**
+ * Every override first sends the scheduled broadcasts and emails that are
+ * due, so reads see their emails.
+ */
 export const overrides = Object.fromEntries(
   Object.entries(handlers).map(([key, handler]) => [
     key,
     (ctx) => {
+      settleBroadcasts(ctx.account, ctx);
       settleEmails(ctx.account, ctx);
       return handler(ctx);
     },

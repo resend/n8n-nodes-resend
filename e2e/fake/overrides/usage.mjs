@@ -1,13 +1,15 @@
 import { DEFAULT_PER_SECOND } from '../hooks.mjs';
+import { BROADCASTS, settleBroadcasts } from './broadcasts-store.mjs';
 import { CONTACTS, reply, SEGMENTS } from './contacts-store.mjs';
 import { DOMAINS } from './domains-store.mjs';
 import { createdBetween, DAY_MS } from './outbox.mjs';
 import { RECEIVED } from './receiving.mjs';
 
 /**
- * `GET /usage`: the emails the account sent and received today and this
- * month (UTC, on the account clock), against `quota.daily`, and what it
- * stores. Limits without a setting are fixed made-up plan limits.
+ * `GET /usage`: the transactional emails the account sent (broadcasts are
+ * marketing email, counted apart) and received today and this month (UTC,
+ * on the account clock), against `quota.daily`, and what it stores. Limits
+ * without a setting are fixed made-up plan limits.
  */
 
 // unverified: plan limits; the fake has no plans.
@@ -18,6 +20,7 @@ const AUTOMATION_RUNS = 1000;
 export const overrides = {
   'GET /usage'(ctx) {
     const { account, store } = ctx;
+    settleBroadcasts(account, ctx);
     const now = account.clock.now();
     const today = Math.floor(now / DAY_MS) * DAY_MS;
     const day = new Date(today);
@@ -52,7 +55,7 @@ export const overrides = {
       },
       contacts: { used: count(CONTACTS), limit: CONTACTS_LIMIT },
       segments: { used: count(SEGMENTS), limit: null },
-      broadcasts: { used: count('/broadcasts'), limit: null },
+      broadcasts: { used: count(BROADCASTS), limit: null },
       ai_credits: { used: 0, limit: null, next_increase_at: null },
       automation_runs: {
         used: 0,

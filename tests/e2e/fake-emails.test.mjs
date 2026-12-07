@@ -223,6 +223,12 @@ describe('POST /emails', () => {
       ],
     });
     expect(template.status).toBe(201);
+    // Only a published template can be sent (see fake-templates.test.mjs).
+    const published = await call(
+      'POST',
+      `/templates/${template.body.id}/publish`,
+    );
+    expect(published.status).toBe(200);
     const byId = await call('POST', '/emails', {
       to: 'a@example.com',
       template: { id: template.body.id, variables: { NAME: 'Ada' } },

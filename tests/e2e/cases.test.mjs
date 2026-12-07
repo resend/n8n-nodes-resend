@@ -135,6 +135,13 @@ describe('loadCases', () => {
         caseSource({ name: 'input', steps: [{ ...step, input: [1] }] }),
       );
       writeFileSync(
+        join(sub, 'always.mjs'),
+        caseSource({
+          name: 'always',
+          steps: [{ ...step, alwaysOutputData: 'yes' }],
+        }),
+      );
+      writeFileSync(
         join(sub, 'requests.mjs'),
         caseSource({ name: 'r', steps: [step], expect: { requests: {} } }),
       );
@@ -150,6 +157,9 @@ describe('loadCases', () => {
       const errorOf = (file) => results.find((r) => r.file === file).error;
       expect(errorOf('input.mjs')).toContain(
         'step "A": input must be an array of plain objects',
+      );
+      expect(errorOf('always.mjs')).toContain(
+        'step "A": alwaysOutputData must be true or false',
       );
       expect(errorOf('requests.mjs')).toBe('expect.requests must be an array');
       expect(errorOf('entry.mjs')).toBe('expect.requests[0] must be an object');

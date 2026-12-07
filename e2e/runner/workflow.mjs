@@ -84,6 +84,9 @@ function resendNode(c, step, credentialId, latestVersion) {
   if (step.continueOnFail !== false) node.onError = 'continueRegularOutput';
   // Without `input`, a step runs once, whatever the step before returned.
   if (!step.input) node.executeOnce = true;
+  // An empty output (an empty list) then becomes one empty item, so the
+  // steps after it still run.
+  if (step.alwaysOutputData) node.alwaysOutputData = true;
   return node;
 }
 

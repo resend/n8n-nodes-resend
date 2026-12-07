@@ -113,6 +113,28 @@ describe('buildCaseWorkflow', () => {
     expect(list.typeVersion).toBe(2);
     expect(list.onError).toBeUndefined();
     expect(list.executeOnce).toBeFalsy();
+    expect(list.alwaysOutputData).toBeUndefined();
+  });
+
+  it('lets a step always output an item, so an empty list keeps the chain going', () => {
+    const built = buildCaseWorkflow(
+      {
+        name: 'empty list',
+        steps: [
+          {
+            name: 'List topics',
+            resource: 'topics',
+            operation: 'list',
+            alwaysOutputData: true,
+          },
+          { name: 'List again', resource: 'topics', operation: 'list' },
+        ],
+      },
+      { id: 'e2eCase000000004', credentialIdFor, latestVersion },
+    );
+    const node = (name) => built.nodes.find((n) => n.name === name);
+    expect(node('List topics').alwaysOutputData).toBe(true);
+    expect(node('List again').alwaysOutputData).toBeUndefined();
   });
 
   it("turns an input item's $binary into its binary data", () => {
