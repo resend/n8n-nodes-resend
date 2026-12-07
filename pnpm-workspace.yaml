@@ -1,11 +1,15 @@
 minimumReleaseAge: 0
 
-neverBuiltDependencies:
-  - isolated-vm
-
 allowBuilds:
   cpu-features: false
   eslint-plugin-n8n-nodes-base: false
   isolated-vm: false
   ssh2: false
   unrs-resolver: false
+
+permissions:
+  tsdown:
+    skills: false
+
+overrides:
+  qs: 6.16.1

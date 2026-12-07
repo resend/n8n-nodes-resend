@@ -1,8 +1,7 @@
 {
   "compilerOptions": {
     "strict": true,
-    "module": "commonjs",
-    "moduleResolution": "node",
+    "module": "node20",
     "target": "es2019",
     "lib": ["es2019", "es2020", "es2022.error"],
     "types": ["node"],

@@ -4,7 +4,10 @@ export class ResendWebhookSigningSecretApi implements ICredentialType {
   name = 'resendWebhookSigningSecretApi';
   displayName = 'Resend Webhook Signing Secret API';
   documentationUrl = 'https://resend.com/docs/webhooks/signature-verification';
-  icon = 'file:resend.svg' as const;
+  icon = {
+    light: 'file:resend-icon-black.svg',
+    dark: 'file:resend-icon-white.svg',
+  } as const;
   properties: INodeProperties[] = [
     {
       displayName: 'Webhook Signing Secret',
