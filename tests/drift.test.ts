@@ -1,13 +1,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as automations from '../nodes/Resend/actions/automation';
 import { description as listRunsDescription } from '../nodes/Resend/actions/automation/listRuns.operation';
+import * as broadcasts from '../nodes/Resend/actions/broadcast';
 import * as contacts from '../nodes/Resend/actions/contact';
 import * as contactProperties from '../nodes/Resend/actions/contactProperty';
+import * as domains from '../nodes/Resend/actions/domain';
 import * as email from '../nodes/Resend/actions/email';
 import * as events from '../nodes/Resend/actions/event';
 import * as receivingEmails from '../nodes/Resend/actions/receivingEmail';
+import * as segments from '../nodes/Resend/actions/segment';
 import * as templates from '../nodes/Resend/actions/template';
 import * as topics from '../nodes/Resend/actions/topic';
+import { Resend } from '../nodes/Resend/Resend.node';
 import { createExecuteMock } from './helpers/context';
 
 const locator = (value: string) => ({ mode: 'id', value });
@@ -236,6 +240,9 @@ describe('sub-resource pagination drift', () => {
     ['contact properties', contactProperties.execute, '/contact-properties'],
     ['events', events.execute, '/events'],
     ['automations', automations.execute, '/automations'],
+    ['broadcasts', broadcasts.execute, '/broadcasts'],
+    ['domains', domains.execute, '/domains'],
+    ['segments', segments.execute, '/segments'],
   ])(
     'lists %s with the configured limit',
     async (_label, execute, endpoint) => {
@@ -251,6 +258,71 @@ describe('sub-resource pagination drift', () => {
       expect(options.qs).toEqual({ limit: 5 });
     },
   );
+});
+
+describe('list operations', () => {
+  it.each([
+    ['broadcasts', broadcasts.execute, '/broadcasts'],
+    ['domains', domains.execute, '/domains'],
+    ['segments', segments.execute, '/segments'],
+  ])(
+    'returns every %s page when Return All is on',
+    async (_label, execute, endpoint) => {
+      vi.useFakeTimers();
+      const { context, httpRequest } = createExecuteMock({
+        parameters: { returnAll: true },
+        responses: [
+          { data: [{ id: 'a' }], has_more: true },
+          { data: [{ id: 'b' }], has_more: false },
+        ],
+      });
+
+      const pending = execute.call(context, 0, 'list');
+      await vi.runAllTimersAsync();
+      const result = await pending;
+
+      expect(httpRequest.mock.calls[0][1].url).toBe(
+        `https://api.resend.com${endpoint}`,
+      );
+      expect(httpRequest.mock.calls[1][1].qs.after).toBe('a');
+      expect(result.map((item) => item.json.id)).toEqual(['a', 'b']);
+    },
+  );
+
+  it('every List operation has Return All and Limit fields', () => {
+    const { properties } = new Resend().description;
+    const listResources = properties
+      .filter(
+        (property) =>
+          property.name === 'operation' &&
+          property.options?.some(
+            (option) => 'value' in option && option.value === 'list',
+          ),
+      )
+      .flatMap(
+        (property) =>
+          (property.displayOptions?.show?.resource ?? []) as string[],
+      );
+    const hasField = (name: string, resource: string) =>
+      properties.some(
+        (property) =>
+          property.name === name &&
+          (
+            property.displayOptions?.show?.resource as string[] | undefined
+          )?.includes(resource) &&
+          (
+            property.displayOptions?.show?.operation as string[] | undefined
+          )?.includes('list'),
+      );
+
+    expect(listResources.length).toBeGreaterThan(10);
+    expect(
+      listResources.filter(
+        (resource) =>
+          !hasField('returnAll', resource) || !hasField('limit', resource),
+      ),
+    ).toEqual([]);
+  });
 });
 
 describe('received email drift', () => {

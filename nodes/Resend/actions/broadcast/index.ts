@@ -61,7 +61,7 @@ export const operations: INodeProperties[] = [
         name: 'List',
         value: 'list',
         description:
-          'Get a list of all broadcast campaigns with their status, subject lines, and creation dates',
+          'Get a list of broadcast campaigns with their status and creation dates',
         action: 'List all broadcasts',
       },
       {
