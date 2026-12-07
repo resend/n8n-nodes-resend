@@ -167,6 +167,8 @@ pnpm run scan
 
 `pnpm run scan` runs n8n's community package scanner (`@n8n/scan-community-package`) on the local source. It covers the checks that run before publishing, such as n8n's community node lint rules. CI runs it on every pull request and before publishing, and a release can't be published while it fails.
 
+`pnpm test:e2e` runs the node in a real, local n8n against the Resend API, including the Trigger and Send and Wait over real webhooks. It needs a Resend test account and Node.js 24; see [e2e/README.md](e2e/README.md).
+
 npm provenance and attested-source checks only work on a published package. The publish workflow runs them on the new version right after it reaches npm. If they fail, the workflow fails, but the version is already published, and the fix has to ship in a new release.
 
 ## License

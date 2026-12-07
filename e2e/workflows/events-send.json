@@ -1,0 +1,561 @@
+{
+  "id": "e2eEventsSend001",
+  "name": "e2e: events-send",
+  "nodes": [
+    {
+      "id": "n0",
+      "name": "Start",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [0, 0],
+      "parameters": {}
+    },
+    {
+      "id": "n1",
+      "name": "Create event",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [200, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "events",
+        "operation": "create",
+        "eventName": "__E2E_PREFIX__.send"
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n2",
+      "name": "Create contact",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [400, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "contacts",
+        "operation": "create",
+        "email": "delivered+__E2E_PREFIX__-send@resend.dev"
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n3",
+      "name": "Create automation",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [600, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "automations",
+        "operation": "create",
+        "automationName": "__E2E_PREFIX__ send automation",
+        "automationSteps": "[\n  {\n    \"key\": \"start\",\n    \"type\": \"trigger\",\n    \"config\": {\n      \"event_name\": \"__E2E_PREFIX__.send\"\n    }\n  },\n  {\n    \"key\": \"hold\",\n    \"type\": \"delay\",\n    \"config\": {\n      \"duration\": \"1 day\"\n    }\n  }\n]",
+        "automationConnections": "[{\"from\": \"start\", \"to\": \"hold\"}]",
+        "additionalOptions": {
+          "status": "enabled"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n4",
+      "name": "Send numeric key",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [800, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "events",
+        "operation": "send",
+        "eventName": "__E2E_PREFIX__.send",
+        "identifyBy": "email",
+        "contactEmail": "delivered+__E2E_PREFIX__-send@resend.dev",
+        "eventPayload": "{ \"source\": \"n8n e2e\", \"n\": 1 }",
+        "additionalOptions": {
+          "idempotencyKey": "={{ 20261207 + 1 }}"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n5",
+      "name": "Send numeric key again",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [1000, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "events",
+        "operation": "send",
+        "eventName": "__E2E_PREFIX__.send",
+        "identifyBy": "email",
+        "contactEmail": "delivered+__E2E_PREFIX__-send@resend.dev",
+        "eventPayload": "{ \"source\": \"n8n e2e\", \"n\": 2 }",
+        "additionalOptions": {
+          "idempotencyKey": "={{ 20261207 + 1 }}"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n6",
+      "name": "Send string key",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [1200, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "events",
+        "operation": "send",
+        "eventName": "__E2E_PREFIX__.send",
+        "identifyBy": "contactId",
+        "contactId": "={{ $('Create contact').first().json.id }}",
+        "additionalOptions": {
+          "idempotencyKey": "__E2E_PREFIX__/order/1"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n7",
+      "name": "Send string key again",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [1400, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "events",
+        "operation": "send",
+        "eventName": "__E2E_PREFIX__.send",
+        "identifyBy": "contactId",
+        "contactId": "={{ $('Create contact').first().json.id }}",
+        "additionalOptions": {
+          "idempotencyKey": "__E2E_PREFIX__/order/1"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n8",
+      "name": "Send unknown event",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [1600, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "events",
+        "operation": "send",
+        "eventName": "__E2E_PREFIX__.does-not-exist",
+        "identifyBy": "email",
+        "contactEmail": "delivered+__E2E_PREFIX__-send@resend.dev"
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "n9",
+      "name": "Wait for runs",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [1800, 0],
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": 6,
+        "unit": "seconds"
+      },
+      "webhookId": "e2eEventsSend001-w9"
+    },
+    {
+      "id": "n10",
+      "name": "List runs",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [2000, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "automations",
+        "operation": "listRuns",
+        "automationId": "={{ $('Create automation').first().json.id }}",
+        "returnAll": false,
+        "limit": 20
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "n11",
+      "name": "Stop automation",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [2200, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "automations",
+        "operation": "stop",
+        "automationId": "={{ $('Create automation').first().json.id }}"
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "n12",
+      "name": "Delete automation",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [2400, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "automations",
+        "operation": "delete",
+        "automationId": "={{ $('Create automation').first().json.id }}"
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "n13",
+      "name": "Delete event",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [2600, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "events",
+        "operation": "delete",
+        "eventIdentifier": "={{ $('Create event').first().json.id }}"
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "n14",
+      "name": "Get implicit event",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [2800, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "events",
+        "operation": "get",
+        "eventIdentifier": "__E2E_PREFIX__.does-not-exist"
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      },
+      "executeOnce": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "n15",
+      "name": "Delete implicit event",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [3000, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "events",
+        "operation": "delete",
+        "eventIdentifier": "__E2E_PREFIX__.does-not-exist"
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      },
+      "executeOnce": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "n16",
+      "name": "Delete contact",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [3200, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "contacts",
+        "operation": "delete",
+        "contactIdentifier": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Create contact').first().json.id }}"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "n17",
+      "name": "Assert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [3400, 0],
+      "parameters": {
+        "jsCode": "const fail = (m) => { throw new Error(`assert: ${m}`); };\nconst j = (n) => $(n).first().json;\nconst all = (n) => $(n).all().map((i) => i.json);\nconst ev = j('Create event');\nconst implicit = j('Get implicit event');\nconst delImplicit = j('Delete implicit event');\nconst auto = j('Create automation');\nconst s1 = j('Send numeric key');\nconst s2 = j('Send numeric key again');\nconst s3 = j('Send string key');\nconst s4 = j('Send string key again');\nconst bad = j('Send unknown event');\nconst runs = all('List runs');\nconst stopped = j('Stop automation');\nconst delAuto = j('Delete automation');\nconst delEv = j('Delete event');\nconst delCt = j('Delete contact');\nif (!ev.id) fail('event create returned no id');\nif (!auto.id) fail('automation create returned no id');\nfor (const [n, s] of [['numeric', s1], ['numeric again', s2], ['string', s3], ['string again', s4]]) {\n  if (s.event !== '__E2E_PREFIX__.send') fail(`send ${n} returned ${JSON.stringify(s)}`);\n}\n// 4 sends, 2 idempotency keys -> exactly 2 runs. A third run means a key was not sent.\nif (runs.length !== 2) fail(`expected 2 runs (one per idempotency key), got ${runs.length}: ${JSON.stringify(runs.map((r) => r.status))}`);\n// The API accepts an unknown event name and creates an event definition for it. Clean it up by name.\nif (bad.event !== '__E2E_PREFIX__.does-not-exist') fail(`unknown event send returned ${JSON.stringify(bad)}`);\nif (!implicit.error && delImplicit.deleted !== true) fail(`implicit event was created but not deleted: ${JSON.stringify(delImplicit)}`);\nif (stopped.status !== 'disabled') fail(`stop returned ${JSON.stringify(stopped)}`);\nif (delAuto.deleted !== true) fail(`delete automation returned ${JSON.stringify(delAuto)}`);\nif (delEv.deleted !== true) fail(`delete event returned ${JSON.stringify(delEv)}`);\nif (delCt.deleted !== true) fail(`delete contact returned ${JSON.stringify(delCt)}`);\nreturn [{ json: { ok: true, runs: runs.length, unknownEvent: bad, implicitEventCreated: !implicit.error, checked: ['send by email', 'send by contactId', 'numeric idempotency key from expression', 'string idempotency key', 'payload'] } }];"
+      }
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Create event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create event": {
+      "main": [
+        [
+          {
+            "node": "Create contact",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create contact": {
+      "main": [
+        [
+          {
+            "node": "Create automation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create automation": {
+      "main": [
+        [
+          {
+            "node": "Send numeric key",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send numeric key": {
+      "main": [
+        [
+          {
+            "node": "Send numeric key again",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send numeric key again": {
+      "main": [
+        [
+          {
+            "node": "Send string key",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send string key": {
+      "main": [
+        [
+          {
+            "node": "Send string key again",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send string key again": {
+      "main": [
+        [
+          {
+            "node": "Send unknown event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send unknown event": {
+      "main": [
+        [
+          {
+            "node": "Wait for runs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait for runs": {
+      "main": [
+        [
+          {
+            "node": "List runs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List runs": {
+      "main": [
+        [
+          {
+            "node": "Stop automation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Stop automation": {
+      "main": [
+        [
+          {
+            "node": "Delete automation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delete automation": {
+      "main": [
+        [
+          {
+            "node": "Delete event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delete event": {
+      "main": [
+        [
+          {
+            "node": "Get implicit event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get implicit event": {
+      "main": [
+        [
+          {
+            "node": "Delete implicit event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delete implicit event": {
+      "main": [
+        [
+          {
+            "node": "Delete contact",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delete contact": {
+      "main": [
+        [
+          {
+            "node": "Assert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "active": false
+}

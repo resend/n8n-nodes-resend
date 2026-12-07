@@ -1,0 +1,518 @@
+{
+  "id": "e2eDomainsErrs01",
+  "name": "e2e: domains-errors",
+  "nodes": [
+    {
+      "id": "n0",
+      "name": "Start",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "parameters": {},
+      "position": [0, 0]
+    },
+    {
+      "id": "n1",
+      "name": "List domains",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "domains",
+        "operation": "list"
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      },
+      "executeOnce": true,
+      "position": [200, 0]
+    },
+    {
+      "id": "n2",
+      "name": "Get sender domain",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "domains",
+        "operation": "get",
+        "domainId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('List domains').all().find((i) => i.json.name === '__E2E_DOMAIN__')?.json.id ?? 'sender-domain-not-listed' }}"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      },
+      "executeOnce": true,
+      "position": [400, 0]
+    },
+    {
+      "id": "n3",
+      "name": "Get missing domain",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "domains",
+        "operation": "get",
+        "domainId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "00000000-0000-0000-0000-000000000000"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      },
+      "executeOnce": true,
+      "onError": "continueRegularOutput",
+      "position": [600, 0]
+    },
+    {
+      "id": "n4",
+      "name": "Update missing domain",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "domains",
+        "operation": "update",
+        "domainId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "00000000-0000-0000-0000-000000000000"
+        },
+        "domainUpdateOptions": {
+          "openTracking": false
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      },
+      "executeOnce": true,
+      "onError": "continueRegularOutput",
+      "position": [800, 0]
+    },
+    {
+      "id": "n5",
+      "name": "Update both disabled",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "domains",
+        "operation": "update",
+        "domainId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "00000000-0000-0000-0000-000000000000"
+        },
+        "domainUpdateOptions": {
+          "sending": "disabled",
+          "receiving": "disabled"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      },
+      "executeOnce": true,
+      "onError": "continueRegularOutput",
+      "position": [1000, 0]
+    },
+    {
+      "id": "n6",
+      "name": "Verify missing domain",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "domains",
+        "operation": "verify",
+        "domainId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "00000000-0000-0000-0000-000000000000"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      },
+      "executeOnce": true,
+      "onError": "continueRegularOutput",
+      "position": [1200, 0]
+    },
+    {
+      "id": "n7",
+      "name": "Enable forge missing domain",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "domains",
+        "operation": "enableForge",
+        "domainId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "00000000-0000-0000-0000-000000000000"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      },
+      "executeOnce": true,
+      "onError": "continueRegularOutput",
+      "position": [1400, 0]
+    },
+    {
+      "id": "n8",
+      "name": "Delete missing domain",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "domains",
+        "operation": "delete",
+        "domainId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "00000000-0000-0000-0000-000000000000"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      },
+      "executeOnce": true,
+      "onError": "continueRegularOutput",
+      "position": [1600, 0]
+    },
+    {
+      "id": "n9",
+      "name": "Claim domain",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "domains",
+        "operation": "claim",
+        "domainName": "__E2E_TEST_DOMAIN__"
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      },
+      "executeOnce": true,
+      "onError": "continueRegularOutput",
+      "position": [1800, 0]
+    },
+    {
+      "id": "n10",
+      "name": "Get claim",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "domains",
+        "operation": "getClaim",
+        "domainId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Claim domain').first().json.domain_id || '00000000-0000-0000-0000-000000000000' }}"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      },
+      "executeOnce": true,
+      "onError": "continueRegularOutput",
+      "position": [2000, 0]
+    },
+    {
+      "id": "n11",
+      "name": "Verify claim",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "domains",
+        "operation": "verifyClaim",
+        "domainId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Claim domain').first().json.domain_id || '00000000-0000-0000-0000-000000000000' }}"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      },
+      "executeOnce": true,
+      "onError": "continueRegularOutput",
+      "position": [2200, 0]
+    },
+    {
+      "id": "n12",
+      "name": "Claim created a placeholder?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ !!$('Claim domain').first().json.domain_id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [2400, 0]
+    },
+    {
+      "id": "n13",
+      "name": "Delete claim placeholder",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "domains",
+        "operation": "delete",
+        "domainId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Claim domain').first().json.domain_id }}"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      },
+      "executeOnce": true,
+      "position": [2600, 0]
+    },
+    {
+      "id": "n14",
+      "name": "Assert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const fail = (m) => { throw new Error(`assert: ${m}`); };\nconst j = (n) => $(n).first().json;\nconst s = (v) => JSON.stringify(v);\nconst isErr = (o, code) => typeof o.error === 'string' && o.error.length > 0 && (!code || String(o.statusCode) === code);\n\n// list: returns every domain of the account, including the verified sender domain\nconst listed = $('List domains').all().map((i) => i.json);\nconst sender = listed.find((d) => d.name === '__E2E_DOMAIN__');\nif (!sender) fail(`list (${listed.length} items) did not include __E2E_DOMAIN__`);\nif (!listed.every((d) => d.id && d.name && d.status)) fail(`list items miss id/name/status: ${s(listed[0])}`);\n\n// get (read-only) on the sender domain\nconst got = j('Get sender domain');\nif (got.id !== sender.id || got.name !== '__E2E_DOMAIN__') fail(`get returned ${s({ id: got.id, name: got.name })}`);\nif (got.status !== 'verified') fail(`sender domain status was ${got.status}`);\nif (!Array.isArray(got.records) || got.records.length === 0) fail('get returned no DNS records');\n\n// error paths on an id that cannot exist: a 4xx with a useful description, not a crash\nfor (const n of ['Get missing domain', 'Update missing domain', 'Verify missing domain', 'Enable forge missing domain', 'Delete missing domain']) {\n  const r = j(n);\n  if (!isErr(r)) fail(`${n} did not fail: ${s(r)}`);\n  if (!/^4\\d\\d$/.test(String(r.statusCode))) fail(`${n} status was ${r.statusCode}: ${s(r)}`);\n  if (!r.description) fail(`${n} error has no description: ${s(r)}`);\n}\nif (!isErr(j('Get missing domain'), '404')) fail(`get of a missing domain was not a 404: ${s(j('Get missing domain'))}`);\n\n// local validation: both capabilities disabled is rejected before the request\nconst both = j('Update both disabled');\nif (!isErr(both) || !/cannot both be disabled/i.test(both.error)) fail(`both-disabled update did not fail locally: ${s(both)}`);\n\n// claim of the throwaway name, which no team has verified: Resend rejects it, or creates a placeholder claim\nconst claim = j('Claim domain');\nconst gc = j('Get claim');\nconst vc = j('Verify claim');\nlet claimResult;\nif (isErr(claim)) {\n  if (!/^4\\d\\d$/.test(String(claim.statusCode)) || !claim.description) fail(`claim error is not a useful 4xx: ${s(claim)}`);\n  for (const [n, r] of [['getClaim', gc], ['verifyClaim', vc]]) {\n    if (!isErr(r) || !/^4\\d\\d$/.test(String(r.statusCode)) || !r.description) fail(`${n} without a claim should be a useful 4xx: ${s(r)}`);\n  }\n  claimResult = `rejected: ${claim.description}`;\n} else {\n  if (claim.object !== 'domain_claim' || claim.name !== '__E2E_TEST_DOMAIN__' || !claim.domain_id) fail(`claim returned ${s(claim)}`);\n  if (!claim.record || claim.record.type !== 'TXT') fail(`claim has no TXT record: ${s(claim)}`);\n  if (gc.domain_id !== claim.domain_id || gc.id !== claim.id) fail(`getClaim returned ${s(gc)}`);\n  if (isErr(vc)) {\n    if (!/^4\\d\\d$/.test(String(vc.statusCode)) || !vc.description) fail(`verifyClaim error is not a useful 4xx: ${s(vc)}`);\n  } else if (vc.domain_id !== claim.domain_id) fail(`verifyClaim returned ${s(vc)}`);\n  const del = j('Delete claim placeholder');\n  if (del.deleted !== true || del.id !== claim.domain_id) fail(`placeholder delete returned ${s(del)}`);\n  claimResult = `created placeholder ${claim.domain_id}, status ${gc.status}, deleted`;\n}\n\nreturn [{ json: { ok: true, claim: claimResult, errors: Object.fromEntries(['Get missing domain', 'Update missing domain', 'Verify missing domain', 'Enable forge missing domain', 'Delete missing domain', 'Get claim', 'Verify claim'].map((n) => [n, `${j(n).statusCode} ${j(n).description}`])) } }];\n"
+      },
+      "position": [2800, 0]
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "List domains",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List domains": {
+      "main": [
+        [
+          {
+            "node": "Get sender domain",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get sender domain": {
+      "main": [
+        [
+          {
+            "node": "Get missing domain",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get missing domain": {
+      "main": [
+        [
+          {
+            "node": "Update missing domain",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update missing domain": {
+      "main": [
+        [
+          {
+            "node": "Update both disabled",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update both disabled": {
+      "main": [
+        [
+          {
+            "node": "Verify missing domain",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify missing domain": {
+      "main": [
+        [
+          {
+            "node": "Enable forge missing domain",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enable forge missing domain": {
+      "main": [
+        [
+          {
+            "node": "Delete missing domain",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delete missing domain": {
+      "main": [
+        [
+          {
+            "node": "Claim domain",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim domain": {
+      "main": [
+        [
+          {
+            "node": "Get claim",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get claim": {
+      "main": [
+        [
+          {
+            "node": "Verify claim",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify claim": {
+      "main": [
+        [
+          {
+            "node": "Claim created a placeholder?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim created a placeholder?": {
+      "main": [
+        [
+          {
+            "node": "Delete claim placeholder",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Assert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delete claim placeholder": {
+      "main": [
+        [
+          {
+            "node": "Assert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "active": false
+}

@@ -1,0 +1,602 @@
+{
+  "id": "e2eContactsImp00",
+  "name": "e2e: contacts-imports",
+  "nodes": [
+    {
+      "id": "n0",
+      "name": "Start",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [0, 0],
+      "parameters": {}
+    },
+    {
+      "id": "n1",
+      "name": "Create segment",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [200, 0],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "segments",
+        "operation": "create",
+        "segmentName": "__E2E_PREFIX__ import"
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n2",
+      "name": "Make CSV",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [400, 0],
+      "parameters": {
+        "jsCode": "const csv = 'Email,First Name\\n__E2E_PREFIX__-imp1@resend.dev,Imp1\\n__E2E_PREFIX__-imp2@resend.dev,Imp2\\n';\nreturn [{ json: { rows: 2 }, binary: { data: { data: Buffer.from(csv, 'utf8').toString('base64'), mimeType: 'text/csv', fileName: 'e2e.csv', fileExtension: 'csv' } } }];"
+      }
+    },
+    {
+      "id": "n3",
+      "name": "Create import",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [600, 0],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "contacts",
+        "operation": "createImport",
+        "contactImportBinaryProperty": "data",
+        "contactImportFields": {
+          "columnMap": "{\"email\":\"Email\",\"first_name\":\"First Name\"}",
+          "fileName": "__E2E_PREFIX__.csv",
+          "onConflict": "upsert",
+          "segments": {
+            "segments": [
+              {
+                "id": "={{ $('Create segment').first().json.id }}"
+              }
+            ]
+          }
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n4",
+      "name": "Wait",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [800, 0],
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": 3,
+        "unit": "seconds"
+      }
+    },
+    {
+      "id": "n5",
+      "name": "Get import",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [1000, 0],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "contacts",
+        "operation": "getImport",
+        "contactImportId": "={{ $('Create import').first().json.id }}"
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n6",
+      "name": "Import done?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1200, 0],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "done",
+              "leftValue": "={{ !!$json.error || ['completed', 'failed'].includes($json.status) || $runIndex >= 12 }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "n7",
+      "name": "List imports",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [1400, 0],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "contacts",
+        "operation": "listImports",
+        "returnAll": false,
+        "limit": 5
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n8",
+      "name": "List completed imports",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [1600, 0],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "contacts",
+        "operation": "listImports",
+        "returnAll": false,
+        "limit": 5,
+        "contactImportFilters": {
+          "status": "completed"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n9",
+      "name": "List 1 import",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [1800, 0],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "contacts",
+        "operation": "listImports",
+        "returnAll": false,
+        "limit": 1
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n10",
+      "name": "List segment contacts",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [2000, 0],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "contacts",
+        "operation": "list",
+        "returnAll": true,
+        "segmentIdFilter": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Create segment').first().json.id }}"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n11",
+      "name": "Get imported contact",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [2200, 0],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "contacts",
+        "operation": "get",
+        "contactIdentifier": {
+          "__rl": true,
+          "mode": "id",
+          "value": "__E2E_PREFIX__-imp1@resend.dev"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n12",
+      "name": "Get missing import",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [2400, 0],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "contacts",
+        "operation": "getImport",
+        "contactImportId": "00000000-0000-0000-0000-000000000000"
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n13",
+      "name": "Import without file",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [2600, 0],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "contacts",
+        "operation": "createImport",
+        "contactImportBinaryProperty": "nope"
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n14",
+      "name": "Delete imported 1",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [2800, 0],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "contacts",
+        "operation": "delete",
+        "contactIdentifier": {
+          "__rl": true,
+          "mode": "id",
+          "value": "__E2E_PREFIX__-imp1@resend.dev"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n15",
+      "name": "Delete imported 2",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [3000, 0],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "contacts",
+        "operation": "delete",
+        "contactIdentifier": {
+          "__rl": true,
+          "mode": "id",
+          "value": "__E2E_PREFIX__-imp2@resend.dev"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n16",
+      "name": "Delete segment",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [3200, 0],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "segments",
+        "operation": "delete",
+        "segmentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Create segment').first().json.id }}"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n17",
+      "name": "Assert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [3400, 0],
+      "parameters": {
+        "jsCode": "const errs = [];\nconst fail = (m) => { errs.push(m); };\nconst j = (n) => $(n).first().json;\nconst all = (n) => $(n).all().map((i) => i.json).filter((x) => x && Object.keys(x).length);\nconst S = (v) => JSON.stringify(v);\nfor (const n of [\"Create segment\",\"Create import\",\"Get import\",\"List imports\",\"List completed imports\",\"List 1 import\",\"List segment contacts\",\"Get imported contact\",\"Get missing import\",\"Import without file\",\"Delete imported 1\",\"Delete imported 2\",\"Delete segment\"]) {\n  if ([\"Get missing import\",\"Import without file\"].includes(n)) continue;\n  for (const it of $(n).all()) if (it.json && it.json.error) fail(`${n} failed: ${it.json.error} ${it.json.description ?? ''}`);\n}\nconst result = (() => {\n  try {\nconst I1 = '__E2E_PREFIX__-imp1@resend.dev', I2 = '__E2E_PREFIX__-imp2@resend.dev';\nconst created = j('Create import');\nif (!created.id || created.object !== 'contact_import') fail(`create import: ${S(created)}`);\nconst got = j('Get import');\nif (got.id !== created.id) fail(`get import: ${S(got)}`);\nif (got.status !== 'completed') fail(`import did not complete in time: ${S(got)}`);\nif (got.counts?.total !== 2 || got.counts?.failed !== 0) fail(`import counts: ${S(got.counts)}`);\nif (!all('List imports').some((x) => x.id === created.id)) fail(`list imports did not include the import: ${S(all('List imports').map((x) => x.id))}`);\nconst done = all('List completed imports');\nif (!done.some((x) => x.id === created.id) || done.some((x) => x.status !== 'completed')) fail(`status filter: ${S(done.map((x) => [x.id, x.status]))}`);\nif (all('List 1 import').length !== 1) fail(`limit 1 returned ${all('List 1 import').length}`);\nconst emails = all('List segment contacts').map((x) => x.email).sort();\nif (S(emails) !== S([I1, I2])) fail(`segment from import option: ${S(emails)}`);\nconst g = j('Get imported contact');\nif (g.email !== I1 || g.first_name !== 'Imp1') fail(`column map: ${S(g)}`);\nconst miss = j('Get missing import');\nif (!miss.error || !/^4\\d\\d$/.test(String(miss.statusCode))) fail(`get missing import: ${S(miss)}`);\nconst nofile = j('Import without file');\nif (!nofile.error || !/Binary property \"nope\" not found/.test(nofile.error)) fail(`no file: ${S(nofile)}`);\nfor (const n of ['Delete imported 1', 'Delete imported 2', 'Delete segment']) if (j(n).deleted !== true) fail(`${n}: ${S(j(n))}`);\nreturn [{ json: { ok: true, checked: ['createImport', 'getImport', 'listImports'] } }];\n  } catch (e) {\n    errs.push('crash: ' + e.message);\n  }\n})();\nif (errs.length) throw new Error('assert: ' + errs.join(' | '));\nreturn result;"
+      }
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Create segment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create segment": {
+      "main": [
+        [
+          {
+            "node": "Make CSV",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Make CSV": {
+      "main": [
+        [
+          {
+            "node": "Create import",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create import": {
+      "main": [
+        [
+          {
+            "node": "Wait",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait": {
+      "main": [
+        [
+          {
+            "node": "Get import",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get import": {
+      "main": [
+        [
+          {
+            "node": "Import done?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Import done?": {
+      "main": [
+        [
+          {
+            "node": "List imports",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Wait",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List imports": {
+      "main": [
+        [
+          {
+            "node": "List completed imports",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List completed imports": {
+      "main": [
+        [
+          {
+            "node": "List 1 import",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List 1 import": {
+      "main": [
+        [
+          {
+            "node": "List segment contacts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List segment contacts": {
+      "main": [
+        [
+          {
+            "node": "Get imported contact",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get imported contact": {
+      "main": [
+        [
+          {
+            "node": "Get missing import",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get missing import": {
+      "main": [
+        [
+          {
+            "node": "Import without file",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Import without file": {
+      "main": [
+        [
+          {
+            "node": "Delete imported 1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delete imported 1": {
+      "main": [
+        [
+          {
+            "node": "Delete imported 2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delete imported 2": {
+      "main": [
+        [
+          {
+            "node": "Delete segment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delete segment": {
+      "main": [
+        [
+          {
+            "node": "Assert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "active": false
+}

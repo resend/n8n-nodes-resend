@@ -1,0 +1,551 @@
+{
+  "id": "e2eEmailSched001",
+  "name": "e2e: email-schedule",
+  "nodes": [
+    {
+      "id": "n0",
+      "name": "Start",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [0, 0],
+      "parameters": {}
+    },
+    {
+      "id": "n1",
+      "name": "Send scheduled",
+      "position": [200, 0],
+      "alwaysOutputData": true,
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "executeOnce": true,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "email",
+        "operation": "send",
+        "from": "n8n e2e <__E2E_FROM__>",
+        "to": "delivered@resend.dev",
+        "subject": "__E2E_PREFIX__ scheduled",
+        "html": "<p>__E2E_PREFIX__ scheduled</p>",
+        "additionalOptions": {
+          "scheduledAt": "={{ $now.plus({ hours: 3 }).toUTC().toISO() }}"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n2",
+      "name": "Send scheduled natural",
+      "position": [400, 0],
+      "alwaysOutputData": true,
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "executeOnce": true,
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "email",
+        "operation": "send",
+        "from": "n8n e2e <__E2E_FROM__>",
+        "to": "delivered@resend.dev",
+        "subject": "__E2E_PREFIX__ scheduled natural",
+        "html": "<p>__E2E_PREFIX__ natural</p>",
+        "additionalOptions": {
+          "scheduledAt": "in 3 hours"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n3",
+      "name": "Wait until scheduled",
+      "position": [600, 0],
+      "alwaysOutputData": true,
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "webhookId": "e2e-sched-wait",
+      "parameters": {
+        "amount": 3,
+        "unit": "seconds"
+      }
+    },
+    {
+      "id": "n4",
+      "name": "Get scheduled",
+      "position": [800, 0],
+      "alwaysOutputData": true,
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "executeOnce": true,
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "email",
+        "operation": "retrieve",
+        "emailId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Send scheduled').first().json.id }}"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n5",
+      "name": "Get scheduled natural",
+      "position": [1000, 0],
+      "alwaysOutputData": true,
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "executeOnce": true,
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "email",
+        "operation": "retrieve",
+        "emailId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Send scheduled natural').first().json.id }}"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n6",
+      "name": "Update schedule",
+      "position": [1200, 0],
+      "alwaysOutputData": true,
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "executeOnce": true,
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "email",
+        "operation": "update",
+        "emailId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Send scheduled').first().json.id }}"
+        },
+        "scheduledAt": "={{ $now.plus({ hours: 5 }).toUTC().toISO() }}"
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n7",
+      "name": "Get updated",
+      "position": [1400, 0],
+      "alwaysOutputData": true,
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "executeOnce": true,
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "email",
+        "operation": "retrieve",
+        "emailId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Send scheduled').first().json.id }}"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n8",
+      "name": "Update natural language",
+      "position": [1600, 0],
+      "alwaysOutputData": true,
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "executeOnce": true,
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "email",
+        "operation": "update",
+        "emailId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Send scheduled').first().json.id }}"
+        },
+        "scheduledAt": "in 4 hours"
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n9",
+      "name": "Get natural",
+      "position": [1800, 0],
+      "alwaysOutputData": true,
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "executeOnce": true,
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "email",
+        "operation": "retrieve",
+        "emailId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Send scheduled').first().json.id }}"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n10",
+      "name": "Cancel natural",
+      "position": [2000, 0],
+      "alwaysOutputData": true,
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "executeOnce": true,
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "email",
+        "operation": "cancel",
+        "emailId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Send scheduled natural').first().json.id }}"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n11",
+      "name": "Cancel email",
+      "position": [2200, 0],
+      "alwaysOutputData": true,
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "executeOnce": true,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "email",
+        "operation": "cancel",
+        "emailId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Send scheduled').first().json.id }}"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n12",
+      "name": "Get canceled",
+      "position": [2400, 0],
+      "alwaysOutputData": true,
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "executeOnce": true,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "email",
+        "operation": "retrieve",
+        "emailId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Send scheduled').first().json.id }}"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n13",
+      "name": "Update canceled",
+      "position": [2600, 0],
+      "alwaysOutputData": true,
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "executeOnce": true,
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "email",
+        "operation": "update",
+        "emailId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Send scheduled').first().json.id }}"
+        },
+        "scheduledAt": "={{ $now.plus({ hours: 6 }).toUTC().toISO() }}"
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n14",
+      "name": "Get missing",
+      "position": [2800, 0],
+      "alwaysOutputData": true,
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "executeOnce": true,
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "email",
+        "operation": "retrieve",
+        "emailId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "00000000-0000-4000-8000-000000000000"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n15",
+      "name": "Assert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [3000, 0],
+      "parameters": {
+        "jsCode": "const fail = (m) => { throw new Error(`assert: ${m}`); };\nconst j = (n) => $(n).first().json;\nconst all = (n) => $(n).all().map((i) => i.json);\nconst errOf = (n) => { const o = j(n); const e = o.error; if (!e) fail(`${n} should have failed but returned ${JSON.stringify(o).slice(0, 300)}`); return typeof e === 'string' ? e : JSON.stringify(e); };\nconst ok = (n) => { const o = j(n); if (o.error) fail(`${n} failed: ${JSON.stringify(o).slice(0, 400)}`); return o; };\nconst ts = (v) => new Date(String(v).replace(' ', 'T').replace(/\\+00$/, 'Z')).getTime();\n\nconst sent = ok('Send scheduled');\nif (!sent.id) fail('scheduled send returned no id');\nconst g1 = ok('Get scheduled');\nif (g1.last_event !== 'scheduled') fail(`last_event was ${g1.last_event}`);\nconst t1 = ts(g1.scheduled_at);\nif (!(Math.abs(t1 - (Date.now() + 3 * 3600e3)) < 15 * 60e3)) fail(`scheduled_at ${g1.scheduled_at} not ~3h ahead`);\nconst natural = ok('Send scheduled natural');\nconst gn = ok('Get scheduled natural');\nif (gn.last_event !== 'scheduled' || !(Math.abs(ts(gn.scheduled_at) - (Date.now() + 3 * 3600e3)) < 15 * 60e3)) fail(`\"in 3 hours\" send gave ${gn.last_event} at ${gn.scheduled_at}`);\nif (ok('Update schedule').id !== sent.id) fail('update returned another id');\nconst t2 = ts(ok('Get updated').scheduled_at);\nif (!(Math.abs(t2 - t1 - 2 * 3600e3) < 5 * 60e3)) fail(`update did not move schedule by 2h: ${j('Get updated').scheduled_at}`);\nok('Update natural language');\nconst t3 = ts(ok('Get natural').scheduled_at);\nif (!(Math.abs(t3 - (t1 + 3600e3)) < 10 * 60e3)) fail(`natural-language update gave ${j('Get natural').scheduled_at}`);\nif (ok('Cancel natural').id !== natural.id) fail('cancel natural returned another id');\nif (ok('Cancel email').id !== sent.id) fail('cancel returned another id');\nif (ok('Get canceled').last_event !== 'canceled') fail(`after cancel last_event was ${j('Get canceled').last_event}`);\nerrOf('Update canceled', /not scheduled/);\nerrOf('Get missing', /Email not found/);\nreturn [{ json: { ok: true } }];"
+      }
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Send scheduled",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send scheduled": {
+      "main": [
+        [
+          {
+            "node": "Send scheduled natural",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send scheduled natural": {
+      "main": [
+        [
+          {
+            "node": "Wait until scheduled",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait until scheduled": {
+      "main": [
+        [
+          {
+            "node": "Get scheduled",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get scheduled": {
+      "main": [
+        [
+          {
+            "node": "Get scheduled natural",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get scheduled natural": {
+      "main": [
+        [
+          {
+            "node": "Update schedule",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update schedule": {
+      "main": [
+        [
+          {
+            "node": "Get updated",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get updated": {
+      "main": [
+        [
+          {
+            "node": "Update natural language",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update natural language": {
+      "main": [
+        [
+          {
+            "node": "Get natural",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get natural": {
+      "main": [
+        [
+          {
+            "node": "Cancel natural",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cancel natural": {
+      "main": [
+        [
+          {
+            "node": "Cancel email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cancel email": {
+      "main": [
+        [
+          {
+            "node": "Get canceled",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get canceled": {
+      "main": [
+        [
+          {
+            "node": "Update canceled",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update canceled": {
+      "main": [
+        [
+          {
+            "node": "Get missing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get missing": {
+      "main": [
+        [
+          {
+            "node": "Assert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "active": false
+}

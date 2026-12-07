@@ -1,0 +1,564 @@
+{
+  "id": "e2eWebhooksEvts1",
+  "name": "e2e: webhooks-events",
+  "nodes": [
+    {
+      "id": "n0",
+      "name": "Start",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "parameters": {},
+      "position": [0, 0]
+    },
+    {
+      "id": "n1",
+      "name": "Create webhook",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "webhooks",
+        "operation": "create",
+        "webhookEndpoint": "https://example.com/n8n-e2e/__E2E_PREFIX__/events",
+        "webhookEvents": ["topic.created", "topic.updated", "topic.deleted"]
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      },
+      "executeOnce": true,
+      "position": [200, 0]
+    },
+    {
+      "id": "n2",
+      "name": "Create topic",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "topics",
+        "operation": "create",
+        "topicName": "__E2E_PREFIX__ webhook topic",
+        "topicDefaultSubscription": "opt_in",
+        "topicCreateOptions": {}
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      },
+      "executeOnce": true,
+      "onError": "continueRegularOutput",
+      "position": [400, 0]
+    },
+    {
+      "id": "n3",
+      "name": "Update topic",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "topics",
+        "operation": "update",
+        "topicId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Create topic').first().json.id }}"
+        },
+        "topicUpdateFields": {
+          "name": "__E2E_PREFIX__ webhook topic renamed"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      },
+      "executeOnce": true,
+      "onError": "continueRegularOutput",
+      "position": [600, 0]
+    },
+    {
+      "id": "n4",
+      "name": "Delete topic",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "topics",
+        "operation": "delete",
+        "topicId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Create topic').first().json.id }}"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      },
+      "executeOnce": true,
+      "onError": "continueRegularOutput",
+      "position": [800, 0]
+    },
+    {
+      "id": "n5",
+      "name": "Wait for events",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "webhookId": "e2e-Waitforevents",
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": 5,
+        "unit": "seconds"
+      },
+      "position": [1000, 0]
+    },
+    {
+      "id": "n6",
+      "name": "List events",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "webhooks",
+        "operation": "listEvents",
+        "webhookId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Create webhook').first().json.id }}"
+        },
+        "returnAll": false,
+        "limit": 2
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput",
+      "position": [1200, 0]
+    },
+    {
+      "id": "n7",
+      "name": "Two events listed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $('List events').all().filter((i) => i.json.id).length >= 2 || $runIndex >= 8 }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [1400, 0]
+    },
+    {
+      "id": "n8",
+      "name": "List all events",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "webhooks",
+        "operation": "listEvents",
+        "webhookId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Create webhook').first().json.id }}"
+        },
+        "returnAll": true
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput",
+      "position": [1600, 0]
+    },
+    {
+      "id": "n9",
+      "name": "Get event",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "webhooks",
+        "operation": "getEvent",
+        "webhookId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Create webhook').first().json.id }}"
+        },
+        "webhookEventId": "={{ $('List events').first().json.id }}"
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      },
+      "executeOnce": true,
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "position": [1800, 0]
+    },
+    {
+      "id": "n10",
+      "name": "List event attempts",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "webhooks",
+        "operation": "listEventAttempts",
+        "webhookId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Create webhook').first().json.id }}"
+        },
+        "webhookEventId": "={{ $('List events').first().json.id }}",
+        "returnAll": true
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "position": [2000, 0]
+    },
+    {
+      "id": "n11",
+      "name": "Replay event",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "webhooks",
+        "operation": "replayEvent",
+        "webhookId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Create webhook').first().json.id }}"
+        },
+        "webhookEventId": "={{ $('List events').first().json.id }}"
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      },
+      "executeOnce": true,
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "position": [2200, 0]
+    },
+    {
+      "id": "n12",
+      "name": "Get missing event",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "webhooks",
+        "operation": "getEvent",
+        "webhookId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Create webhook').first().json.id }}"
+        },
+        "webhookEventId": "msg_1srOrx2ZWZBpBUvZwXKQmoEYga2"
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      },
+      "executeOnce": true,
+      "onError": "continueRegularOutput",
+      "position": [2400, 0]
+    },
+    {
+      "id": "n13",
+      "name": "Get event blank id",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "webhooks",
+        "operation": "getEvent",
+        "webhookId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Create webhook').first().json.id }}"
+        },
+        "webhookEventId": "   "
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      },
+      "executeOnce": true,
+      "onError": "continueRegularOutput",
+      "position": [2600, 0]
+    },
+    {
+      "id": "n14",
+      "name": "Delete webhook",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "webhooks",
+        "operation": "delete",
+        "webhookId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Create webhook').first().json.id }}"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      },
+      "executeOnce": true,
+      "position": [2800, 0]
+    },
+    {
+      "id": "n15",
+      "name": "Assert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const fail = (m) => { throw new Error(`assert: ${m}`); };\nconst j = (n) => $(n).first().json;\nconst s = (v) => JSON.stringify(v);\nconst isErr = (o) => typeof o.error === 'string' && o.error.length > 0;\nconst ok = (n) => { const o = j(n); if (isErr(o)) fail(`${n} failed: ${o.statusCode} ${o.error} ${o.description}`); return o; };\nconst okAll = (n) => { const a = $(n).all().map((i) => i.json); if (a.some(isErr)) fail(`${n} failed: ${s(a.find(isErr))}`); return a; };\nconst TYPES = ['topic.created', 'topic.updated', 'topic.deleted'];\n\nconst hook = j('Create webhook');\nconst topic = ok('Create topic');\nif (!hook.id || !topic.id) fail('setup failed');\nconst tdel = ok('Delete topic');\nif (tdel.deleted !== true && tdel.id !== topic.id) fail(`topic delete returned ${s(tdel)}`);\nok('Update topic');\n\n// listEvents with limit 2 (we produced 3 events, so the limit must cut the list)\nconst limited = okAll('List events').filter((e) => e.id);\nif (limited.length !== 2) fail(`listEvents limit 2 returned ${limited.length} events`);\nfor (const e of limited) {\n  if (!TYPES.includes(e.type)) fail(`unexpected event type ${e.type}`);\n  if (!['success', 'failed', 'attempting', 'pending'].includes(e.status)) fail(`unexpected event status ${e.status}`);\n}\nconst all = okAll('List all events').filter((e) => e.id);\nif (all.length < limited.length) fail(`returnAll gave ${all.length} < limited ${limited.length}`);\nif (!limited.every((e) => all.some((a) => a.id === e.id))) fail('returnAll misses events from the limited list');\n\n// getEvent: same id, type, and the payload of our own topic\nconst evRaw = j('Get event');\nif (isErr(evRaw)) fail(`Get event failed for ${limited[0].id} (${limited[0].type}, ${limited[0].created_at}, ${limited[0].status}); list runs: ${$('List events').runIndex}; all: ${s(all.map((e) => e.id + ':' + e.status))}; ${evRaw.statusCode} ${evRaw.description}; attempts: ${s(j('List event attempts'))}; replay: ${s(j('Replay event'))}`);\nconst ev = evRaw;\nif (ev.id !== limited[0].id) fail(`getEvent returned ${ev.id}, expected ${limited[0].id}`);\nif (ev.type !== limited[0].type) fail(`getEvent type ${ev.type} vs ${limited[0].type}`);\nif (!ev.payload || ev.payload.type !== ev.type) fail(`getEvent payload missing or wrong: ${s(ev.payload)?.slice(0, 200)}`);\n\n// attempts: an array; every real attempt has the documented fields\nconst attempts = okAll('List event attempts').filter((a) => a.id);\nfor (const a of attempts) {\n  if (typeof a.http_status_code !== 'number' || !a.sent_at) fail(`attempt shape: ${s(a)}`);\n}\n\nconst replay = ok('Replay event');\nif (replay.id !== ev.id) fail(`replay returned ${s(replay)}`);\n\nconst missing = j('Get missing event');\nif (!isErr(missing) || !/^4\\d\\d$/.test(String(missing.statusCode)) || !missing.description) fail(`missing event should be a useful 4xx: ${s(missing)}`);\nconst blank = j('Get event blank id');\nif (!isErr(blank) || !/Event ID is required/.test(blank.error)) fail(`blank event id not rejected locally: ${s(blank)}`);\n\nconst del = ok('Delete webhook');\nif (del.deleted !== true || del.id !== hook.id) fail(`delete returned ${s(del)}`);\n\nreturn [{ json: { ok: true, events: all.map((e) => `${e.type}:${e.status}`), attempts: attempts.map((a) => a.http_status_code), missing: `${missing.statusCode} ${missing.description}` } }];\n"
+      },
+      "position": [3000, 0]
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Create webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create webhook": {
+      "main": [
+        [
+          {
+            "node": "Create topic",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create topic": {
+      "main": [
+        [
+          {
+            "node": "Update topic",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update topic": {
+      "main": [
+        [
+          {
+            "node": "Delete topic",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delete topic": {
+      "main": [
+        [
+          {
+            "node": "Wait for events",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait for events": {
+      "main": [
+        [
+          {
+            "node": "List events",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List events": {
+      "main": [
+        [
+          {
+            "node": "Two events listed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Two events listed?": {
+      "main": [
+        [
+          {
+            "node": "List all events",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Wait for events",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List all events": {
+      "main": [
+        [
+          {
+            "node": "Get event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get event": {
+      "main": [
+        [
+          {
+            "node": "List event attempts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List event attempts": {
+      "main": [
+        [
+          {
+            "node": "Replay event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Replay event": {
+      "main": [
+        [
+          {
+            "node": "Get missing event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get missing event": {
+      "main": [
+        [
+          {
+            "node": "Get event blank id",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get event blank id": {
+      "main": [
+        [
+          {
+            "node": "Delete webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delete webhook": {
+      "main": [
+        [
+          {
+            "node": "Assert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "active": false
+}

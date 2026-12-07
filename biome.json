@@ -6,6 +6,7 @@
       "!**/node_modules",
       "!**/dist",
       "!**/_audit",
+      "!**/e2e/.runs",
       "!**/*.md",
       "!**/*.yml",
       "!**/*.yaml"

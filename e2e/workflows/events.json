@@ -1,0 +1,413 @@
+{
+  "id": "e2eEvents0000001",
+  "name": "e2e: events",
+  "nodes": [
+    {
+      "id": "n0",
+      "name": "Start",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [0, 0],
+      "parameters": {}
+    },
+    {
+      "id": "n1",
+      "name": "Create event",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [200, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "events",
+        "operation": "create",
+        "eventName": "__E2E_PREFIX__.event",
+        "eventSchema": "{ \"plan\": \"string\" }"
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n2",
+      "name": "Get event by ID",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [400, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "events",
+        "operation": "get",
+        "eventIdentifier": "={{ $('Create event').first().json.id }}"
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n3",
+      "name": "Get event by name",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [600, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "events",
+        "operation": "get",
+        "eventIdentifier": "__E2E_PREFIX__.event"
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n4",
+      "name": "Update event",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [800, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "events",
+        "operation": "update",
+        "eventIdentifier": "={{ $('Create event').first().json.id }}",
+        "eventSchema": "{ \"plan\": \"string\", \"trial\": \"boolean\", \"seats\": \"number\", \"renews_at\": \"date\" }"
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n5",
+      "name": "Get after update",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [1000, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "events",
+        "operation": "get",
+        "eventIdentifier": "={{ $('Create event').first().json.id }}"
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n6",
+      "name": "Clear schema",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [1200, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "events",
+        "operation": "update",
+        "eventIdentifier": "__E2E_PREFIX__.event",
+        "eventSchema": "null"
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n7",
+      "name": "Get after clear",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [1400, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "events",
+        "operation": "get",
+        "eventIdentifier": "={{ $('Create event').first().json.id }}"
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n8",
+      "name": "List events",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [1600, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "events",
+        "operation": "list",
+        "returnAll": false,
+        "limit": 20
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n9",
+      "name": "List events limit 1",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [1800, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "events",
+        "operation": "list",
+        "returnAll": false,
+        "limit": 1
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "n10",
+      "name": "Create reserved name",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [2000, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "events",
+        "operation": "create",
+        "eventName": "resend:__E2E_PREFIX__"
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      },
+      "executeOnce": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "n11",
+      "name": "Delete event",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [2200, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "events",
+        "operation": "delete",
+        "eventIdentifier": "={{ $('Create event').first().json.id }}"
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "n12",
+      "name": "Get deleted event",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [2400, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "events",
+        "operation": "get",
+        "eventIdentifier": "={{ $('Create event').first().json.id }}"
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      },
+      "executeOnce": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "n13",
+      "name": "Assert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2600, 0],
+      "parameters": {
+        "jsCode": "const fail = (m) => { throw new Error(`assert: ${m}`); };\nconst j = (n) => $(n).first().json;\nconst all = (n) => $(n).all().map((i) => i.json);\nconst created = j('Create event');\nconst byId = j('Get event by ID');\nconst byName = j('Get event by name');\nconst updated = j('Update event');\nconst afterUpdate = j('Get after update');\nconst cleared = j('Clear schema');\nconst afterClear = j('Get after clear');\nconst listed = all('List events');\nconst limited = all('List events limit 1');\nconst reserved = j('Create reserved name');\nconst deleted = j('Delete event');\nconst gone = j('Get deleted event');\nif (!created.id) fail(`create returned no id: ${JSON.stringify(created)}`);\nif (created.object !== 'event') fail(`create object was ${created.object}`);\nif (byId.id !== created.id || byId.name !== '__E2E_PREFIX__.event') fail(`get by id: ${JSON.stringify(byId)}`);\nif (byId.schema?.plan !== 'string') fail(`get schema: ${JSON.stringify(byId.schema)}`);\nif (byName.id !== created.id) fail(`get by name returned ${byName.id}`);\nif (updated.id !== created.id) fail(`update returned ${JSON.stringify(updated)}`);\nconst s = afterUpdate.schema ?? {};\nif (s.plan !== 'string' || s.trial !== 'boolean' || s.seats !== 'number' || s.renews_at !== 'date') fail(`schema not updated: ${JSON.stringify(s)}`);\nif (cleared.id !== created.id) fail(`clear returned ${JSON.stringify(cleared)}`);\nif (afterClear.schema !== null && afterClear.schema !== undefined) fail(`schema not cleared: ${JSON.stringify(afterClear.schema)}`);\nif (!listed.some((e) => e.id === created.id)) fail('list (limit 20) did not include the event');\nif (listed.length > 20) fail(`list returned ${listed.length} > limit 20`);\nif (limited.length !== 1) fail(`list limit 1 returned ${limited.length}`);\nif (!reserved.error) fail(`creating an event with the reserved resend: prefix did not fail: ${JSON.stringify(reserved)}`);\nif (deleted.deleted !== true || deleted.id !== created.id) fail(`delete returned ${JSON.stringify(deleted)}`);\nif (!gone.error) fail(`get after delete did not fail: ${JSON.stringify(gone)}`);\nif (!/not.?found|404/i.test(JSON.stringify(gone))) fail(`get after delete error unclear: ${JSON.stringify(gone).slice(0, 300)}`);\nreturn [{ json: { ok: true, checked: ['create', 'get(id)', 'get(name)', 'update', 'update(null)', 'list', 'list limit', 'reserved name error', 'delete', 'get 404'] } }];"
+      }
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Create event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create event": {
+      "main": [
+        [
+          {
+            "node": "Get event by ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get event by ID": {
+      "main": [
+        [
+          {
+            "node": "Get event by name",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get event by name": {
+      "main": [
+        [
+          {
+            "node": "Update event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update event": {
+      "main": [
+        [
+          {
+            "node": "Get after update",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get after update": {
+      "main": [
+        [
+          {
+            "node": "Clear schema",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clear schema": {
+      "main": [
+        [
+          {
+            "node": "Get after clear",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get after clear": {
+      "main": [
+        [
+          {
+            "node": "List events",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List events": {
+      "main": [
+        [
+          {
+            "node": "List events limit 1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List events limit 1": {
+      "main": [
+        [
+          {
+            "node": "Create reserved name",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create reserved name": {
+      "main": [
+        [
+          {
+            "node": "Delete event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delete event": {
+      "main": [
+        [
+          {
+            "node": "Get deleted event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get deleted event": {
+      "main": [
+        [
+          {
+            "node": "Assert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "active": false
+}

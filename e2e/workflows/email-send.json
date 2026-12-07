@@ -1,0 +1,780 @@
+{
+  "id": "e2eEmailSend0001",
+  "name": "e2e: email-send",
+  "nodes": [
+    {
+      "id": "n0",
+      "name": "Start",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [0, 0],
+      "parameters": {}
+    },
+    {
+      "id": "n1",
+      "name": "Send full",
+      "position": [200, 0],
+      "alwaysOutputData": true,
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "executeOnce": true,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "email",
+        "operation": "send",
+        "from": "n8n e2e <__E2E_FROM__>",
+        "to": "delivered@resend.dev",
+        "subject": "__E2E_PREFIX__ send full",
+        "emailFormat": "html",
+        "html": "<p>__E2E_PREFIX__ html body</p>",
+        "additionalOptions": {
+          "cc": "delivered+cc@resend.dev",
+          "bcc": "delivered+bcc@resend.dev",
+          "replyTo": "delivered+reply1@resend.dev, delivered+reply2@resend.dev",
+          "tags": {
+            "tags": [
+              {
+                "name": "e2e",
+                "value": "__E2E_RUN__"
+              },
+              {
+                "name": "kind",
+                "value": "send_full"
+              }
+            ]
+          },
+          "headers": {
+            "headers": [
+              {
+                "name": "X-Entity-Ref-ID",
+                "value": "__E2E_PREFIX__"
+              }
+            ]
+          }
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n2",
+      "name": "Send text",
+      "position": [400, 0],
+      "alwaysOutputData": true,
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "executeOnce": true,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "email",
+        "operation": "send",
+        "from": "n8n e2e <__E2E_FROM__>",
+        "to": "delivered@resend.dev",
+        "subject": "__E2E_PREFIX__ send text",
+        "emailFormat": "text",
+        "text": "__E2E_PREFIX__ plain text body"
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n3",
+      "name": "Send both",
+      "position": [600, 0],
+      "alwaysOutputData": true,
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "executeOnce": true,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "email",
+        "operation": "send",
+        "from": "n8n e2e <__E2E_FROM__>",
+        "to": "delivered@resend.dev",
+        "subject": "__E2E_PREFIX__ send both",
+        "emailFormat": "both",
+        "html": "<p>__E2E_PREFIX__ both html</p>",
+        "text": "__E2E_PREFIX__ both text"
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n4",
+      "name": "Send idem 1",
+      "position": [800, 0],
+      "alwaysOutputData": true,
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "executeOnce": true,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "email",
+        "operation": "send",
+        "from": "n8n e2e <__E2E_FROM__>",
+        "to": "delivered@resend.dev",
+        "subject": "__E2E_PREFIX__ idempotent",
+        "html": "<p>__E2E_PREFIX__ idem</p>",
+        "additionalOptions": {
+          "idempotencyKey": "__E2E_PREFIX__-send-idem"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n5",
+      "name": "Send idem 2",
+      "position": [1000, 0],
+      "alwaysOutputData": true,
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "executeOnce": true,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "email",
+        "operation": "send",
+        "from": "n8n e2e <__E2E_FROM__>",
+        "to": "delivered@resend.dev",
+        "subject": "__E2E_PREFIX__ idempotent",
+        "html": "<p>__E2E_PREFIX__ idem</p>",
+        "additionalOptions": {
+          "idempotencyKey": "__E2E_PREFIX__-send-idem"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n6",
+      "name": "Send bad address",
+      "position": [1200, 0],
+      "alwaysOutputData": true,
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "executeOnce": true,
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "email",
+        "operation": "send",
+        "from": "n8n e2e <__E2E_FROM__>",
+        "to": "not-an-email",
+        "subject": "__E2E_PREFIX__ bad",
+        "html": "<p>x</p>"
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n7",
+      "name": "Send missing subject",
+      "position": [1400, 0],
+      "alwaysOutputData": true,
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "executeOnce": true,
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "email",
+        "operation": "send",
+        "from": "n8n e2e <__E2E_FROM__>",
+        "to": "delivered@resend.dev",
+        "subject": "",
+        "html": "<p>x</p>"
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n8",
+      "name": "Send template without id",
+      "position": [1600, 0],
+      "alwaysOutputData": true,
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "executeOnce": true,
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "email",
+        "operation": "send",
+        "to": "delivered@resend.dev",
+        "useTemplate": true,
+        "emailTemplateId": {
+          "__rl": true,
+          "mode": "id",
+          "value": ""
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n9",
+      "name": "Wait for emails",
+      "position": [1800, 0],
+      "alwaysOutputData": true,
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "webhookId": "e2e-send-wait",
+      "parameters": {
+        "amount": 3,
+        "unit": "seconds"
+      }
+    },
+    {
+      "id": "n10",
+      "name": "Get full",
+      "position": [2000, 0],
+      "alwaysOutputData": true,
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "executeOnce": true,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "email",
+        "operation": "retrieve",
+        "emailId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Send full').first().json.id }}"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n11",
+      "name": "Get text",
+      "position": [2200, 0],
+      "alwaysOutputData": true,
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "executeOnce": true,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "email",
+        "operation": "retrieve",
+        "emailId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Send text').first().json.id }}"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n12",
+      "name": "Get both",
+      "position": [2400, 0],
+      "alwaysOutputData": true,
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "executeOnce": true,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "email",
+        "operation": "retrieve",
+        "emailId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Send both').first().json.id }}"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n13",
+      "name": "List emails",
+      "position": [2600, 0],
+      "alwaysOutputData": true,
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "executeOnce": true,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "email",
+        "operation": "list",
+        "returnAll": false,
+        "limit": 10
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n14",
+      "name": "List emails paged",
+      "position": [2800, 0],
+      "alwaysOutputData": true,
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "executeOnce": true,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "email",
+        "operation": "list",
+        "returnAll": false,
+        "limit": 101
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n15",
+      "name": "Share email",
+      "position": [3000, 0],
+      "alwaysOutputData": true,
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "executeOnce": true,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "email",
+        "operation": "share",
+        "emailIdShare": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Send full').first().json.id }}"
+        },
+        "expiresIn": "10m"
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n16",
+      "name": "Share default expiry",
+      "position": [3200, 0],
+      "alwaysOutputData": true,
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "executeOnce": true,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "email",
+        "operation": "share",
+        "emailIdShare": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Send text').first().json.id }}"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n17",
+      "name": "Share too long",
+      "position": [3400, 0],
+      "alwaysOutputData": true,
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "executeOnce": true,
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "email",
+        "operation": "share",
+        "emailIdShare": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Send full').first().json.id }}"
+        },
+        "expiresIn": "72h"
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n18",
+      "name": "Get metrics",
+      "position": [3600, 0],
+      "alwaysOutputData": true,
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "executeOnce": true,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "email",
+        "operation": "getMetrics",
+        "metricsOptions": {
+          "emailIds": "={{ $('Send full').first().json.id }}, {{ $('Send text').first().json.id }}",
+          "metrics": ["received", "sent", "delivered"]
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n19",
+      "name": "Get metrics by period",
+      "position": [3800, 0],
+      "alwaysOutputData": true,
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "executeOnce": true,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "email",
+        "operation": "getMetrics",
+        "metricsOptions": {
+          "dimensions": ["period"],
+          "granularity": "daily",
+          "startDate": "={{ $today.minus({ days: 2 }).toISODate() }}",
+          "endDate": "={{ $today.toISODate() }}",
+          "metrics": ["sent"]
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n20",
+      "name": "Get metrics bad combo",
+      "position": [4000, 0],
+      "alwaysOutputData": true,
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "executeOnce": true,
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "email",
+        "operation": "getMetrics",
+        "metricsOptions": {
+          "dimensions": ["email", "broadcast"]
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n21",
+      "name": "Assert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [4200, 0],
+      "parameters": {
+        "jsCode": "const fail = (m) => { throw new Error(`assert: ${m}`); };\nconst j = (n) => $(n).first().json;\nconst all = (n) => $(n).all().map((i) => i.json);\nconst errOf = (n) => { const o = j(n); const e = o.error; if (!e) fail(`${n} should have failed but returned ${JSON.stringify(o).slice(0, 300)}`); return typeof e === 'string' ? e : JSON.stringify(e); };\nconst ok = (n) => { const o = j(n); if (o.error) fail(`${n} failed: ${JSON.stringify(o).slice(0, 400)}`); return o; };\nconst ts = (v) => new Date(String(v).replace(' ', 'T').replace(/\\+00$/, 'Z')).getTime();\n\nconst full = j('Send full'); const gotFull = j('Get full');\nif (!full.id) fail('send returned no id');\nif (gotFull.id !== full.id) fail('retrieve returned another id');\nif (gotFull.subject !== '__E2E_PREFIX__ send full') fail(`subject was ${gotFull.subject}`);\nif (!String(gotFull.from).includes('__E2E_FROM__') || !String(gotFull.from).startsWith('n8n e2e')) fail(`from was ${gotFull.from}`);\nif (JSON.stringify(gotFull.to) !== JSON.stringify(['delivered@resend.dev'])) fail(`to was ${JSON.stringify(gotFull.to)}`);\nif (JSON.stringify(gotFull.cc) !== JSON.stringify(['delivered+cc@resend.dev'])) fail(`cc was ${JSON.stringify(gotFull.cc)}`);\nif (JSON.stringify(gotFull.bcc) !== JSON.stringify(['delivered+bcc@resend.dev'])) fail(`bcc was ${JSON.stringify(gotFull.bcc)}`);\nif (JSON.stringify([...(gotFull.reply_to ?? [])].sort()) !== JSON.stringify(['delivered+reply1@resend.dev', 'delivered+reply2@resend.dev'])) fail(`reply_to was ${JSON.stringify(gotFull.reply_to)}`);\nconst tags = Object.fromEntries((gotFull.tags ?? []).map((t) => [t.name, t.value]));\nif (tags.e2e !== '__E2E_RUN__' || tags.kind !== 'send_full') fail(`tags were ${JSON.stringify(gotFull.tags)}`);\nif (!String(gotFull.html).includes('__E2E_PREFIX__ html body')) fail('html body missing');\n\nconst gotText = j('Get text');\nif (gotText.id !== j('Send text').id) fail('text retrieve id mismatch');\nif (!String(gotText.text).includes('__E2E_PREFIX__ plain text body')) fail(`text was ${gotText.text}`);\nif (gotText.html) fail(`text-only email has html: ${gotText.html}`);\n\nconst gotBoth = j('Get both');\nif (!String(gotBoth.html).includes('both html') || !String(gotBoth.text).includes('both text')) fail(`both: html=${gotBoth.html} text=${gotBoth.text}`);\n\nconst idem1 = j('Send idem 1'); const idem2 = j('Send idem 2');\nif (!idem1.id || idem1.id !== idem2.id) fail(`idempotency key gave different ids: ${idem1.id} vs ${idem2.id}`);\n\nerrOf('Send bad address', /Invalid .to. field/);\nerrOf('Send missing subject', /From and Subject are required/);\nerrOf('Send template without id', /Template/);\n\nconst listed = all('List emails');\nif (listed.length < 1 || listed.length > 10) fail(`list limit 10 returned ${listed.length}`);\nconst mine = [full.id, j('Send text').id, j('Send both').id, idem1.id];\nif (!listed.some((e) => mine.includes(e.id))) fail('list did not include any email sent in this run');\nconst paged = all('List emails paged');\nif (paged.length > 101) fail(`limit 101 returned ${paged.length}`);\nif (new Set(paged.map((e) => e.id)).size !== paged.length) fail('paged list has duplicate ids');\nif (paged.length < 101 && paged.length >= 100) fail(`paged list stopped at ${paged.length}, pagination did not continue`);\n\nconst share = j('Share email');\nif (share.id !== full.id) fail(`share id ${share.id}`);\nif (!/^https:\\/\\//.test(share.url ?? '')) fail(`share url ${share.url}`);\nconst share2 = j('Share default expiry');\nif (!/^https:\\/\\//.test(share2.url ?? '')) fail(`share default url ${share2.url}`);\nerrOf('Share too long', /must not exceed 48 hours/);\n\nconst m = j('Get metrics');\nif (m.object !== 'metrics' || typeof m.totals !== 'object') fail(`metrics: ${JSON.stringify(m).slice(0, 300)}`);\nif (!('sent' in m.totals) || !('received' in m.totals)) fail(`metrics totals missing keys: ${JSON.stringify(m.totals)}`);\nconst mp = j('Get metrics by period');\nif (!Array.isArray(mp.data) || mp.data.length < 1 || !mp.data.every((r) => r.period)) fail(`period metrics: ${JSON.stringify(mp).slice(0, 300)}`);\nerrOf('Get metrics bad combo', /cannot be combined/);\nreturn [{ json: { ok: true, paged: paged.length } }];"
+      }
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Send full",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send full": {
+      "main": [
+        [
+          {
+            "node": "Send text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send text": {
+      "main": [
+        [
+          {
+            "node": "Send both",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send both": {
+      "main": [
+        [
+          {
+            "node": "Send idem 1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send idem 1": {
+      "main": [
+        [
+          {
+            "node": "Send idem 2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send idem 2": {
+      "main": [
+        [
+          {
+            "node": "Send bad address",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send bad address": {
+      "main": [
+        [
+          {
+            "node": "Send missing subject",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send missing subject": {
+      "main": [
+        [
+          {
+            "node": "Send template without id",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send template without id": {
+      "main": [
+        [
+          {
+            "node": "Wait for emails",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait for emails": {
+      "main": [
+        [
+          {
+            "node": "Get full",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get full": {
+      "main": [
+        [
+          {
+            "node": "Get text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get text": {
+      "main": [
+        [
+          {
+            "node": "Get both",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get both": {
+      "main": [
+        [
+          {
+            "node": "List emails",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List emails": {
+      "main": [
+        [
+          {
+            "node": "List emails paged",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List emails paged": {
+      "main": [
+        [
+          {
+            "node": "Share email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Share email": {
+      "main": [
+        [
+          {
+            "node": "Share default expiry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Share default expiry": {
+      "main": [
+        [
+          {
+            "node": "Share too long",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Share too long": {
+      "main": [
+        [
+          {
+            "node": "Get metrics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get metrics": {
+      "main": [
+        [
+          {
+            "node": "Get metrics by period",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get metrics by period": {
+      "main": [
+        [
+          {
+            "node": "Get metrics bad combo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get metrics bad combo": {
+      "main": [
+        [
+          {
+            "node": "Assert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "active": false
+}

@@ -1,0 +1,137 @@
+{
+  "id": "e2eAccount000001",
+  "name": "e2e: account",
+  "nodes": [
+    {
+      "id": "n0",
+      "name": "Start",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "parameters": {},
+      "position": [0, 0]
+    },
+    {
+      "id": "n1",
+      "name": "Get usage",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "account",
+        "operation": "getUsage"
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      },
+      "executeOnce": true,
+      "position": [200, 0]
+    },
+    {
+      "id": "n2",
+      "name": "List grants",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "account",
+        "operation": "listGrants",
+        "returnAll": true
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "position": [400, 0]
+    },
+    {
+      "id": "n3",
+      "name": "List grants limit 1",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "account",
+        "operation": "listGrants",
+        "returnAll": false,
+        "limit": 1
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "position": [600, 0]
+    },
+    {
+      "id": "n4",
+      "name": "Assert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const fail = (m) => { throw new Error(`assert: ${m}`); };\nconst s = (v) => JSON.stringify(v);\nconst num = (v) => typeof v === 'number' && Number.isFinite(v);\n\nconst u = $('Get usage').first().json;\nif (u.object !== 'usage') fail(`usage object was ${u.object}`);\nfor (const p of ['daily', 'monthly']) {\n  const e = u.emails?.[p];\n  if (!e || !num(e.used) || !(num(e.limit) || e.limit === null) || !e.resets_at) fail(`emails.${p} malformed: ${s(e)}`);\n}\nfor (const k of ['contacts', 'segments', 'domains']) {\n  if (!u[k] || !num(u[k].used)) fail(`${k} usage malformed: ${s(u[k])}`);\n}\nif (!num(u.rate_limit?.limit)) fail(`rate_limit malformed: ${s(u.rate_limit)}`);\n\n// grants: the API-key account may have none; then alwaysOutputData yields one empty item\nconst grants = $('List grants').all().map((i) => i.json).filter((g) => Object.keys(g).length);\nfor (const g of grants) {\n  if (!g.id || !g.client_id || !Array.isArray(g.scopes) || !g.created_at) fail(`grant shape: ${s(g)}`);\n  if (!('revoked_at' in g)) fail(`grant has no revoked_at: ${s(g)}`);\n}\nconst limited = $('List grants limit 1').all().map((i) => i.json).filter((g) => Object.keys(g).length);\nif (limited.length !== Math.min(1, grants.length)) fail(`limit 1 returned ${limited.length} of ${grants.length}`);\nif (limited[0] && !grants.some((g) => g.id === limited[0].id)) fail('limited grant not in the full list');\n\nreturn [{ json: { ok: true, grants: grants.length, dailyUsed: u.emails.daily.used, domains: u.domains, skipped: { disconnect: 'would revoke the account OAuth connection', revokeGrant: 'would revoke a real OAuth grant' } } }];\n"
+      },
+      "position": [800, 0]
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Get usage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get usage": {
+      "main": [
+        [
+          {
+            "node": "List grants",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List grants": {
+      "main": [
+        [
+          {
+            "node": "List grants limit 1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List grants limit 1": {
+      "main": [
+        [
+          {
+            "node": "Assert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "active": false
+}

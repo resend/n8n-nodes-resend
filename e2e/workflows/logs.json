@@ -1,0 +1,263 @@
+{
+  "id": "e2eLogs000000001",
+  "name": "e2e: logs",
+  "nodes": [
+    {
+      "id": "n0",
+      "name": "Start",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [0, 0],
+      "parameters": {}
+    },
+    {
+      "id": "n1",
+      "name": "Send marker",
+      "position": [200, 0],
+      "alwaysOutputData": true,
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "executeOnce": true,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "email",
+        "operation": "send",
+        "from": "n8n e2e <__E2E_FROM__>",
+        "to": "delivered@resend.dev",
+        "subject": "__E2E_PREFIX__ logs marker",
+        "html": "<p>__E2E_PREFIX__ logs</p>",
+        "additionalOptions": {
+          "headers": {
+            "headers": [
+              {
+                "name": "X-Entity-Ref-ID",
+                "value": "__E2E_PREFIX__-logs"
+              }
+            ]
+          }
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n2",
+      "name": "Wait",
+      "position": [400, 0],
+      "alwaysOutputData": true,
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "webhookId": "e2e-logs-wait",
+      "parameters": {
+        "amount": 10,
+        "unit": "seconds"
+      }
+    },
+    {
+      "id": "n3",
+      "name": "List logs",
+      "position": [600, 0],
+      "alwaysOutputData": true,
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "executeOnce": true,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "logs",
+        "operation": "list",
+        "returnAll": false,
+        "limit": 10
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n4",
+      "name": "Pick POST logs",
+      "position": [800, 0],
+      "alwaysOutputData": true,
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const rows = $('List logs').all().filter((i) => i.json.endpoint === '/emails' && i.json.method === 'POST').slice(0, 3);\nreturn (rows.length ? rows : $('List logs').all().slice(0, 1)).map((i) => ({ json: { id: i.json.id } }));"
+      }
+    },
+    {
+      "id": "n5",
+      "name": "Get log",
+      "position": [1000, 0],
+      "alwaysOutputData": true,
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "logs",
+        "operation": "retrieve",
+        "logId": "={{ $json.id }}"
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n6",
+      "name": "List logs paged",
+      "position": [1200, 0],
+      "alwaysOutputData": true,
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "executeOnce": true,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "logs",
+        "operation": "list",
+        "returnAll": false,
+        "limit": 101
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n7",
+      "name": "Get log missing",
+      "position": [1400, 0],
+      "alwaysOutputData": true,
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "executeOnce": true,
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "logs",
+        "operation": "retrieve",
+        "logId": "00000000-0000-4000-8000-000000000000"
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n8",
+      "name": "Assert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1600, 0],
+      "parameters": {
+        "jsCode": "const fail = (m) => { throw new Error(`assert: ${m}`); };\nconst j = (n) => $(n).first().json;\nconst all = (n) => $(n).all().map((i) => i.json);\nconst errOf = (n) => { const o = j(n); const e = o.error; if (!e) fail(`${n} should have failed but returned ${JSON.stringify(o).slice(0, 300)}`); return typeof e === 'string' ? e : JSON.stringify(e); };\nconst ok = (n) => { const o = j(n); if (o.error) fail(`${n} failed: ${JSON.stringify(o).slice(0, 400)}`); return o; };\nconst ts = (v) => new Date(String(v).replace(' ', 'T').replace(/\\+00$/, 'Z')).getTime();\n\nconst marker = j('Send marker');\nconst logs = all('List logs');\nif (logs.length < 1 || logs.length > 10) fail(`list limit 10 returned ${logs.length}`);\nif (!logs.every((l) => l.id && l.endpoint && l.method)) fail(`log rows missing fields: ${JSON.stringify(logs[0])}`);\nconst fetched = all('Get log');\nconst picked = all('Pick POST logs').map((l) => l.id);\nif (JSON.stringify(fetched.map((l) => l.id)) !== JSON.stringify(picked)) fail(`retrieve returned other ids: ${fetched.map((l) => l.id)} vs ${picked}`);\nconst got = fetched.find((l) => l.response_body?.id === marker.id);\nif (!got) fail(`marker email ${marker.id} not among the newest POST /emails logs: ${JSON.stringify(fetched.map((l) => l.response_body))}`);\nif (got.endpoint !== '/emails' || got.method !== 'POST' || got.response_status !== 200) fail(`log row ${JSON.stringify(got).slice(0, 300)}`);\nif (got.request_body?.subject !== '__E2E_PREFIX__ logs marker') fail(`log request_body ${JSON.stringify(got.request_body).slice(0, 300)}`);\nif (got.request_body?.headers?.['X-Entity-Ref-ID'] !== '__E2E_PREFIX__-logs') fail(`custom header not in logged request: ${JSON.stringify(got.request_body?.headers)}`);\nconst paged = all('List logs paged');\nif (paged.length > 101) fail(`limit 101 returned ${paged.length}`);\nif (new Set(paged.map((l) => l.id)).size !== paged.length) fail('paged logs have duplicate ids');\nif (paged.length === 100) fail('paged logs stopped at 100, pagination did not continue');\nerrOf('Get log missing', /Log not found/);\nreturn [{ json: { ok: true, paged: paged.length } }];"
+      }
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Send marker",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send marker": {
+      "main": [
+        [
+          {
+            "node": "Wait",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait": {
+      "main": [
+        [
+          {
+            "node": "List logs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List logs": {
+      "main": [
+        [
+          {
+            "node": "Pick POST logs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick POST logs": {
+      "main": [
+        [
+          {
+            "node": "Get log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get log": {
+      "main": [
+        [
+          {
+            "node": "List logs paged",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List logs paged": {
+      "main": [
+        [
+          {
+            "node": "Get log missing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get log missing": {
+      "main": [
+        [
+          {
+            "node": "Assert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "active": false
+}

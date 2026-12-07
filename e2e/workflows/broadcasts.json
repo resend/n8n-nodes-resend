@@ -1,0 +1,988 @@
+{
+  "id": "e2eBroadcasts000",
+  "name": "e2e: broadcasts",
+  "nodes": [
+    {
+      "id": "b0",
+      "name": "Start",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [0, 0],
+      "parameters": {}
+    },
+    {
+      "id": "b1",
+      "name": "Create segment",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [200, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "segments",
+        "operation": "create",
+        "segmentName": "__E2E_PREFIX__ broadcasts"
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "b2",
+      "name": "Create contact",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [400, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "contacts",
+        "operation": "create",
+        "email": "delivered+__E2E_PREFIX__@resend.dev",
+        "contactCreateFields": {
+          "firstName": "__E2E_PREFIX__",
+          "segments": {
+            "segments": [
+              {
+                "id": "={{ $('Create segment').first().json.id }}"
+              }
+            ]
+          }
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "b3",
+      "name": "Create broadcast",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [600, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "broadcasts",
+        "operation": "create",
+        "segmentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Create segment').first().json.id }}"
+        },
+        "broadcastFrom": "__E2E_FROM__",
+        "broadcastSubject": "__E2E_PREFIX__ broadcast subject",
+        "broadcastHtml": "<p>__E2E_PREFIX__ broadcast body</p><p><a href=\"https://example.com/n8n-e2e/link\">link</a> {{{RESEND_UNSUBSCRIBE_URL}}}</p>",
+        "broadcastCreateOptions": {
+          "name": "__E2E_PREFIX__ broadcast",
+          "previewText": "__E2E_PREFIX__ preview",
+          "replyTo": "delivered@resend.dev",
+          "text": "__E2E_PREFIX__ broadcast text"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "b4",
+      "name": "Get broadcast",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [800, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "broadcasts",
+        "operation": "get",
+        "broadcastId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Create broadcast').first().json.id }}"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "b5",
+      "name": "Update broadcast",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [1000, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "broadcasts",
+        "operation": "update",
+        "broadcastId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Create broadcast').first().json.id }}"
+        },
+        "broadcastUpdateFields": {
+          "name": "__E2E_PREFIX__ broadcast renamed",
+          "subject": "__E2E_PREFIX__ broadcast subject updated",
+          "html": "<p>__E2E_PREFIX__ updated body</p>{{{RESEND_UNSUBSCRIBE_URL}}}",
+          "text": "__E2E_PREFIX__ updated text",
+          "previewText": "__E2E_PREFIX__ preview updated",
+          "replyTo": "delivered@resend.dev, bounced@resend.dev"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "b6",
+      "name": "Get updated broadcast",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [1200, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "broadcasts",
+        "operation": "get",
+        "broadcastId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Create broadcast').first().json.id }}"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "b7",
+      "name": "List broadcasts",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [1400, 0],
+      "executeOnce": true,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "broadcasts",
+        "operation": "list"
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "b8",
+      "name": "Duplicate broadcast",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [1600, 0],
+      "executeOnce": true,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "broadcasts",
+        "operation": "duplicate",
+        "broadcastId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Create broadcast').first().json.id }}"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "b9",
+      "name": "Get duplicate broadcast",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [1800, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "broadcasts",
+        "operation": "get",
+        "broadcastId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Duplicate broadcast').first().json.id }}"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "b10",
+      "name": "Schedule broadcast",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [2000, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "broadcasts",
+        "operation": "send",
+        "broadcastId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Create broadcast').first().json.id }}"
+        },
+        "broadcastSendOptions": {
+          "scheduledAt": "={{ $now.plus({ days: 3 }).toUTC().toISO() }}"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "b11",
+      "name": "Get scheduled broadcast",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [2200, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "broadcasts",
+        "operation": "get",
+        "broadcastId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Create broadcast').first().json.id }}"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "b12",
+      "name": "Cancel broadcast",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [2400, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "broadcasts",
+        "operation": "cancel",
+        "broadcastId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Create broadcast').first().json.id }}"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "b13",
+      "name": "Get canceled broadcast",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [2600, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "broadcasts",
+        "operation": "get",
+        "broadcastId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Create broadcast').first().json.id }}"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "b14",
+      "name": "List recipients",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [2800, 0],
+      "alwaysOutputData": true,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "broadcasts",
+        "operation": "listRecipients",
+        "broadcastIdRecipients": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Create broadcast').first().json.id }}"
+        },
+        "recipientType": "sent",
+        "returnAll": false,
+        "limit": 5
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "b15",
+      "name": "List bounced recipients",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [3000, 0],
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "broadcasts",
+        "operation": "listRecipients",
+        "broadcastIdRecipients": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Create broadcast').first().json.id }}"
+        },
+        "recipientType": "bounced",
+        "bounceType": "permanent",
+        "recipientEmail": "resend.dev",
+        "returnAll": false,
+        "limit": 5
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "b16",
+      "name": "List clicked links",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [3200, 0],
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "broadcasts",
+        "operation": "listClickedLinks",
+        "broadcastIdClickedLinks": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Create broadcast').first().json.id }}"
+        },
+        "returnAll": false,
+        "limit": 5
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "b17",
+      "name": "Create scheduled broadcast",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [3400, 0],
+      "executeOnce": true,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "broadcasts",
+        "operation": "create",
+        "segmentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Create segment').first().json.id }}"
+        },
+        "broadcastFrom": "__E2E_FROM__",
+        "broadcastSubject": "__E2E_PREFIX__ scheduled subject",
+        "broadcastHtml": "<p>__E2E_PREFIX__ scheduled</p>{{{RESEND_UNSUBSCRIBE_URL}}}",
+        "broadcastCreateOptions": {
+          "name": "__E2E_PREFIX__ scheduled broadcast",
+          "send": true,
+          "scheduledAt": "in 3 days"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "b18",
+      "name": "Get created-scheduled broadcast",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [3600, 0],
+      "executeOnce": true,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "broadcasts",
+        "operation": "get",
+        "broadcastId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Create scheduled broadcast').first().json.id }}"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "b19",
+      "name": "Create schedule without send",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [3800, 0],
+      "executeOnce": true,
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "broadcasts",
+        "operation": "create",
+        "segmentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Create segment').first().json.id }}"
+        },
+        "broadcastFrom": "__E2E_FROM__",
+        "broadcastSubject": "__E2E_PREFIX__ invalid",
+        "broadcastHtml": "<p>invalid</p>",
+        "broadcastCreateOptions": {
+          "name": "__E2E_PREFIX__ invalid broadcast",
+          "scheduledAt": "in 3 days"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "b20",
+      "name": "Get missing broadcast",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [4000, 0],
+      "executeOnce": true,
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "broadcasts",
+        "operation": "get",
+        "broadcastId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "00000000-0000-4000-8000-000000000000"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "b21",
+      "name": "Delete scheduled broadcast",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [4200, 0],
+      "executeOnce": true,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "broadcasts",
+        "operation": "delete",
+        "broadcastId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Create scheduled broadcast').first().json.id }}"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "b22",
+      "name": "Delete duplicate broadcast",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [4400, 0],
+      "executeOnce": true,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "broadcasts",
+        "operation": "delete",
+        "broadcastId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Duplicate broadcast').first().json.id }}"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "b23",
+      "name": "Delete broadcast",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [4600, 0],
+      "executeOnce": true,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "broadcasts",
+        "operation": "delete",
+        "broadcastId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Create broadcast').first().json.id }}"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "b24",
+      "name": "Get deleted broadcast",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [4800, 0],
+      "executeOnce": true,
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "broadcasts",
+        "operation": "get",
+        "broadcastId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Create broadcast').first().json.id }}"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "b25",
+      "name": "Delete contact",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [5000, 0],
+      "executeOnce": true,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "contacts",
+        "operation": "delete",
+        "contactIdentifier": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Create contact').first().json.id }}"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "b26",
+      "name": "Delete segment",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [5200, 0],
+      "executeOnce": true,
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "segments",
+        "operation": "delete",
+        "segmentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Create segment').first().json.id }}"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "b27",
+      "name": "Assert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [5400, 0],
+      "parameters": {
+        "jsCode": "const j = (n) => $(n).first().json;\nconst all = (n) => $(n).all().map((i) => i.json);\nconst fail = (m) => { throw new Error('assert: ' + m); };\nconst eq = (a, b, m) => { if (JSON.stringify(a) !== JSON.stringify(b)) fail(m + ': expected ' + JSON.stringify(b) + ', got ' + JSON.stringify(a)); };\nconst errText = (x) => JSON.stringify(x.error ?? x);\nconst segId = j('Create segment').id;\nconst created = j('Create broadcast');\nif (!segId) fail('segment create returned no id');\nif (!j('Create contact').id) fail('contact create returned no id');\nif (!created.id) fail('broadcast create returned no id');\n\nconst got = j('Get broadcast');\neq(got.id, created.id, 'get id');\neq(got.segment_id, segId, 'get segment_id');\neq(got.name, '__E2E_PREFIX__ broadcast', 'get name');\neq(got.subject, '__E2E_PREFIX__ broadcast subject', 'get subject');\neq(got.from, '__E2E_FROM__', 'get from');\neq(got.preview_text, '__E2E_PREFIX__ preview', 'get preview_text');\neq(got.text, '__E2E_PREFIX__ broadcast text', 'get text');\nif (!String(got.html).includes('__E2E_PREFIX__ broadcast body')) fail('get html was ' + got.html);\neq([].concat(got.reply_to ?? []), ['delivered@resend.dev'], 'get reply_to');\neq(got.status, 'draft', 'get status');\n\neq(j('Update broadcast').id, created.id, 'update id');\nconst upd = j('Get updated broadcast');\neq(upd.name, '__E2E_PREFIX__ broadcast renamed', 'updated name');\neq(upd.subject, '__E2E_PREFIX__ broadcast subject updated', 'updated subject');\neq(upd.preview_text, '__E2E_PREFIX__ preview updated', 'updated preview_text');\neq(upd.text, '__E2E_PREFIX__ updated text', 'updated text');\nif (!String(upd.html).includes('__E2E_PREFIX__ updated body')) fail('updated html was ' + upd.html);\neq([].concat(upd.reply_to ?? []), ['delivered@resend.dev', 'bounced@resend.dev'], 'updated reply_to');\n\nconst listed = all('List broadcasts');\nconst inList = listed.find((b) => b.id === created.id);\nif (!inList) fail('list did not include the broadcast (' + listed.length + ' items)');\neq(inList.name, '__E2E_PREFIX__ broadcast renamed', 'list name');\n\nconst dup = j('Duplicate broadcast');\nif (!dup.id || dup.id === created.id) fail('duplicate returned ' + JSON.stringify(dup));\nconst dupGot = j('Get duplicate broadcast');\neq(dupGot.id, dup.id, 'duplicate get id');\neq(dupGot.subject, '__E2E_PREFIX__ broadcast subject updated', 'duplicate subject');\neq(dupGot.status, 'draft', 'duplicate status');\n\neq(j('Schedule broadcast').id, created.id, 'send(scheduled) id');\nconst sch = j('Get scheduled broadcast');\neq(sch.status, 'scheduled', 'status after scheduled send');\nif (!sch.scheduled_at) fail('scheduled_at not set after scheduled send');\nconst schMs = Date.parse(String(sch.scheduled_at).replace(' ', 'T').replace(/\\+00$/, 'Z'));\nif (!(schMs > Date.now() + 2 * 86400e3)) fail('scheduled_at not ~3 days ahead: ' + sch.scheduled_at);\n\neq(j('Cancel broadcast').id, created.id, 'cancel id');\neq(j('Get canceled broadcast').status, 'draft', 'status after cancel (scheduled -> draft)');\n\nfor (const n of ['List recipients', 'List bounced recipients', 'List clicked links']) {\n  const items = all(n).filter((x) => Object.keys(x).length);\n  if (items.some((x) => x.error)) fail(n + ' errored: ' + errText(items[0]));\n  if (items.length > 5) fail(n + ' ignored limit 5');\n  if (items.length !== 0) fail(n + ' expected no rows for an unsent broadcast, got ' + JSON.stringify(items));\n}\n\nconst cs = j('Create scheduled broadcast');\nif (!cs.id) fail('create with send+scheduledAt returned no id');\nconst csGot = j('Get created-scheduled broadcast');\neq(csGot.status, 'scheduled', 'create with send+scheduledAt status');\n\nconst bad = j('Create schedule without send');\nif (!bad.error) fail('create with scheduledAt but no send should fail, got ' + JSON.stringify(bad));\nif (!/Send Immediately/.test(errText(bad))) fail('unhelpful error: ' + errText(bad));\n\nconst missing = j('Get missing broadcast');\nif (!missing.error) fail('get of a missing broadcast should fail, got ' + JSON.stringify(missing));\nif (!/not.?found|404/i.test(errText(missing))) fail('missing get error is not a not-found: ' + errText(missing));\n\nfor (const [n, id] of [['Delete scheduled broadcast', cs.id], ['Delete duplicate broadcast', dup.id], ['Delete broadcast', created.id]]) {\n  const d = j(n);\n  if (d.deleted !== true || d.id !== id) fail(n + ' returned ' + JSON.stringify(d));\n}\nif (!j('Get deleted broadcast').error) fail('broadcast still retrievable after delete');\nif (j('Delete contact').deleted !== true) fail('contact delete returned ' + JSON.stringify(j('Delete contact')));\nif (j('Delete segment').deleted !== true) fail('segment delete returned ' + JSON.stringify(j('Delete segment')));\nreturn [{ json: { ok: true, checked: ['create', 'get', 'update', 'list', 'duplicate', 'send(scheduled)', 'cancel', 'listRecipients', 'listClickedLinks', 'create(send+scheduledAt)', 'errors', 'delete'] } }];"
+      }
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Create segment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create segment": {
+      "main": [
+        [
+          {
+            "node": "Create contact",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create contact": {
+      "main": [
+        [
+          {
+            "node": "Create broadcast",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create broadcast": {
+      "main": [
+        [
+          {
+            "node": "Get broadcast",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get broadcast": {
+      "main": [
+        [
+          {
+            "node": "Update broadcast",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update broadcast": {
+      "main": [
+        [
+          {
+            "node": "Get updated broadcast",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get updated broadcast": {
+      "main": [
+        [
+          {
+            "node": "List broadcasts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List broadcasts": {
+      "main": [
+        [
+          {
+            "node": "Duplicate broadcast",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Duplicate broadcast": {
+      "main": [
+        [
+          {
+            "node": "Get duplicate broadcast",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get duplicate broadcast": {
+      "main": [
+        [
+          {
+            "node": "Schedule broadcast",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule broadcast": {
+      "main": [
+        [
+          {
+            "node": "Get scheduled broadcast",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get scheduled broadcast": {
+      "main": [
+        [
+          {
+            "node": "Cancel broadcast",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cancel broadcast": {
+      "main": [
+        [
+          {
+            "node": "Get canceled broadcast",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get canceled broadcast": {
+      "main": [
+        [
+          {
+            "node": "List recipients",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List recipients": {
+      "main": [
+        [
+          {
+            "node": "List bounced recipients",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List bounced recipients": {
+      "main": [
+        [
+          {
+            "node": "List clicked links",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List clicked links": {
+      "main": [
+        [
+          {
+            "node": "Create scheduled broadcast",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create scheduled broadcast": {
+      "main": [
+        [
+          {
+            "node": "Get created-scheduled broadcast",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get created-scheduled broadcast": {
+      "main": [
+        [
+          {
+            "node": "Create schedule without send",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create schedule without send": {
+      "main": [
+        [
+          {
+            "node": "Get missing broadcast",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get missing broadcast": {
+      "main": [
+        [
+          {
+            "node": "Delete scheduled broadcast",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delete scheduled broadcast": {
+      "main": [
+        [
+          {
+            "node": "Delete duplicate broadcast",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delete duplicate broadcast": {
+      "main": [
+        [
+          {
+            "node": "Delete broadcast",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delete broadcast": {
+      "main": [
+        [
+          {
+            "node": "Get deleted broadcast",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get deleted broadcast": {
+      "main": [
+        [
+          {
+            "node": "Delete contact",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delete contact": {
+      "main": [
+        [
+          {
+            "node": "Delete segment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delete segment": {
+      "main": [
+        [
+          {
+            "node": "Assert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "active": false
+}

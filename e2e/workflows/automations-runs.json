@@ -1,0 +1,716 @@
+{
+  "id": "e2eAutomRuns0001",
+  "name": "e2e: automations-runs",
+  "nodes": [
+    {
+      "id": "n0",
+      "name": "Start",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [0, 0],
+      "parameters": {}
+    },
+    {
+      "id": "n1",
+      "name": "Create event",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [200, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "events",
+        "operation": "create",
+        "eventName": "__E2E_PREFIX__.runs"
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n2",
+      "name": "Create contact",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [400, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "contacts",
+        "operation": "create",
+        "email": "delivered+__E2E_PREFIX__-runs@resend.dev"
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n3",
+      "name": "Create automation",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [600, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "automations",
+        "operation": "create",
+        "automationName": "__E2E_PREFIX__ runs automation",
+        "automationSteps": "[\n  {\n    \"key\": \"start\",\n    \"type\": \"trigger\",\n    \"config\": {\n      \"event_name\": \"__E2E_PREFIX__.runs\"\n    }\n  },\n  {\n    \"key\": \"hold\",\n    \"type\": \"delay\",\n    \"config\": {\n      \"duration\": \"1 day\"\n    }\n  }\n]",
+        "automationConnections": "[{\"from\": \"start\", \"to\": \"hold\"}]",
+        "additionalOptions": {
+          "status": "enabled"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n4",
+      "name": "Send event 1",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [800, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "events",
+        "operation": "send",
+        "eventName": "__E2E_PREFIX__.runs",
+        "identifyBy": "contactId",
+        "contactId": "={{ $('Create contact').first().json.id }}",
+        "additionalOptions": {
+          "idempotencyKey": "__E2E_PREFIX__-run-1"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n5",
+      "name": "Send event 2",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [1000, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "events",
+        "operation": "send",
+        "eventName": "__E2E_PREFIX__.runs",
+        "identifyBy": "contactId",
+        "contactId": "={{ $('Create contact').first().json.id }}",
+        "additionalOptions": {
+          "idempotencyKey": "__E2E_PREFIX__-run-2"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n6",
+      "name": "Wait for runs",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [1200, 0],
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": 6,
+        "unit": "seconds"
+      },
+      "webhookId": "e2eAutomRuns0001-w6"
+    },
+    {
+      "id": "n7",
+      "name": "List runs",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [1400, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "automations",
+        "operation": "listRuns",
+        "automationId": "={{ $('Create automation').first().json.id }}",
+        "returnAll": true
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      }
+    },
+    {
+      "id": "n8",
+      "name": "List runs limit 1",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [1600, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "automations",
+        "operation": "listRuns",
+        "automationId": "={{ $('Create automation').first().json.id }}",
+        "returnAll": false,
+        "limit": 1
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "n9",
+      "name": "Get run",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [1800, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "automations",
+        "operation": "getRun",
+        "automationId": "={{ $('Create automation').first().json.id }}",
+        "runId": "={{ $('List runs').first().json.id }}"
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "n10",
+      "name": "Cancel run",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [2000, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "automations",
+        "operation": "cancelRun",
+        "automationId": "={{ $('Create automation').first().json.id }}",
+        "runId": "={{ $('List runs').first().json.id }}"
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "n11",
+      "name": "Cancel run again",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [2200, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "automations",
+        "operation": "cancelRun",
+        "automationId": "={{ $('Create automation').first().json.id }}",
+        "runId": "={{ $('List runs').first().json.id }}"
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      },
+      "executeOnce": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "n12",
+      "name": "Get cancelled run",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [2400, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "automations",
+        "operation": "getRun",
+        "automationId": "={{ $('Create automation').first().json.id }}",
+        "runId": "={{ $('List runs').first().json.id }}"
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "n13",
+      "name": "List cancelled runs",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [2600, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "automations",
+        "operation": "listRuns",
+        "automationId": "={{ $('Create automation').first().json.id }}",
+        "returnAll": false,
+        "limit": 20,
+        "automationRunStatus": ["cancelled"]
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "n14",
+      "name": "List running or cancelled",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [2800, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "automations",
+        "operation": "listRuns",
+        "automationId": "={{ $('Create automation').first().json.id }}",
+        "returnAll": false,
+        "limit": 20,
+        "automationRunStatus": ["running", "cancelled"]
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "n15",
+      "name": "Stop automation",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [3000, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "automations",
+        "operation": "stop",
+        "automationId": "={{ $('Create automation').first().json.id }}"
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "n16",
+      "name": "Get stopped",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [3200, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "automations",
+        "operation": "get",
+        "automationId": "={{ $('Create automation').first().json.id }}"
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "n17",
+      "name": "Get other run",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [3400, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "automations",
+        "operation": "getRun",
+        "automationId": "={{ $('Create automation').first().json.id }}",
+        "runId": "={{ $('List runs').last().json.id }}"
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "n18",
+      "name": "Get unknown run",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [3600, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "automations",
+        "operation": "getRun",
+        "automationId": "={{ $('Create automation').first().json.id }}",
+        "runId": "00000000-0000-4000-8000-000000000000"
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      },
+      "executeOnce": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "n19",
+      "name": "Delete automation",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [3800, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "automations",
+        "operation": "delete",
+        "automationId": "={{ $('Create automation').first().json.id }}"
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "n20",
+      "name": "Delete event",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [4000, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "events",
+        "operation": "delete",
+        "eventIdentifier": "={{ $('Create event').first().json.id }}"
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "n21",
+      "name": "Delete contact",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2,
+      "position": [4200, 0],
+      "parameters": {
+        "authentication": "apiKey",
+        "resource": "contacts",
+        "operation": "delete",
+        "contactIdentifier": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Create contact').first().json.id }}"
+        }
+      },
+      "credentials": {
+        "resendApi": {
+          "id": "e2eResendApi0001",
+          "name": "Resend e2e"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "n22",
+      "name": "Assert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [4400, 0],
+      "parameters": {
+        "jsCode": "const fail = (m) => { throw new Error(`assert: ${m}`); };\nconst j = (n) => $(n).first().json;\nconst all = (n) => $(n).all().map((i) => i.json);\nconst auto = j('Create automation');\nconst runs = all('List runs');\nconst lim = all('List runs limit 1');\nconst got = j('Get run');\nconst cancel = j('Cancel run');\nconst cancel2 = j('Cancel run again');\nconst gotCancelled = j('Get cancelled run');\nconst cancelledList = all('List cancelled runs');\nconst both = all('List running or cancelled');\nconst stopped = j('Stop automation');\nconst gotStopped = j('Get stopped');\nconst other = j('Get other run');\nconst unknown = j('Get unknown run');\nconst del = j('Delete automation');\nconst delEv = j('Delete event');\nconst delCt = j('Delete contact');\nif (!auto.id) fail('create automation returned no id');\nif (runs.length !== 2) fail(`expected 2 runs, got ${runs.length}`);\nif (runs.some((r) => r.status !== 'running')) fail(`runs should be running (1 day delay): ${runs.map((r) => r.status)}`);\nif (lim.length !== 1) fail(`listRuns limit 1 returned ${lim.length}`);\nif (got.id !== runs[0].id || got.object !== 'automation_run') fail(`getRun returned ${JSON.stringify(got).slice(0, 300)}`);\nif (!Array.isArray(got.steps) || got.steps.length !== 2) fail(`getRun steps: ${JSON.stringify(got.steps)}`);\nif (cancel.id !== runs[0].id || cancel.status !== 'cancelled') fail(`cancelRun returned ${JSON.stringify(cancel)}`);\nif (cancel2.error || cancel2.status !== 'cancelled') fail(`cancelling a cancelled run should succeed (API docs): ${JSON.stringify(cancel2).slice(0, 300)}`);\nif (gotCancelled.status !== 'cancelled') fail(`run status after cancel: ${gotCancelled.status}`);\nif (gotCancelled.steps?.find((s) => s.key === 'hold')?.status !== 'skipped') fail(`cancelled run delay step: ${JSON.stringify(gotCancelled.steps)}`);\nif (cancelledList.length !== 1 || cancelledList[0].id !== runs[0].id) fail(`status filter cancelled: ${JSON.stringify(cancelledList)}`);\nif (both.length !== 2) fail(`status filter running,cancelled returned ${both.length}`);\nif (stopped.id !== auto.id || stopped.status !== 'disabled') fail(`stop returned ${JSON.stringify(stopped)}`);\nif (gotStopped.status !== 'disabled') fail(`status after stop: ${gotStopped.status}`);\nif (other.id !== runs[1].id) fail(`other run: ${JSON.stringify(other).slice(0, 200)}`);\nif (other.status !== 'cancelled') fail(`stop should cancel runs in progress, other run is ${other.status}`);\nif (!unknown.error) fail(`getRun unknown id did not fail: ${JSON.stringify(unknown)}`);\nif (del.deleted !== true) fail(`delete automation returned ${JSON.stringify(del)}`);\nif (delEv.deleted !== true) fail(`delete event returned ${JSON.stringify(delEv)}`);\nif (delCt.deleted !== true) fail(`delete contact returned ${JSON.stringify(delCt)}`);\nreturn [{ json: { ok: true, checked: ['listRuns', 'listRuns limit', 'listRuns status filter', 'getRun', 'cancelRun', 'cancelRun idempotent', 'stop', 'stop cancels runs', 'getRun 404'] } }];"
+      }
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Create event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create event": {
+      "main": [
+        [
+          {
+            "node": "Create contact",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create contact": {
+      "main": [
+        [
+          {
+            "node": "Create automation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create automation": {
+      "main": [
+        [
+          {
+            "node": "Send event 1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send event 1": {
+      "main": [
+        [
+          {
+            "node": "Send event 2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send event 2": {
+      "main": [
+        [
+          {
+            "node": "Wait for runs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait for runs": {
+      "main": [
+        [
+          {
+            "node": "List runs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List runs": {
+      "main": [
+        [
+          {
+            "node": "List runs limit 1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List runs limit 1": {
+      "main": [
+        [
+          {
+            "node": "Get run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get run": {
+      "main": [
+        [
+          {
+            "node": "Cancel run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cancel run": {
+      "main": [
+        [
+          {
+            "node": "Cancel run again",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cancel run again": {
+      "main": [
+        [
+          {
+            "node": "Get cancelled run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get cancelled run": {
+      "main": [
+        [
+          {
+            "node": "List cancelled runs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List cancelled runs": {
+      "main": [
+        [
+          {
+            "node": "List running or cancelled",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List running or cancelled": {
+      "main": [
+        [
+          {
+            "node": "Stop automation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Stop automation": {
+      "main": [
+        [
+          {
+            "node": "Get stopped",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get stopped": {
+      "main": [
+        [
+          {
+            "node": "Get other run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get other run": {
+      "main": [
+        [
+          {
+            "node": "Get unknown run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get unknown run": {
+      "main": [
+        [
+          {
+            "node": "Delete automation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delete automation": {
+      "main": [
+        [
+          {
+            "node": "Delete event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delete event": {
+      "main": [
+        [
+          {
+            "node": "Delete contact",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delete contact": {
+      "main": [
+        [
+          {
+            "node": "Assert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "active": false
+}
