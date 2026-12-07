@@ -32,31 +32,27 @@ function hasDataArray(spec, schema, depth = 0) {
 function returnsList(spec, op) {
   const schema = op.responses?.['200']?.content?.['application/json']?.schema;
   if (!schema) return false;
-  // Without the spec a $ref cannot be followed; `List*` names mark lists.
-  if (!spec && typeof schema.$ref === 'string') {
-    return /\/List[^/]*$/.test(schema.$ref);
-  }
-  return hasDataArray(spec ?? {}, schema);
+  return hasDataArray(spec, schema);
 }
 
 /**
  * A link joins two resources: `/a/{x}/b/{y}` that is only ever written
- * (no GET on it), such as a contact's segment membership.
+ * (no GET or PATCH on it), such as a contact's segment membership.
  */
-function isLinkPath(segments, hasGet) {
+function isLinkPath(segments, hasRead) {
   const n = segments.length;
   return (
     n >= 4 &&
-    !hasGet &&
+    !hasRead &&
     isParam(segments[n - 1]) &&
     !isParam(segments[n - 2]) &&
     isParam(segments[n - 3])
   );
 }
 
-function classify({ method, segments, spec, op, hasGet, hasParamChild }) {
+function classify({ method, segments, spec, op, hasRead, hasParamChild }) {
   const lastIsParam = isParam(segments[segments.length - 1]);
-  if (isLinkPath(segments, hasGet)) {
+  if (isLinkPath(segments, hasRead)) {
     if (method === 'POST' || method === 'PUT') return 'link';
     if (method === 'DELETE') return 'unlink';
   }
@@ -83,11 +79,13 @@ function collectionOf(kind, segments) {
   return `/${parts.join('/')}`;
 }
 
-/** `spec` is optional; with it, list detection follows `$ref`s exactly. */
+/** `spec` is required: list detection follows the 200 schema's `$ref`s. */
 export function buildRoutes(operations, spec) {
   const templates = operations.map((o) => o.path);
-  const getPaths = new Set(
-    operations.filter((o) => o.method === 'GET').map((o) => o.path),
+  const readPaths = new Set(
+    operations
+      .filter((o) => o.method === 'GET' || o.method === 'PATCH')
+      .map((o) => o.path),
   );
   return operations.map((operation) => {
     const { method, path, op } = operation;
@@ -102,7 +100,7 @@ export function buildRoutes(operations, spec) {
       segments,
       spec,
       op,
-      hasGet: getPaths.has(path),
+      hasRead: readPaths.has(path),
       hasParamChild,
     });
     const last = segments[segments.length - 1];

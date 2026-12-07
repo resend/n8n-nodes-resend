@@ -53,9 +53,30 @@ describe('buildRoutes', () => {
     for (const r of routes) expect(r.operation.key).toBe(r.key);
   });
 
-  it('still classifies lists without the spec', () => {
-    const bare = buildRoutes(operations);
-    expect(bare.find((r) => r.key === 'GET /contacts').kind).toBe('list');
+  it('applies link and unlink only without GET or PATCH', () => {
+    expect(route('DELETE /inboxes/{inbox_id}/labels/{label_id}').kind).toBe(
+      'delete',
+    );
+    expect(
+      route('DELETE /inboxes/{inbox_id}/threads/{thread_id}/labels/{label_id}')
+        .kind,
+    ).toBe('unlink');
+    const path = '/contacts/{contact_id}/segments/{segment_id}';
+    expect(route(`POST ${path}`).kind).toBe('link');
+    expect(route(`DELETE ${path}`).kind).toBe('unlink');
+  });
+
+  it('detects lists from the 200 schema', () => {
+    for (const r of routes.filter((x) => x.kind === 'list')) {
+      expect(r.method).toBe('GET');
+    }
+    for (const key of [
+      'GET /emails/metrics',
+      'GET /contacts/{contact_id}/topics',
+      'GET /inboxes/{inbox_id}/threads/search',
+    ]) {
+      expect(route(key).kind).toBe('list');
+    }
   });
 });
 

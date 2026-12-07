@@ -7,6 +7,8 @@ import addFormats from 'ajv-formats';
  */
 
 const MAX_DEPTH = 8;
+/** Filled whenever the schema declares them, required or not. */
+const ALWAYS = ['id', 'object', 'created_at', 'updated_at'];
 
 const isObject = (value) =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -102,6 +104,9 @@ function fillValue(schema, seed, ctx, name) {
   }
   if (node.const !== undefined) return node.const;
   if (name === 'object' && node.enum?.length) return node.enum[0];
+  if (name === 'object' && typeof node.example === 'string') {
+    return node.example;
+  }
 
   const type = Array.isArray(node.type)
     ? node.type.find((t) => t !== 'null')
@@ -128,18 +133,16 @@ function fillValue(schema, seed, ctx, name) {
 
 function fillObject(node, seed, ctx) {
   const props = node.properties ?? {};
+  const required = node.required ?? [];
   const closed = node.additionalProperties === false;
   const out = {};
   for (const [key, value] of Object.entries(seed)) {
     if (closed && !(key in props)) continue;
     out[key] = key in props ? fillValue(props[key], value, ctx, key) : value;
   }
-  for (const key of node.required ?? []) {
+  const wanted = new Set([...ALWAYS.filter((k) => k in props), ...required]);
+  for (const key of wanted) {
     if (key in out) continue;
-    if (key === 'object' && !(props[key]?.const || props[key]?.enum)) {
-      out[key] = '';
-      continue;
-    }
     out[key] = fillValue(props[key] ?? {}, undefined, ctx, key);
   }
   return out;
