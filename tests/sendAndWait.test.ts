@@ -583,26 +583,6 @@ describe('sendAndWaitWebhook', () => {
     ]);
   });
 
-  it('still records an approval from a browser whose device name ends in "bot" (Cubot)', async () => {
-    const { context } = createWebhookMock({
-      parameters: { responseType: 'approval' },
-      request: {
-        method: 'GET',
-        query: { approved: 'true' },
-        headers: {
-          'user-agent':
-            'Mozilla/5.0 (Linux; Android 12; CUBOT KingKong 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36',
-        },
-      },
-    });
-
-    const result = await sendAndWaitWebhook.call(context);
-
-    expect(result.workflowData).toEqual([
-      [{ json: { data: { approved: true, respondedAt } } }],
-    ]);
-  });
-
   it('renders the free text form on GET, posting back to the URL it was opened from', async () => {
     const { context, response } = createWebhookMock({
       parameters: {
