@@ -531,7 +531,7 @@ interface ItemOperation {
   ): Promise<INodeExecutionData[]>;
 }
 
-interface ListOperation {
+interface RunOnceOperation {
   execute(this: IExecuteFunctions): Promise<INodeExecutionData[]>;
 }
 
@@ -540,21 +540,21 @@ export type OperationRouter = ((
   index: number,
   operation: string,
 ) => Promise<INodeExecutionData[]>) & {
-  readonly listOperations: ReadonlySet<string>;
+  readonly runOnceOperations: ReadonlySet<string>;
 };
 
 export function createOperationRouter(
   itemOps: Record<string, ItemOperation>,
-  listOps: Record<string, ListOperation> = {},
+  runOnceOps: Record<string, RunOnceOperation> = {},
 ): OperationRouter {
   const execute = async function (
     this: IExecuteFunctions,
     index: number,
     operation: string,
   ): Promise<INodeExecutionData[]> {
-    const listOp = listOps[operation];
-    if (listOp) {
-      return listOp.execute.call(this);
+    const runOnceOp = runOnceOps[operation];
+    if (runOnceOp) {
+      return runOnceOp.execute.call(this);
     }
     const itemOp = itemOps[operation];
     if (itemOp) {
@@ -567,6 +567,6 @@ export function createOperationRouter(
   };
 
   return Object.assign(execute, {
-    listOperations: new Set(Object.keys(listOps)) as ReadonlySet<string>,
+    runOnceOperations: new Set(Object.keys(runOnceOps)) as ReadonlySet<string>,
   });
 }

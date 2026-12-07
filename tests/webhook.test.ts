@@ -163,7 +163,7 @@ describe('webhook events', () => {
   });
 
   it('runs webhook-scoped event lists per item and only List once', () => {
-    expect([...webhooks.execute.listOperations]).toEqual(['list']);
+    expect([...webhooks.execute.runOnceOperations]).toEqual(['list']);
   });
 
   it('offers every documented webhook event type', () => {

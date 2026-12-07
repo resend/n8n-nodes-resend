@@ -53,6 +53,30 @@ describe('router', () => {
     ]);
   });
 
+  it('sends one Send and Wait email and pauses once, however many input items there are', async () => {
+    const { context, httpRequest, waitCalls } = createExecuteMock({
+      parameters: {
+        resource: 'email',
+        operation: 'sendAndWait',
+        sendTo: 'approver@example.com',
+        sendFrom: 'noreply@example.com',
+        subject: 'Approve',
+        message: 'Please approve',
+        responseType: 'approval',
+        approvalOptions: { values: {} },
+        options: {},
+      },
+      inputData: threeItems,
+      response: { id: 'email_1' },
+    });
+
+    const [items] = await router.call(context);
+
+    expect(httpRequest).toHaveBeenCalledTimes(1);
+    expect(waitCalls).toHaveLength(1);
+    expect(items).toEqual(threeItems);
+  });
+
   it('still runs an item operation once per input item', async () => {
     const { context, httpRequest } = createExecuteMock({
       parameters: {
