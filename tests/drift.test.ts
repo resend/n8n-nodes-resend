@@ -499,6 +499,60 @@ describe('contact property drift', () => {
   });
 });
 
+describe('contact property update', () => {
+  it('sends a number fallback for number properties', async () => {
+    const { context, httpRequest } = createExecuteMock({
+      parameters: {
+        contactPropertyId: locator('cp_1'),
+        contactPropertyUpdateFields: { fallbackValue: '42' },
+      },
+      responses: [{ id: 'cp_1', type: 'number' }, { id: 'cp_1' }],
+    });
+
+    await contactProperties.execute.call(context, 0, 'update');
+
+    expect(httpRequest.mock.calls[0][1].method).toBe('GET');
+    expect(httpRequest.mock.calls[0][1].url).toBe(
+      'https://api.resend.com/contact-properties/cp_1',
+    );
+    expect(httpRequest.mock.calls[1][1].method).toBe('PATCH');
+    expect(httpRequest.mock.calls[1][1].body).toEqual({ fallback_value: 42 });
+  });
+
+  it('keeps a numeric-looking fallback as text for string properties', async () => {
+    const { context, httpRequest } = createExecuteMock({
+      parameters: {
+        contactPropertyId: locator('cp_1'),
+        contactPropertyUpdateFields: { fallbackValue: '007' },
+      },
+      responses: [{ id: 'cp_1', type: 'string' }, { id: 'cp_1' }],
+    });
+
+    await contactProperties.execute.call(context, 0, 'update');
+
+    expect(httpRequest.mock.calls[1][1].body).toEqual({
+      fallback_value: '007',
+    });
+  });
+
+  it('skips the type lookup for a text fallback', async () => {
+    const { context, httpRequest } = createExecuteMock({
+      parameters: {
+        contactPropertyId: locator('cp_1'),
+        contactPropertyUpdateFields: { fallbackValue: 'free' },
+      },
+    });
+
+    await contactProperties.execute.call(context, 0, 'update');
+
+    expect(httpRequest).toHaveBeenCalledTimes(1);
+    expect(httpRequest.mock.calls[0][1].method).toBe('PATCH');
+    expect(httpRequest.mock.calls[0][1].body).toEqual({
+      fallback_value: 'free',
+    });
+  });
+});
+
 describe('template drift', () => {
   it('creates a template with snake case fields', async () => {
     const { context, httpRequest } = createExecuteMock({
