@@ -1,0 +1,119 @@
+import { describe, expect, it } from 'vitest';
+import { fill } from '../../e2e/fake/fill.mjs';
+import { createValidator } from '../../e2e/fake/validate.mjs';
+import { loadSpec } from '../../e2e/spec/load.mjs';
+
+const { spec, operations } = loadSpec();
+const validator = createValidator(spec);
+let counter = 0;
+const ctx = {
+  spec,
+  clock: { iso: () => '2026-01-15T10:00:00.000Z' },
+  newId: () => `00000000-0000-4000-8000-${String(++counter).padStart(12, '0')}`,
+  depth: 0,
+};
+const op = (key) => operations.find((o) => o.key === key);
+const schemaOf = (key) =>
+  op(key).op.responses['200'].content['application/json'].schema;
+
+describe('fill', () => {
+  it('builds a valid domain and keeps the seed', () => {
+    const seed = { name: 'a.com' };
+    const value = fill(schemaOf('GET /domains/{domain_id}'), seed, ctx);
+    expect(value.name).toBe('a.com');
+    expect(seed).toEqual({ name: 'a.com' });
+    expect(
+      validator.validateResponse(op('GET /domains/{domain_id}'), 200, value),
+    ).toEqual([]);
+  });
+
+  it('fills ids, timestamps and object from the schema', () => {
+    const schema = {
+      type: 'object',
+      required: ['object', 'id', 'created_at', 'updated_at'],
+      properties: {
+        object: { type: 'string', enum: ['domain'] },
+        id: { type: 'string' },
+        created_at: { type: 'string' },
+        updated_at: { type: 'string', format: 'date-time' },
+      },
+    };
+    const value = fill(schema, {}, ctx);
+    expect(value.object).toBe('domain');
+    expect(value.id).toMatch(/^00000000-0000-4000-8000-/);
+    expect(value.created_at).toBe('2026-01-15T10:00:00.000Z');
+    expect(value.updated_at).toBe('2026-01-15T10:00:00.000Z');
+  });
+
+  it('builds a valid list response', () => {
+    const value = fill(schemaOf('GET /domains'), {}, ctx);
+    expect(validator.validateResponse(op('GET /domains'), 200, value)).toEqual(
+      [],
+    );
+  });
+
+  it('picks the oneOf branch the seed validates against', () => {
+    const schema = {
+      oneOf: [
+        {
+          type: 'object',
+          required: ['a'],
+          properties: { a: { type: 'string' } },
+          additionalProperties: false,
+        },
+        {
+          type: 'object',
+          required: ['b', 'c'],
+          properties: { b: { type: 'string' }, c: { type: 'integer' } },
+          additionalProperties: false,
+        },
+      ],
+    };
+    expect(fill(schema, { b: 'x' }, ctx)).toEqual({ b: 'x', c: 0 });
+    expect(fill(schema, { a: 'x' }, ctx)).toEqual({ a: 'x' });
+    expect(fill(schema, {}, ctx)).toEqual({ a: '' });
+  });
+
+  it('fills scalar defaults by format and enum', () => {
+    const schema = {
+      type: 'object',
+      required: ['e', 'u', 'd', 's', 'n', 'b', 'l'],
+      properties: {
+        e: { type: 'string', format: 'email' },
+        u: { type: 'string', format: 'uri' },
+        d: { type: 'string', format: 'date-time' },
+        s: { type: 'string', enum: ['x', 'y'] },
+        n: { type: 'number' },
+        b: { type: 'boolean' },
+        l: { type: 'array', items: { type: 'string' } },
+      },
+    };
+    expect(fill(schema, {}, ctx)).toEqual({
+      e: 'user@example.com',
+      u: 'https://example.com',
+      d: '2026-01-15T10:00:00.000Z',
+      s: 'x',
+      n: 0,
+      b: false,
+      l: [],
+    });
+  });
+
+  it('returns null past depth 8', () => {
+    const schema = {
+      type: 'object',
+      required: ['next'],
+      properties: { next: { $ref: '#/loop' } },
+    };
+    const loopSpec = { loop: schema };
+    const value = fill(schema, {}, { ...ctx, spec: loopSpec });
+    let node = value;
+    let hops = 0;
+    while (node && typeof node === 'object') {
+      node = node.next;
+      hops++;
+    }
+    expect(node).toBeNull();
+    expect(hops).toBeLessThanOrEqual(10);
+  });
+});
