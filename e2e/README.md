@@ -13,7 +13,7 @@ pnpm test:e2e --no-trigger             # skip the cases that need a running n8n 
 pnpm test:e2e --skip-build --keep      # reuse dist/, keep the n8n data folder for debugging
 ```
 
-Each run writes `e2e/.runs/<run id>/`, which is git-ignored. It holds a log per workflow, the n8n server log and `report.json`. The command exits with 1 if any case fails.
+Each run writes `e2e/.runs/<run id>/`, which is git-ignored. It holds a log per workflow, `report.json` and, when the Trigger or Send and Wait cases run, the n8n server log (`n8n-server.log`). The command exits with 1 if any case fails.
 
 ## Setup
 

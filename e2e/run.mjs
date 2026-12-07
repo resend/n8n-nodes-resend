@@ -64,6 +64,14 @@ function loadEnv() {
 }
 
 // One run at a time per machine: the tests share one Resend account and its rate limit.
+// Child processes that outlive a single call (the n8n server). They are
+// stopped when the runner exits for any reason, including Ctrl+C, so an
+// interrupted run doesn't leave n8n holding the port and the data folder.
+const children = new Set();
+process.on('exit', () => {
+  for (const child of children) child.kill('SIGTERM');
+});
+
 function acquireLock() {
   mkdirSync(CONFIG_DIR, { recursive: true, mode: 0o700 });
   const lock = join(CONFIG_DIR, 'run.lock');
@@ -843,6 +851,8 @@ async function startN8n(ctx) {
     env: n8nEnv(ctx.userFolder, ctx.port),
     stdio: ['ignore', openSync(logFile, 'a'), openSync(logFile, 'a')],
   });
+  children.add(child);
+  child.on('exit', () => children.delete(child));
   const deadline = Date.now() + 180000;
   while (Date.now() < deadline) {
     if (child.exitCode !== null)

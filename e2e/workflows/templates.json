@@ -360,7 +360,10 @@
           "id": "e2eResendApi0001",
           "name": "Resend e2e"
         }
-      }
+      },
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 2000
     },
     {
       "id": "tp14",
