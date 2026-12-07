@@ -1,4 +1,5 @@
 import type { INodeProperties } from 'n8n-workflow';
+import { NodeHelpers } from 'n8n-workflow';
 import { describe, expect, it } from 'vitest';
 import * as account from '../nodes/Resend/actions/account';
 import * as automations from '../nodes/Resend/actions/automation';
@@ -79,7 +80,7 @@ describe('node description', () => {
   it('declares the node identity used by n8n', () => {
     expect(node.description.name).toBe('resend');
     expect(node.description.displayName).toBe('Resend');
-    expect(node.description.version).toEqual([1, 2]);
+    expect(node.description.version).toEqual([1, 2, 2.1]);
     expect(node.description.usableAsTool).toBe(true);
   });
 
@@ -154,6 +155,31 @@ describe('node description', () => {
 
   it('routes execution through the resource router', () => {
     expect(node.execute).toBe(router);
+  });
+});
+
+describe('account operation default', () => {
+  // n8n doesn't save a parameter that equals its default, so resolving the
+  // saved parameters the way n8n does shows what an Account node runs.
+  const resolveOperation = (typeVersion: number) => {
+    const nodeParameters = { resource: 'account', authentication: 'oAuth2' };
+    const resolved = NodeHelpers.getNodeParameters(
+      node.description.properties,
+      nodeParameters,
+      true,
+      false,
+      { typeVersion },
+      node.description,
+    );
+    return resolved?.operation;
+  };
+
+  it.each([
+    [1, 'disconnect'],
+    [2, 'disconnect'],
+    [2.1, 'getUsage'],
+  ])('version %s defaults to %s', (typeVersion, expected) => {
+    expect(resolveOperation(typeVersion)).toBe(expected);
   });
 });
 
