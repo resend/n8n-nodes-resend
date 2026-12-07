@@ -107,7 +107,12 @@ function setup(accountSetup = AUDIENCE) {
   const send = (id, body = {}) => call('POST', `/broadcasts/${id}/send`, body);
   const recipients = async (id, query) =>
     (await call('GET', `/broadcasts/${id}/recipients?${query}`)).body;
-  return { fake, account, call, create, get, send, recipients };
+  /** Moves the clock `ms` on, then lets a broadcasts request settle. */
+  const settle = async (ms = 1) => {
+    account.clock.advance(ms);
+    await call('GET', '/broadcasts');
+  };
+  return { fake, account, call, create, get, send, recipients, settle };
 }
 
 const expectError = (res, status, message) => {
@@ -238,8 +243,8 @@ describe('POST /broadcasts', () => {
     expect(account.store.collection('/broadcasts').size).toBe(0);
   });
 
-  it('with send: true, sends at once or schedules, all or nothing', async () => {
-    const { fake, account, call, get } = setup();
+  it('with send: true, queues or schedules, all or nothing', async () => {
+    const { fake, account, call, get, settle } = setup();
     const base = {
       segment_id: SEG,
       from: FROM,
@@ -249,8 +254,15 @@ describe('POST /broadcasts', () => {
     const now = await call('POST', '/broadcasts', { ...base, send: true });
     expect(now.status).toBe(201);
     expect(await get(now.body.id)).toMatchObject({
+      status: 'queued',
+      sent_at: null,
+      scheduled_at: null,
+    });
+    expect(account.outbox).toEqual([]);
+    await settle();
+    expect(await get(now.body.id)).toMatchObject({
       status: 'sent',
-      sent_at: at(0),
+      sent_at: at(1),
       scheduled_at: null,
     });
     expect(sentTo(account)).toEqual([[ADA_EMAIL], [CY_EMAIL], [DEE_EMAIL]]);
@@ -290,8 +302,8 @@ describe('POST /broadcasts', () => {
 });
 
 describe('PATCH /broadcasts/{id}', () => {
-  it('edits a draft; a sent broadcast only takes a new name', async () => {
-    const { fake, call, create, get, send } = setup();
+  it('edits a draft; a queued or sent broadcast only takes a new name', async () => {
+    const { fake, call, create, get, send, settle } = setup();
     const id = await create({ name: 'Draft', text: 'x' });
     const res = await call('PATCH', `/broadcasts/${id}`, {
       name: 'Renamed',
@@ -329,6 +341,12 @@ describe('PATCH /broadcasts/{id}', () => {
     expectError(
       await call('PATCH', `/broadcasts/${id}`, { subject: 'Too late' }),
       422,
+      /is queued, so only its name can be updated/,
+    );
+    await settle();
+    expectError(
+      await call('PATCH', `/broadcasts/${id}`, { subject: 'Too late' }),
+      422,
       /is sent, so only its name can be updated/,
     );
     const renamed = await call('PATCH', `/broadcasts/${id}`, { name: 'Done' });
@@ -336,11 +354,42 @@ describe('PATCH /broadcasts/{id}', () => {
     expect(await get(id)).toMatchObject({ name: 'Done', subject: 'Edited' });
     expect(fake.violations).toEqual([]);
   });
+
+  it("refuses a scheduled broadcast's new sender from an unverified domain", async () => {
+    const { fake, account, call, create, get, send, settle } = setup();
+    const UNVERIFIED = 'x <me@unverified.test>';
+    // A draft's sender is checked when it is sent, not when it changes.
+    const draft = await create();
+    const edited = await call('PATCH', `/broadcasts/${draft}`, {
+      from: UNVERIFIED,
+    });
+    expect(edited.status).toBe(200);
+    expect(await get(draft)).toMatchObject({ from: UNVERIFIED });
+    const id = await create();
+    expect((await send(id, { scheduled_at: 'in 1 hour' })).status).toBe(200);
+    expectError(
+      await call('PATCH', `/broadcasts/${id}`, { from: UNVERIFIED }),
+      403,
+      /unverified\.test domain is not verified/,
+    );
+    expect(await get(id)).toMatchObject({ status: 'scheduled', from: FROM });
+    const other = 'Other <other@example.com>';
+    const moved = await call('PATCH', `/broadcasts/${id}`, { from: other });
+    expect(moved.status).toBe(200);
+    await settle(2 * HOUR);
+    expect(await get(id)).toMatchObject({ status: 'sent', sent_at: at(HOUR) });
+    expect(account.outbox.map((email) => email.from)).toEqual([
+      other,
+      other,
+      other,
+    ]);
+    expect(fake.violations).toEqual([]);
+  });
 });
 
 describe('POST /broadcasts/{id}/send', () => {
-  it("delivers to the segment's subscribed contacts, personalized", async () => {
-    const { fake, account, create, get, send } = setup();
+  it("queues, then delivers to the segment's subscribed contacts, personalized", async () => {
+    const { fake, account, create, get, send, settle } = setup();
     const id = await create({
       topic_id: NEWS,
       subject: 'Hi {{{contact.first_name|there}}}',
@@ -350,7 +399,10 @@ describe('POST /broadcasts/{id}/send', () => {
     const res = await send(id);
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ id });
-    expect(await get(id)).toMatchObject({ status: 'sent', sent_at: at(0) });
+    expect(await get(id)).toMatchObject({ status: 'queued', sent_at: null });
+    expect(account.outbox).toEqual([]);
+    await settle();
+    expect(await get(id)).toMatchObject({ status: 'sent', sent_at: at(1) });
     // Bob unsubscribed, Dee opted out of News, Eve is not in the segment.
     expect(sentTo(account)).toEqual([[ADA_EMAIL], [CY_EMAIL]]);
     expect(account.outbox[0]).toMatchObject({
@@ -362,7 +414,7 @@ describe('POST /broadcasts/{id}/send', () => {
       broadcast_id: id,
       topic_id: NEWS,
       template_id: null,
-      created_at: at(0),
+      created_at: at(1),
       last_event: 'delivered',
     });
     expect(account.outbox[1]).toMatchObject({
@@ -378,14 +430,48 @@ describe('POST /broadcasts/{id}/send', () => {
       ['email.sent', CY_EMAIL, id],
       ['email.bounced', CY_EMAIL, id],
     ]);
+    expect(account.events.every((e) => e.created_at === at(1))).toBe(true);
+    expect(fake.violations).toEqual([]);
+  });
+
+  it('stays queued until the clock moves, whichever area settles', async () => {
+    const { fake, account, call, create, get, send } = setup();
+    const id = await create();
+    await send(id);
+    await call('GET', '/broadcasts');
+    await call('GET', '/emails');
+    await call('GET', '/domains');
+    expect(await get(id)).toMatchObject({ status: 'queued', sent_at: null });
+    expect(account.outbox).toEqual([]);
+    expect(account.events).toEqual([]);
+    account.clock.advance(1);
+    // The emails area sends what is due before answering.
+    const emails = (await call('GET', '/emails')).body.data;
+    expect(emails.map((e) => e.to[0]).sort()).toEqual(
+      [ADA_EMAIL, CY_EMAIL, DEE_EMAIL].sort(),
+    );
+    expect(emails.every((e) => e.created_at === at(1))).toBe(true);
+    expect(await get(id)).toMatchObject({ status: 'sent', sent_at: at(1) });
+    // So does the domains area.
+    const later = await create();
+    await send(later);
+    account.clock.advance(MINUTE);
+    await call('GET', '/domains');
+    expect(account.outbox).toHaveLength(6);
+    expect(await get(later)).toMatchObject({
+      status: 'sent',
+      sent_at: at(2),
+    });
     expect(fake.violations).toEqual([]);
   });
 
   it('reaches only opted-in contacts with an opt_out topic, and everyone subscribed without a topic', async () => {
-    const { account, create, send } = setup();
+    const { account, create, send, settle } = setup();
     await send(await create({ topic_id: PERKS }));
+    await settle();
     expect(sentTo(account)).toEqual([[ADA_EMAIL]]);
     await send(await create());
+    await settle();
     expect(sentTo(account).slice(1)).toEqual([
       [ADA_EMAIL],
       [CY_EMAIL],
@@ -394,7 +480,7 @@ describe('POST /broadcasts/{id}/send', () => {
   });
 
   it('generates the plain text from the HTML unless it has its own, or an empty one', async () => {
-    const { account, create, send } = setup({
+    const { account, create, send, settle } = setup({
       segments: [{ id: SEG, name: 'One' }],
       contacts: [
         { email: 'delivered@resend.dev', first_name: 'Ada', segments: [SEG] },
@@ -404,6 +490,7 @@ describe('POST /broadcasts/{id}/send', () => {
     await send(await create({ html }));
     await send(await create({ html, text: 'Hi {{{contact.first_name}}}' }));
     await send(await create({ html, text: '' }));
+    await settle();
     expect(account.outbox.map((email) => email.text)).toEqual([
       'One & two\nthree\nfour',
       'Hi Ada',
@@ -412,12 +499,14 @@ describe('POST /broadcasts/{id}/send', () => {
   });
 
   it('succeeds with nobody to send to', async () => {
-    const { fake, account, create, get, send, recipients } = setup();
+    const { fake, account, create, get, send, recipients, settle } = setup();
     const id = await create({ segment_id: EMPTY });
     const res = await send(id);
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ id });
-    expect(await get(id)).toMatchObject({ status: 'sent', sent_at: at(0) });
+    expect(await get(id)).toMatchObject({ status: 'queued', sent_at: null });
+    await settle();
+    expect(await get(id)).toMatchObject({ status: 'sent', sent_at: at(1) });
     expect(account.outbox).toEqual([]);
     expect(account.events).toEqual([]);
     expect(await recipients(id, 'type=sent')).toEqual({
@@ -437,7 +526,7 @@ describe('POST /broadcasts/{id}/send', () => {
   });
 
   it('sends only drafts', async () => {
-    const { create, send } = setup({
+    const { create, send, settle } = setup({
       ...AUDIENCE,
       broadcasts: [
         { id: SEEDED, from: FROM, subject: 'Stopped', status: 'canceled' },
@@ -445,6 +534,8 @@ describe('POST /broadcasts/{id}/send', () => {
     });
     const id = await create();
     expect((await send(id)).status).toBe(200);
+    expectError(await send(id), 422, /is queued, so it cannot be sent/);
+    await settle();
     expectError(await send(id), 422, /is sent, so it cannot be sent/);
     expectError(await send(SEEDED), 422, /is canceled, so it cannot be sent/);
   });
@@ -453,9 +544,18 @@ describe('POST /broadcasts/{id}/send', () => {
     const { account, call, create, send } = setup({
       ...AUDIENCE,
       quota: { daily: 0 },
+      broadcasts: [
+        { id: SEEDED, from: FROM, subject: 'Stopped', status: 'canceled' },
+      ],
     });
+    await create();
     expect((await send(await create())).status).toBe(200);
-    expect(account.outbox).toHaveLength(3);
+    // Only broadcasts that went out count: not a draft, a canceled or a
+    // queued one.
+    const before = await call('GET', '/usage');
+    expect(before.body.broadcasts).toEqual({ used: 0, limit: null });
+    account.clock.advance(1);
+    // The emails area sends the queued broadcast before refusing the email.
     const email = await call('POST', '/emails', {
       from: FROM,
       to: ['delivered@resend.dev'],
@@ -463,6 +563,7 @@ describe('POST /broadcasts/{id}/send', () => {
       html: 'x',
     });
     expect(email.status).toBe(429);
+    expect(account.outbox).toHaveLength(3);
     const usage = await call('GET', '/usage');
     expect(usage.body.emails.daily).toMatchObject({ used: 0, sent: 0 });
     expect(usage.body.broadcasts).toEqual({ used: 1, limit: null });
@@ -510,7 +611,7 @@ describe('scheduling and canceling', () => {
   });
 
   it('cancels a scheduled broadcast back to a draft, and nothing else', async () => {
-    const { fake, account, call, create, get, send } = setup();
+    const { fake, account, call, create, get, send, settle } = setup();
     const id = await create();
     await send(id, { scheduled_at: '2026-01-15T11:00:00.000Z' });
     const res = await call('POST', `/broadcasts/${id}/cancel`);
@@ -531,15 +632,98 @@ describe('scheduling and canceling', () => {
     expectError(
       await call('POST', `/broadcasts/${id}/cancel`),
       422,
+      /is queued, so it cannot be canceled/,
+    );
+    await settle();
+    expect(await get(id)).toMatchObject({ status: 'sent' });
+    expectError(
+      await call('POST', `/broadcasts/${id}/cancel`),
+      422,
       /is sent, so it cannot be canceled/,
     );
     expect(fake.violations).toEqual([]);
+  });
+
+  it('schedules a broadcast more than 30 days ahead, unlike an email', async () => {
+    const { fake, call, create, get, send } = setup();
+    const later = '2026-02-15T10:00:00.000Z';
+    const id = await create();
+    expect((await send(id, { scheduled_at: later })).status).toBe(200);
+    expect(await get(id)).toMatchObject({
+      status: 'scheduled',
+      scheduled_at: later,
+    });
+    const created = await call('POST', '/broadcasts', {
+      segment_id: SEG,
+      from: FROM,
+      subject: 'x',
+      send: true,
+      scheduled_at: 'in 31 days',
+    });
+    expect(created.status).toBe(201);
+    expect(await get(created.body.id)).toMatchObject({ scheduled_at: later });
+    expectError(
+      await call('POST', '/emails', {
+        from: FROM,
+        to: ['delivered@resend.dev'],
+        subject: 'x',
+        html: 'x',
+        scheduled_at: later,
+      }),
+      422,
+      /30 days/,
+    );
+    expect(fake.violations).toEqual([]);
+  });
+
+  it('checks the sender again when a broadcast is due, canceling it if its domain is gone', async () => {
+    const { fake, account, call, create, get, send } = setup();
+    const domains = (await call('GET', '/domains')).body.data;
+    const domain = domains.find((d) => d.name === 'example.com');
+    const early = await create({ subject: 'Early' });
+    const late = await create({ subject: 'Late' });
+    await send(early, { scheduled_at: 'in 1 hour' });
+    await send(late, { scheduled_at: 'in 3 hours' });
+    account.clock.advance(2 * HOUR);
+    // The domains area sends what was due before it deletes the domain.
+    const deleted = await call('DELETE', `/domains/${domain.id}`);
+    expect(deleted.status).toBe(200);
+    expect(await get(early)).toMatchObject({
+      status: 'sent',
+      sent_at: at(HOUR),
+    });
+    account.clock.advance(2 * HOUR);
+    expect(await get(late)).toMatchObject({
+      status: 'canceled',
+      scheduled_at: at(3 * HOUR),
+      sent_at: null,
+    });
+    expect(account.outbox.map((email) => email.subject)).toEqual([
+      'Early',
+      'Early',
+      'Early',
+    ]);
+    expectError(await send(late), 422, /is canceled, so it cannot be sent/);
+    expect(fake.violations).toEqual([]);
+  });
+
+  it('cancels a queued broadcast whose domain is gone before it goes out', async () => {
+    const { account, call, create, get, send } = setup();
+    const domains = (await call('GET', '/domains')).body.data;
+    const domain = domains.find((d) => d.name === 'example.com');
+    const id = await create();
+    await send(id);
+    // Deleted in the same millisecond: the broadcast is still queued.
+    expect((await call('DELETE', `/domains/${domain.id}`)).status).toBe(200);
+    account.clock.advance(1);
+    expect(await get(id)).toMatchObject({ status: 'canceled', sent_at: null });
+    expect(account.outbox).toEqual([]);
   });
 });
 
 describe('DELETE and duplicate', () => {
   it('deletes drafts and scheduled broadcasts only', async () => {
-    const { account, call, create, send } = setup();
+    const { account, call, create, send, settle } = setup();
     const draft = await create();
     const res = await call('DELETE', `/broadcasts/${draft}`);
     expect(res.status).toBe(200);
@@ -551,6 +735,12 @@ describe('DELETE and duplicate', () => {
     expect((await call('GET', '/emails')).body.data).toEqual([]);
     const sent = await create();
     await send(sent);
+    expectError(
+      await call('DELETE', `/broadcasts/${sent}`),
+      422,
+      /is queued, so it cannot be deleted/,
+    );
+    await settle();
     expectError(
       await call('DELETE', `/broadcasts/${sent}`),
       422,
@@ -589,6 +779,7 @@ describe('DELETE and duplicate', () => {
     account.clock.advance(MINUTE);
     const res = await call('POST', `/broadcasts/${id}/duplicate`);
     expect(res.status).toBe(201);
+    expect(await get(id)).toMatchObject({ status: 'sent' });
     expect(res.body).toEqual({
       id: expect.stringMatching(UUID),
       object: 'broadcast',
@@ -621,9 +812,12 @@ describe('DELETE and duplicate', () => {
 
 describe('recipients and clicked links', () => {
   it('lists the recipients of a send by event type', async () => {
-    const { fake, create, send, recipients } = setup();
+    const { fake, create, send, recipients, settle } = setup();
     const id = await create({ topic_id: NEWS });
     await send(id);
+    // Nothing went out while it is queued.
+    expect((await recipients(id, 'type=sent')).data).toEqual([]);
+    await settle();
     expect(await recipients(id, 'type=sent')).toEqual({
       object: 'list',
       has_more: false,
@@ -648,9 +842,10 @@ describe('recipients and clicked links', () => {
   });
 
   it('filters by email and bounce type, and pages with cursors', async () => {
-    const { call, create, send, recipients } = setup();
+    const { call, create, send, recipients, settle } = setup();
     const id = await create();
     await send(id);
+    await settle();
     expect(
       (await recipients(id, 'type=sent&email=ADA')).data.map((r) => r.email),
     ).toEqual([ADA_EMAIL]);
@@ -857,6 +1052,15 @@ describe('setup.broadcasts', () => {
         { ...ok, status: 'scheduled', scheduled_at: 'yesterday' },
         /scheduled_at/,
       ],
+      [
+        {
+          ...ok,
+          from: 'News <me@unverified.test>',
+          status: 'scheduled',
+          scheduled_at: 'in 1 hour',
+        },
+        /can't be scheduled from "News <me@unverified\.test>": its domain is not verified/,
+      ],
       [{ ...ok, recipients: [] }, /recipients.*sent or canceled/],
       [{ ...ok, clicked_links: [] }, /clicked_links.*sent or canceled/],
       [{ ...sent, recipients: [{ type: 'read', email: 'a@x.io' }] }, /type/],
@@ -882,5 +1086,11 @@ describe('setup.broadcasts', () => {
         { ...ok, id: SEEDED },
       ]),
     ).toThrow(/setup\.broadcasts\[1\]: the id .* is used twice/);
+    // A draft's sender is checked when it is sent; a schedule has no
+    // 30-day limit.
+    expect(seed([{ ...ok, from: 'me@unverified.test' }])).not.toThrow();
+    expect(
+      seed([{ ...ok, status: 'scheduled', scheduled_at: 'in 40 days' }]),
+    ).not.toThrow();
   });
 });

@@ -256,6 +256,13 @@ export default {
         count: 1,
       },
       {
+        step: 'List recipients',
+        method: 'GET',
+        path: '/broadcasts/{id}/recipients',
+        query: { type: 'sent', limit: '5' },
+        count: 1,
+      },
+      {
         step: 'List bounced recipients',
         method: 'GET',
         path: '/broadcasts/{id}/recipients',
@@ -265,6 +272,13 @@ export default {
           email: 'resend.dev',
           limit: '5',
         },
+        count: 1,
+      },
+      {
+        step: 'List clicked links',
+        method: 'GET',
+        path: '/broadcasts/{id}/clicked-links',
+        query: { limit: '5' },
         count: 1,
       },
       {

@@ -31,6 +31,8 @@ const RESERVED_KEYS = [
   'contact',
   'this',
 ];
+// unverified: our assumption that a key is only letters, numbers and
+// underscores.
 const VARIABLE_KEY = /^[A-Za-z0-9_]+$/;
 /** Whether a fallback value fits each variable type, and its wording. */
 const TYPES = {
@@ -64,8 +66,9 @@ export function fillPlaceholders(source, resolve) {
  * `source` filled from the send's `variables`, then the template
  * variables' `fallback_value`, then the placeholder's own fallback.
  */
-// unverified: an undeclared key (or one without any value) renders empty,
-// and a `{{{KEY|fallback}}}` fallback comes after the declared one.
+// unverified: that the placeholder's own `{{{KEY|fallback}}}` comes after
+// the declared `fallback_value`, and that a key (declared or not) with no
+// value, no declared fallback and no fallback of its own renders empty.
 export function renderTemplate(source, variables = {}, definitions = []) {
   return fillPlaceholders(
     source,
@@ -87,7 +90,11 @@ export function findTemplate(store, idOrAlias) {
   );
 }
 
-/** 422 for variables Resend's docs rule out. */
+/**
+ * 422 for the variables we assume Resend refuses: more than its documented
+ * maximum, a reserved key (its docs list them), and the rules marked
+ * unverified below.
+ */
 function checkVariables(variables = []) {
   if (variables.length > MAX_VARIABLES) {
     return validationError(
@@ -96,6 +103,7 @@ function checkVariables(variables = []) {
   }
   const seen = new Set();
   for (const { key, type, fallback_value } of variables) {
+    // unverified: the key rule (VARIABLE_KEY) and its wording.
     if (!VARIABLE_KEY.test(key)) {
       return validationError(
         `The variable key "${key}" can only have letters, numbers and underscores.`,

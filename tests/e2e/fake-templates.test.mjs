@@ -404,6 +404,26 @@ describe('POST /emails with a template', () => {
     expect(fake.violations).toEqual([]);
   });
 
+  it("renders a placeholder's own fallback after the declared one, and a key without any value empty", async () => {
+    const { account, create, publish, send } = setup();
+    const id = await create({
+      name: 'Fallbacks',
+      from: FROM,
+      subject: 'S',
+      html: '<p>{{{NAME|x}}} {{{TEAM|own}}} {{{OTHER|pal}}} [{{{GONE}}}]</p>',
+      variables: [
+        { key: 'NAME', type: 'string' },
+        { key: 'TEAM', type: 'string', fallback_value: 'Acme' },
+      ],
+    });
+    await publish(id);
+    const res = await send({ id, variables: { NAME: 'Ada' } });
+    expect(res.status).toBe(200);
+    // The send's value, the declared fallback, then the placeholder's own;
+    // an undeclared key takes its own fallback, or renders empty.
+    expect(account.outbox[0].html).toBe('<p>Ada Acme pal []</p>');
+  });
+
   it("lets the send's own from, subject and reply_to win over the template's", async () => {
     const { account, create, publish, send } = setup();
     const id = await create(WELCOME);

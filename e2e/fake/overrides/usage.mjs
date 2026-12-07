@@ -39,6 +39,10 @@ export const overrides = {
     };
     const iso = (ms) => new Date(ms).toISOString();
     const count = (path) => store.collection(path).size;
+    // unverified: only broadcasts that went out count as used.
+    const sentBroadcasts = [...store.collection(BROADCASTS).values()].filter(
+      (broadcast) => broadcast.status === 'sent',
+    ).length;
     return reply(200, {
       object: 'usage',
       emails: {
@@ -55,7 +59,7 @@ export const overrides = {
       },
       contacts: { used: count(CONTACTS), limit: CONTACTS_LIMIT },
       segments: { used: count(SEGMENTS), limit: null },
-      broadcasts: { used: count(BROADCASTS), limit: null },
+      broadcasts: { used: sentBroadcasts, limit: null },
       ai_credits: { used: 0, limit: null, next_increase_at: null },
       automation_runs: {
         used: 0,

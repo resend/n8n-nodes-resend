@@ -14,9 +14,12 @@ const ADA = 'c0000000-0000-4000-8000-00000000000a';
 const CY = 'c0000000-0000-4000-8000-00000000000c';
 const BROADCAST = fromStep('Create broadcast');
 const broadcast = ref('Create broadcast');
+// The fake clock starts at 10:00; a send now is queued until the clock
+// moves, then goes out 1 ms after it was sent.
+const SENT_AT = '2026-01-15T10:00:00.001Z';
 
 export default {
-  name: 'broadcasts: a send reaches subscribed segment contacts, personalized; a sent broadcast only takes a new name',
+  name: 'broadcasts: a send is queued, then reaches subscribed contacts, personalized; a sent one only takes a new name',
   setup: {
     contactProperties: [
       { key: 'company', type: 'string', fallback_value: 'your company' },
@@ -55,6 +58,9 @@ export default {
       broadcastCreateOptions: { name: 'launch', topicId: NEWS },
     }),
     onBroadcast('Send broadcast', 'send', broadcast),
+    onBroadcast('Get queued broadcast', 'get', broadcast),
+    onBroadcast('Cancel queued broadcast', 'cancel', broadcast),
+    { name: 'Wait a second', clock: { advance: '1s' } },
     onBroadcast('Get sent broadcast', 'get', broadcast),
     listRecipients('List sent', broadcast, 'sent'),
     listRecipients('List delivered', broadcast, 'delivered'),
@@ -74,11 +80,21 @@ export default {
   expect: {
     steps: {
       'Send broadcast': { json: { id: BROADCAST } },
+      'Get queued broadcast': {
+        json: { id: BROADCAST, status: 'queued', sent_at: null },
+      },
+      // Only a scheduled broadcast can be canceled.
+      'Cancel queued broadcast': {
+        error: {
+          statusCode: 422,
+          description: /is queued, so it cannot be canceled/,
+        },
+      },
       'Get sent broadcast': {
         json: {
           id: BROADCAST,
           status: 'sent',
-          sent_at: '2026-01-15T10:00:00.000Z',
+          sent_at: SENT_AT,
           topic_id: NEWS,
         },
       },
@@ -164,6 +180,7 @@ export default {
       assert.match(cy.html, /^<p>Hi there from your company<\/p>/);
       assert.equal(ada.topic_id, NEWS);
       assert.equal(ada.from, FROM);
+      assert.equal(ada.created_at, SENT_AT);
       assert.deepEqual(
         account.events.map((e) => [e.type, e.data.to[0], e.data.broadcast_id]),
         [
@@ -173,6 +190,7 @@ export default {
           ['email.bounced', 'bounced@resend.dev', sent.id],
         ],
       );
+      assert.ok(account.events.every((e) => e.created_at === SENT_AT));
     },
   },
 };

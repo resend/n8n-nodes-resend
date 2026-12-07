@@ -1,4 +1,5 @@
 import { fakeError, notFound, validationError } from '../errors.mjs';
+import { settleBroadcasts } from './broadcasts-store.mjs';
 import { isObject, listReply, reply } from './contacts-store.mjs';
 import {
   CAPABILITY_VALUES,
@@ -149,11 +150,17 @@ const handlers = {
   },
 };
 
-/** Every override first ends the checks and claims that are due. */
+/**
+ * Every override first ends the checks and claims that are due, after
+ * sending the broadcasts that are due, so a domain changed or deleted now
+ * doesn't decide whether one sent earlier went out (`settleBroadcasts`
+ * checks its sender as of its time).
+ */
 export const overrides = Object.fromEntries(
   Object.entries(handlers).map(([key, handler]) => [
     key,
     (ctx) => {
+      settleBroadcasts(ctx.account, ctx);
       settleDomains(ctx.account, ctx);
       return handler(ctx);
     },

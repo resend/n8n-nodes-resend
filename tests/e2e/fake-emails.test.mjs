@@ -207,6 +207,15 @@ describe('POST /emails', () => {
     const listed = fake.createAccount({ domains: [{ name: 'acme.test' }] });
     expect(isVerifiedSender(listed, 'a@example.com')).toBe(false);
     expect(isVerifiedSender(listed, 'a@acme.test')).toBe(true);
+    // As of a time (ms): a pending domain's check ends a minute on.
+    const pending = fake.createAccount({
+      domains: [{ name: 'acme.test', status: 'pending' }],
+    });
+    expect(isVerifiedSender(pending, 'a@acme.test')).toBe(false);
+    expect(isVerifiedSender(pending, 'a@acme.test', START + 59_999)).toBe(
+      false,
+    );
+    expect(isVerifiedSender(pending, 'a@acme.test', START + 60_000)).toBe(true);
   });
 
   it('fills from, subject and html from a template and renders variables', async () => {
@@ -428,6 +437,14 @@ describe('scheduling', () => {
       /future/,
     );
     expect(parseScheduledAt('in 31 days', START).error).toMatch(/30 days/);
+    // Broadcasts lift the 30-day limit; the time must still be ahead.
+    const open = { maxMs: Number.POSITIVE_INFINITY };
+    expect(parseScheduledAt('in 31 days', START, open).at).toBe(
+      '2026-02-15T10:00:00.000Z',
+    );
+    expect(parseScheduledAt('2026-01-15T09:00:00Z', START, open).error).toMatch(
+      /future/,
+    );
   });
 
   it('schedules, updates and cancels only while scheduled', async () => {

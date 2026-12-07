@@ -60,14 +60,15 @@ export const recipients = (value) =>
 
 /**
  * Whether the account may send from `from`: only from a domain it has
- * stored whose sending records are verified as of its clock
- * (`canSendFrom` in domains-store.mjs). Every account has a verified
- * `example.com` unless its setup lists `domains`.
+ * stored whose sending records are verified as of its clock, or as of `at`
+ * (ms) for a send that happened earlier (`canSendFrom` in
+ * domains-store.mjs). Every account has a verified `example.com` unless
+ * its setup lists `domains`.
  */
-export function isVerifiedSender(account, from) {
+export function isVerifiedSender(account, from, at = account.clock.now()) {
   const name = domainOf(from);
   const domain = name && findDomainByName(account.store, name);
-  return domain ? canSendFrom(domain, account.clock.now()) : false;
+  return domain ? canSendFrom(domain, at) : false;
 }
 
 /** The 422 for a malformed address in `field` (`from`, `to`, ...). */
@@ -220,11 +221,13 @@ function readScheduledAt(value, now) {
  * Reads `scheduled_at` against the clock (`now` in ms) and answers
  * `{ at }` (ISO) or `{ error }` (a 422 message). It takes ISO 8601 and the
  * natural language Resend documents: `in 1 hour`, `in 10 min`,
- * `tomorrow at 9am`, `Friday at 3pm ET`.
+ * `tomorrow at 9am`, `Friday at 3pm ET`. The time must be ahead, by at
+ * most `maxMs`: 30 days for emails (Resend's scheduling docs); broadcasts
+ * pass `Infinity`, as their docs give no maximum.
  */
 // unverified: Resend's parser takes more phrasings than these; times
 // without a zone are UTC, and ET, CT, MT and PT are the US zones.
-export function parseScheduledAt(value, now) {
+export function parseScheduledAt(value, now, { maxMs = MAX_SCHEDULE_MS } = {}) {
   const at = readScheduledAt(value, now);
   if (at === undefined) {
     return {
@@ -234,7 +237,7 @@ export function parseScheduledAt(value, now) {
   }
   // unverified: Resend's answer to a time in the past.
   if (at <= now) return { error: 'The `scheduled_at` must be in the future.' };
-  if (at - now > MAX_SCHEDULE_MS) {
+  if (at - now > maxMs) {
     return { error: 'The `scheduled_at` must be within 30 days.' };
   }
   return { at: new Date(at).toISOString() };
@@ -507,9 +510,10 @@ export function emitEmailEvents(ctx, email, { at } = {}) {
  * oldest first, their events stamped with the scheduled time, not the
  * moment they are settled (so `account.events` is in emit order, which is
  * not always `created_at` order). Every emails override calls it first;
- * an area that reads `account.events` (broadcasts, webhooks) calls it
- * before reading. `ctx` needs `emit(type, data, { at })`, as an
- * override's has.
+ * an area that reads scheduled emails' events (webhooks) calls it before
+ * reading. Broadcast emails are never scheduled: `settleBroadcasts`
+ * (broadcasts-store.mjs) sends them. `ctx` needs
+ * `emit(type, data, { at })`, as an override's has.
  */
 export function settleEmails(account, ctx) {
   const now = account.clock.now();

@@ -14,6 +14,7 @@ import {
   addToOutbox,
   emitEmailEvents,
   invalidAddress,
+  isVerifiedSender,
   parseAddress,
   parseScheduledAt,
   recipients,
@@ -23,18 +24,21 @@ import { fillPlaceholders } from './templates.mjs';
 
 /**
  * Broadcasts and their sends, shared by the broadcasts area's overrides and
- * seeding and by the areas that settle scheduled broadcasts before reading
- * (`settleBroadcasts`).
+ * seeding and by the areas that settle queued and scheduled broadcasts
+ * before reading (`settleBroadcasts`).
  *
  * A stored broadcast is `{ object, id, name, segment_id, topic_id, from,
  * subject, reply_to, preview_text, html, text, status, created_at,
- * scheduled_at, sent_at, sends, seededRecipients, clickedLinks }`: null for
- * what it doesn't have, `reply_to` an array; `sends` is `[{ contact_id,
- * email, email_id }]`, one per outbox email; `seededRecipients` and
- * `clickedLinks` come from `setup.broadcasts`.
+ * scheduled_at, sent_at, deliverAt, sends, seededRecipients, clickedLinks }`:
+ * null for what it doesn't have, `reply_to` an array; `deliverAt` (ISO) is
+ * when a queued or scheduled broadcast goes out; `sends` is
+ * `[{ contact_id, email, email_id }]`, one per outbox email;
+ * `seededRecipients` and `clickedLinks` come from `setup.broadcasts`.
  *
- * Statuses: `draft`, `scheduled`, `sent` and `canceled` (only seeded). A
- * send delivers at once, so the fake never shows `queued`.
+ * Statuses (Resend's docs): `draft`; `scheduled` until its time; `queued`
+ * from a send now until the clock moves (`QUEUE_MS`); `sent`; `canceled`
+ * when its sender's domain stopped being verified before it went out (or
+ * seeded).
  */
 
 export const BROADCASTS = '/broadcasts';
@@ -51,6 +55,15 @@ export const RECIPIENT_TYPES = [
   'suppressed',
 ];
 export const BOUNCE_TYPES = ['permanent', 'transient', 'undetermined'];
+
+/**
+ * How long a broadcast sent now stays `queued`: it goes out once the
+ * clock has moved at all, the next time a broadcasts, domains, emails or
+ * usage request settles (as domain checks end at a set time).
+ */
+// unverified: Resend sends a queued broadcast in the background, in a time
+// it doesn't document.
+export const QUEUE_MS = 1;
 
 /** A new draft broadcast created at `now` (ISO) with nothing set. */
 export function newBroadcast(now, id = randomUUID()) {
@@ -70,6 +83,7 @@ export function newBroadcast(now, id = randomUUID()) {
     created_at: now,
     scheduled_at: null,
     sent_at: null,
+    deliverAt: null,
     sends: [],
     seededRecipients: [],
     clickedLinks: [],
@@ -183,6 +197,8 @@ export function broadcastListView(b) {
  */
 // unverified: a contact unsubscribed from everything gets no topic's
 // broadcast either, and a topic deleted since reaches everyone subscribed.
+// unverified: a broadcast to a segment deleted since (or without one) goes
+// out to nobody and still counts as sent, as with an empty segment.
 export function audienceOf(account, broadcast) {
   if (broadcast.segment_id === null) return [];
   const { store } = account;
@@ -272,6 +288,8 @@ export function htmlToText(html) {
 }
 
 /** The email `broadcast` sends `contact`, as `addToOutbox` takes it. */
+// unverified: a broadcast with neither `html` nor `text` is sent anyway,
+// as emails without a body.
 function emailFor(store, broadcast, contact) {
   const fill = (source) => personalize(store, broadcast, contact, source);
   const html = fill(broadcast.html);
@@ -319,50 +337,74 @@ function deliver(account, ctx, broadcast, at) {
 /**
  * Checks a send from `from` with an optional `scheduled_at`: `{ at }` (ISO,
  * undefined for now) or `{ error }` — a 403 when the sender's domain isn't
- * verified (as for emails), a 422 for an unreadable or past time.
+ * verified (as for emails), a 422 for an unreadable or past time. Unlike an
+ * email, a broadcast can be scheduled more than 30 days ahead (its docs
+ * give no maximum).
  */
 export function prepareSend(ctx, from, scheduledAt) {
   const sender = senderError(ctx.account, from);
   if (sender) return { error: sender };
   if (scheduledAt === undefined) return {};
-  const when = parseScheduledAt(scheduledAt, ctx.clock.now());
+  const when = parseScheduledAt(scheduledAt, ctx.clock.now(), {
+    maxMs: Number.POSITIVE_INFINITY,
+  });
   return when.error ? { error: validationError(when.error) } : { at: when.at };
 }
 
 /**
- * Starts a checked send: `scheduled` for `at`, or sent right away.
+ * Starts a checked send: `scheduled` for `at`, or `queued` to go out
+ * `QUEUE_MS` from now. `settleBroadcasts` sends either when its time comes.
  */
-// unverified: Resend queues a broadcast and sends it in the background; the
-// fake sends it within the request, so it is never seen `queued` (and a
-// queued broadcast is never there to cancel).
 export function startSend(ctx, broadcast, at) {
   if (at !== undefined) {
     broadcast.status = 'scheduled';
     broadcast.scheduled_at = at;
+    broadcast.deliverAt = at;
     return;
   }
-  deliver(ctx.account, ctx, broadcast, ctx.clock.iso());
+  broadcast.status = 'queued';
+  broadcast.deliverAt = new Date(ctx.clock.now() + QUEUE_MS).toISOString();
+}
+
+/** A scheduled broadcast back to a draft that nothing will send. */
+export function unschedule(broadcast) {
+  broadcast.status = 'draft';
+  broadcast.scheduled_at = null;
+  broadcast.deliverAt = null;
 }
 
 /**
- * Sends the account's scheduled broadcasts whose time its clock has
- * passed, oldest first, as of their scheduled time: emails created and
- * events stamped then (so, as with `settleEmails`, `account.events` is not
- * in `created_at` order). The recipients are the segment's members when it
- * runs. Every broadcasts and emails override, and `GET /usage`, call it
+ * Sends the account's queued and scheduled broadcasts whose time its clock
+ * has passed, oldest first, as of that time: emails created and events
+ * stamped then (so, as with `settleEmails`, `account.events` is not in
+ * `created_at` order), and `sent_at` set to it. The recipients are the
+ * segment's members when it runs. A broadcast whose sender's domain was no
+ * longer verified at that time sends nothing and is `canceled`. Every
+ * broadcasts, domains and emails override, and `GET /usage`, call it
  * first; an area that reads `account.events` calls it before reading.
  * `ctx` needs `account` and `emit(type, data, { at })`, as an override's
  * has.
  */
+// unverified: what Resend does with a broadcast whose domain stopped being
+// verified before it went out; `canceled` is the documented status that
+// fits (the spec lists none).
 export function settleBroadcasts(account, ctx) {
   const now = account.clock.now();
   const due = [...account.store.collection(BROADCASTS).values()]
     .filter(
-      (b) => b.status === 'scheduled' && Date.parse(b.scheduled_at) <= now,
+      (b) =>
+        (b.status === 'queued' || b.status === 'scheduled') &&
+        Date.parse(b.deliverAt) <= now,
     )
-    .sort((a, b) => Date.parse(a.scheduled_at) - Date.parse(b.scheduled_at));
+    .sort((a, b) => Date.parse(a.deliverAt) - Date.parse(b.deliverAt));
   for (const broadcast of due) {
-    deliver(account, ctx, broadcast, broadcast.scheduled_at);
+    const at = broadcast.deliverAt;
+    broadcast.deliverAt = null;
+    if (!isVerifiedSender(account, broadcast.from, Date.parse(at))) {
+      broadcast.status = 'canceled';
+      continue;
+    }
+    deliver(account, ctx, broadcast, at);
   }
 }
 

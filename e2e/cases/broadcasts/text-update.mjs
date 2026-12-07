@@ -27,10 +27,14 @@ export default {
       broadcastCreateOptions: { name: 'without text' },
     }),
     onBroadcast('Send without text', 'send', ref('Create without text')),
+    // Both sends are queued until the clock moves.
+    { name: 'Wait a second', clock: { advance: '1s' } },
+    onBroadcast('Get sent', 'get', ref('Create without text')),
   ],
   expect: {
     steps: {
       'Get cleared': { json: { text: '', html: HTML } },
+      'Get sent': { json: { status: 'sent' } },
     },
     requests: [
       {

@@ -16,6 +16,7 @@ import {
   recipientView,
   settleBroadcasts,
   startSend,
+  unschedule,
 } from './broadcasts-store.mjs';
 import {
   isObject,
@@ -24,13 +25,20 @@ import {
   SEGMENTS,
   TOPICS,
 } from './contacts-store.mjs';
-import { parseAddress, parseScheduledAt, recipients } from './outbox.mjs';
+import {
+  isVerifiedSender,
+  parseAddress,
+  parseScheduledAt,
+  recipients,
+  senderError,
+} from './outbox.mjs';
 
 /**
- * The broadcasts area: drafts, sending now or at a time (to the segment's
- * subscribed contacts, as emails in the outbox), canceling a schedule,
- * duplicating, and the recipients and clicked links of a send. It also
- * seeds `setup.broadcasts`. The model is in broadcasts-store.mjs.
+ * The broadcasts area: drafts, sending now (queued until the clock moves)
+ * or at a time (to the segment's subscribed contacts, as emails in the
+ * outbox), canceling a schedule, duplicating, and the recipients and
+ * clicked links of a send. It also seeds `setup.broadcasts`. The model is
+ * in broadcasts-store.mjs.
  */
 
 const broadcastMissing = () => notFound('Broadcast not found');
@@ -103,6 +111,14 @@ const handlers = {
     }
     const bad = checkBroadcastFields(ctx.store, body);
     if (bad) return bad;
+    // The sender of a scheduled broadcast is checked as a send checks it,
+    // or it would go out from a domain that isn't verified (a draft's is
+    // checked when it is sent).
+    // unverified: that Resend refuses it here, with send's 403.
+    if (broadcast.status === 'scheduled' && body.from !== undefined) {
+      const sender = senderError(ctx.account, body.from);
+      if (sender) return sender;
+    }
     applyBroadcastFields(broadcast, body);
     return answer(broadcast);
   },
@@ -137,12 +153,13 @@ const handlers = {
     const { broadcast, error } = broadcastAt(ctx);
     if (error) return error;
     // Resend's docs: canceling a scheduled broadcast makes it a draft
-    // again; a queued one (never seen in the fake) becomes canceled.
+    // again (no emails are sent).
+    // unverified: the fake cancels only scheduled broadcasts; Resend's docs
+    // say canceling a queued one makes it `canceled`.
     if (broadcast.status !== 'scheduled') {
       return statusError(broadcast, 'canceled', 'scheduled');
     }
-    broadcast.status = 'draft';
-    broadcast.scheduled_at = null;
+    unschedule(broadcast);
     return answer(broadcast);
   },
 
@@ -197,7 +214,7 @@ const handlers = {
   },
 };
 
-/** Every override first sends the scheduled broadcasts that are due. */
+/** Every override first sends the queued and scheduled broadcasts due. */
 export const overrides = Object.fromEntries(
   Object.entries(handlers).map(([key, handler]) => [
     key,
@@ -400,9 +417,15 @@ function addSeeded(account, entry) {
     if (entry.scheduled_at === undefined) {
       return 'a scheduled broadcast needs scheduled_at';
     }
-    const when = parseScheduledAt(entry.scheduled_at, clock.now());
+    const when = parseScheduledAt(entry.scheduled_at, clock.now(), {
+      maxMs: Number.POSITIVE_INFINITY,
+    });
     if (when.error) return `scheduled_at: ${when.error}`;
     scheduledAt = when.at;
+    // As a send checks it (the domains area seeded first).
+    if (!isVerifiedSender(account, entry.from)) {
+      return `can't be scheduled from "${entry.from}": its domain is not verified`;
+    }
   } else if (entry.scheduled_at !== undefined) {
     return 'scheduled_at is only for a scheduled broadcast';
   }
@@ -442,6 +465,7 @@ function addSeeded(account, entry) {
     status,
     scheduled_at: scheduledAt,
     sent_at: sentAt,
+    deliverAt: scheduledAt,
     seededRecipients: activity.rows,
     clickedLinks: activity.links,
   });
