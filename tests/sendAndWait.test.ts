@@ -167,13 +167,28 @@ describe('getSendAndWaitProperties', () => {
 });
 
 describe('getSendAndWaitConfig', () => {
-  it('escapes html and normalises newlines', () => {
+  it('keeps the subject as plain text and normalises newlines', () => {
     const { context } = createExecuteMock({ parameters: approvalParameters });
 
     const config = getSendAndWaitConfig(context);
 
-    expect(config.title).toBe('Approve &lt;this&gt;');
+    expect(config.title).toBe('Approve <this>');
     expect(config.message).toBe('Please approve\nthanks');
+  });
+
+  it('escapes html in the message but not in the subject', () => {
+    const { context } = createExecuteMock({
+      parameters: {
+        ...approvalParameters,
+        subject: `Q&A for O'Brien: "<draft>"`,
+        message: 'Q&A <draft>',
+      },
+    });
+
+    const config = getSendAndWaitConfig(context);
+
+    expect(config.title).toBe(`Q&A for O'Brien: "<draft>"`);
+    expect(config.message).toBe('Q&amp;A &lt;draft&gt;');
   });
 
   it('builds a single approve button by default', () => {
@@ -259,7 +274,7 @@ describe('createEmail', () => {
 
     expect(email.to).toBe('approver@example.com');
     expect(email.from).toBe('noreply@example.com');
-    expect(email.subject).toBe('Approve &lt;this&gt;');
+    expect(email.subject).toBe('Approve <this>');
     expect(email.body).toBe('');
     expect(email.htmlBody).toContain('utm_campaign=instance-1');
     expect(email.htmlBody).toContain('Approve</a>');

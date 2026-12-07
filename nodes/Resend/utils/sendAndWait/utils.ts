@@ -492,9 +492,7 @@ export function getSendAndWaitConfig(
   )
     .replace(/\\n/g, '\n')
     .replace(/<br>/g, '\n');
-  const subject = escapeHtml(
-    context.getNodeParameter('subject', 0, '') as string,
-  );
+  const subject = context.getNodeParameter('subject', 0, '') as string;
   const approvalOptions = context.getNodeParameter(
     'approvalOptions.values',
     0,
