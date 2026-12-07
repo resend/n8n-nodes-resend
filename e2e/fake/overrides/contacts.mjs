@@ -1,4 +1,5 @@
 import { notFound, validationError } from '../errors.mjs';
+import { settleBroadcasts } from './broadcasts-store.mjs';
 import { importOverrides, settleImports } from './contact-imports.mjs';
 import {
   byIdOrEmail,
@@ -38,16 +39,8 @@ import {
  * seeding (`seed`) and the lookups other areas need.
  */
 
+export { segmentMembers } from './contact-imports.mjs';
 export { findContact } from './contacts-store.mjs';
-
-/**
- * The contacts in segment `segmentId` of `account`, oldest first, with any
- * import that the clock has finished applied (broadcasts need this).
- */
-export function segmentMembers(account, segmentId) {
-  settleImports(account);
-  return membersOf(account.store, segmentId);
-}
 
 const contactMissing = (idOrEmail) =>
   notFound(`Contact "${idOrEmail}" not found`);
@@ -431,11 +424,18 @@ const handlers = {
   },
 };
 
-/** Every override brings the account's imports up to its clock first. */
+/**
+ * Every override first sends the broadcasts that are due
+ * (`settleBroadcasts`), so a change made now to a contact, a segment's
+ * members, a topic or a topic choice, a property or an import doesn't
+ * change who got one that went out earlier, or what it said. Then it
+ * brings the account's imports up to its clock.
+ */
 export const overrides = Object.fromEntries(
   Object.entries(handlers).map(([key, handler]) => [
     key,
     (ctx) => {
+      settleBroadcasts(ctx.account, ctx);
       settleImports(ctx.account);
       return handler(ctx);
     },

@@ -14,12 +14,14 @@ const ADA = 'c0000000-0000-4000-8000-00000000000a';
 const CY = 'c0000000-0000-4000-8000-00000000000c';
 const BROADCAST = fromStep('Create broadcast');
 const broadcast = ref('Create broadcast');
+const STOPPED = fromStep('Create broadcast to cancel');
+const stopped = ref('Create broadcast to cancel');
 // The fake clock starts at 10:00; a send now is queued until the clock
 // moves, then goes out 1 ms after it was sent.
 const SENT_AT = '2026-01-15T10:00:00.001Z';
 
 export default {
-  name: 'broadcasts: a send is queued, then reaches subscribed contacts, personalized; a sent one only takes a new name',
+  name: 'broadcasts: a queued send reaches subscribed contacts, personalized, unless canceled; a sent one takes only a name',
   setup: {
     contactProperties: [
       { key: 'company', type: 'string', fallback_value: 'your company' },
@@ -59,9 +61,15 @@ export default {
     }),
     onBroadcast('Send broadcast', 'send', broadcast),
     onBroadcast('Get queued broadcast', 'get', broadcast),
-    onBroadcast('Cancel queued broadcast', 'cancel', broadcast),
+    createBroadcast('Create broadcast to cancel', SEGMENT, {
+      broadcastCreateOptions: { name: 'stopped' },
+    }),
+    onBroadcast('Send broadcast to cancel', 'send', stopped),
+    onBroadcast('Cancel queued broadcast', 'cancel', stopped),
+    onBroadcast('Get canceled broadcast', 'get', stopped),
     { name: 'Wait a second', clock: { advance: '1s' } },
     onBroadcast('Get sent broadcast', 'get', broadcast),
+    onBroadcast('Get still canceled', 'get', stopped),
     listRecipients('List sent', broadcast, 'sent'),
     listRecipients('List delivered', broadcast, 'delivered'),
     listRecipients('List bounced', broadcast, 'bounced'),
@@ -83,12 +91,13 @@ export default {
       'Get queued broadcast': {
         json: { id: BROADCAST, status: 'queued', sent_at: null },
       },
-      // Only a scheduled broadcast can be canceled.
-      'Cancel queued broadcast': {
-        error: {
-          statusCode: 422,
-          description: /is queued, so it cannot be canceled/,
-        },
+      // Canceled while queued, before anything went out: it never sends.
+      'Cancel queued broadcast': { json: { id: STOPPED } },
+      'Get canceled broadcast': {
+        json: { id: STOPPED, status: 'canceled', sent_at: null },
+      },
+      'Get still canceled': {
+        json: { id: STOPPED, status: 'canceled', sent_at: null },
       },
       'Get sent broadcast': {
         json: {
@@ -154,6 +163,12 @@ export default {
         count: 1,
       },
       {
+        step: 'Cancel queued broadcast',
+        method: 'POST',
+        path: '/broadcasts/{id}/cancel',
+        count: 1,
+      },
+      {
         step: 'Rename sent broadcast',
         method: 'PATCH',
         path: '/broadcasts/{id}',
@@ -167,6 +182,12 @@ export default {
         (b) => b.status === 'sent',
       );
       assert.equal(sent.name, 'launch, sent');
+      const canceled = account.store.find(
+        '/broadcasts',
+        (b) => b.status === 'canceled',
+      );
+      assert.equal(canceled.name, 'stopped');
+      assert.deepEqual(broadcastEmails(account, canceled.id), []);
       assert.deepEqual(broadcastEmails(account, sent.id), [
         ['delivered+ada@resend.dev', 'Hi Ada', 'delivered'],
         ['bounced@resend.dev', 'Hi there', 'bounced'],

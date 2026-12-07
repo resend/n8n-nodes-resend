@@ -5,6 +5,7 @@ import {
   BROADCASTS,
   broadcastListView,
   broadcastView,
+  cancelQueued,
   checkBroadcastFields,
   clickedLinkView,
   cursorList,
@@ -36,9 +37,9 @@ import {
 /**
  * The broadcasts area: drafts, sending now (queued until the clock moves)
  * or at a time (to the segment's subscribed contacts, as emails in the
- * outbox), canceling a schedule, duplicating, and the recipients and
- * clicked links of a send. It also seeds `setup.broadcasts`. The model is
- * in broadcasts-store.mjs.
+ * outbox), canceling a queued send or a schedule, duplicating, and the
+ * recipients and clicked links of a send. It also seeds
+ * `setup.broadcasts`. The model is in broadcasts-store.mjs.
  */
 
 const broadcastMissing = () => notFound('Broadcast not found');
@@ -152,14 +153,19 @@ const handlers = {
   'POST /broadcasts/{id}/cancel'(ctx) {
     const { broadcast, error } = broadcastAt(ctx);
     if (error) return error;
-    // Resend's docs: canceling a scheduled broadcast makes it a draft
-    // again (no emails are sent).
-    // unverified: the fake cancels only scheduled broadcasts; Resend's docs
-    // say canceling a queued one makes it `canceled`.
-    if (broadcast.status !== 'scheduled') {
-      return statusError(broadcast, 'canceled', 'scheduled');
+    // The spec: it "Cancels a broadcast that is queued or scheduled.
+    // Canceling a queued broadcast stops it mid-send; emails already sent
+    // are not affected, but no further emails will go out." Every override
+    // first sends what is due, so a queued broadcast still here has sent
+    // nothing: it ends `canceled`. Resend's docs: a canceled scheduled
+    // broadcast is a draft again.
+    if (broadcast.status === 'queued') {
+      cancelQueued(broadcast);
+    } else if (broadcast.status === 'scheduled') {
+      unschedule(broadcast);
+    } else {
+      return statusError(broadcast, 'canceled', 'queued or scheduled');
     }
-    unschedule(broadcast);
     return answer(broadcast);
   },
 
@@ -418,7 +424,7 @@ function addSeeded(account, entry) {
       return 'a scheduled broadcast needs scheduled_at';
     }
     const when = parseScheduledAt(entry.scheduled_at, clock.now(), {
-      maxMs: Number.POSITIVE_INFINITY,
+      maxDays: Number.POSITIVE_INFINITY,
     });
     if (when.error) return `scheduled_at: ${when.error}`;
     scheduledAt = when.at;

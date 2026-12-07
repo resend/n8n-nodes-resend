@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { validationError } from '../errors.mjs';
-import { segmentMembers } from './contacts.mjs';
+import { segmentMembers } from './contact-imports.mjs';
 import {
   checkSegments,
   checkTopics,
@@ -37,8 +37,8 @@ import { fillPlaceholders } from './templates.mjs';
  *
  * Statuses (Resend's docs): `draft`; `scheduled` until its time; `queued`
  * from a send now until the clock moves (`QUEUE_MS`); `sent`; `canceled`
- * when its sender's domain stopped being verified before it went out (or
- * seeded).
+ * when a queued one was canceled, when its sender's domain stopped being
+ * verified before it went out, or when seeded so.
  */
 
 export const BROADCASTS = '/broadcasts';
@@ -58,8 +58,8 @@ export const BOUNCE_TYPES = ['permanent', 'transient', 'undetermined'];
 
 /**
  * How long a broadcast sent now stays `queued`: it goes out once the
- * clock has moved at all, the next time a broadcasts, domains, emails or
- * usage request settles (as domain checks end at a set time).
+ * clock has moved at all, the next time a broadcasts, contacts, domains,
+ * emails or usage request settles (as domain checks end at a set time).
  */
 // unverified: Resend sends a queued broadcast in the background, in a time
 // it doesn't document.
@@ -189,24 +189,26 @@ export function broadcastListView(b) {
 // ---------- who gets it ----------
 
 /**
- * The contacts a send of `broadcast` reaches: its segment's contacts that
- * haven't unsubscribed and, with a topic, that the topic reaches — an
- * `opt_in` topic everyone who didn't opt out, an `opt_out` topic only who
- * opted in (Resend's topic docs). Without a topic, every subscribed
- * contact in the segment ("without checking topic preferences").
+ * The contacts a send of `broadcast` at `at` (ISO) reaches: its segment's
+ * contacts then (imports ended by then included) that haven't unsubscribed
+ * and, with a topic, that the topic reaches — an `opt_in` topic everyone
+ * who didn't opt out, an `opt_out` topic only who opted in (Resend's topic
+ * docs). Without a topic, every subscribed contact in the segment
+ * ("without checking topic preferences").
  */
 // unverified: a contact unsubscribed from everything gets no topic's
 // broadcast either, and a topic deleted since reaches everyone subscribed.
 // unverified: a broadcast to a segment deleted since (or without one) goes
 // out to nobody and still counts as sent, as with an empty segment.
-export function audienceOf(account, broadcast) {
+export function audienceOf(account, broadcast, at) {
   if (broadcast.segment_id === null) return [];
   const { store } = account;
   const topic =
     broadcast.topic_id === null
       ? undefined
       : store.collection(TOPICS).get(broadcast.topic_id);
-  return segmentMembers(account, broadcast.segment_id).filter((contact) => {
+  const members = segmentMembers(account, broadcast.segment_id, Date.parse(at));
+  return members.filter((contact) => {
     if (contact.unsubscribed) return false;
     if (!topic) return true;
     const choice = store
@@ -318,7 +320,7 @@ function emailFor(store, broadcast, contact) {
  * events per recipient, stamped `at`, and the broadcast `sent`.
  */
 function deliver(account, ctx, broadcast, at) {
-  for (const contact of audienceOf(account, broadcast)) {
+  for (const contact of audienceOf(account, broadcast, at)) {
     const email = addToOutbox(account, {
       ...emailFor(account.store, broadcast, contact),
       created_at: at,
@@ -346,7 +348,7 @@ export function prepareSend(ctx, from, scheduledAt) {
   if (sender) return { error: sender };
   if (scheduledAt === undefined) return {};
   const when = parseScheduledAt(scheduledAt, ctx.clock.now(), {
-    maxMs: Number.POSITIVE_INFINITY,
+    maxDays: Number.POSITIVE_INFINITY,
   });
   return when.error ? { error: validationError(when.error) } : { at: when.at };
 }
@@ -374,16 +376,25 @@ export function unschedule(broadcast) {
 }
 
 /**
+ * A queued broadcast stopped for good: `canceled`. The fake sends a queued
+ * broadcast whole when it settles, so one stopped before then sent nothing.
+ */
+export function cancelQueued(broadcast) {
+  broadcast.status = 'canceled';
+  broadcast.deliverAt = null;
+}
+
+/**
  * Sends the account's queued and scheduled broadcasts whose time its clock
  * has passed, oldest first, as of that time: emails created and events
  * stamped then (so, as with `settleEmails`, `account.events` is not in
- * `created_at` order), and `sent_at` set to it. The recipients are the
- * segment's members when it runs. A broadcast whose sender's domain was no
- * longer verified at that time sends nothing and is `canceled`. Every
- * broadcasts, domains and emails override, and `GET /usage`, call it
- * first; an area that reads `account.events` calls it before reading.
- * `ctx` needs `account` and `emit(type, data, { at })`, as an override's
- * has.
+ * `created_at` order), and `sent_at` set to it. A broadcast whose sender's
+ * domain was no longer verified at that time sends nothing and is
+ * `canceled`. Every broadcasts, contacts, domains and emails override, and
+ * `GET /usage`, call it first, so the recipients and the sender are as they
+ * were at that time: a later change to them comes after it. An area that
+ * reads `account.events` calls it before reading. `ctx` needs `account` and
+ * `emit(type, data, { at })`, as an override's has.
  */
 // unverified: what Resend does with a broadcast whose domain stopped being
 // verified before it went out; `canceled` is the documented status that

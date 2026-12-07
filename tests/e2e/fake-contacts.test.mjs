@@ -4,6 +4,7 @@ import { segmentMembers } from '../../e2e/fake/overrides/contacts.mjs';
 import { loadSpec } from '../../e2e/spec/load.mjs';
 
 const { spec } = loadSpec();
+const START = Date.parse('2026-01-15T10:00:00.000Z');
 
 /** A fake with one account, set up with `accountSetup`, and request helpers. */
 function setup(accountSetup) {
@@ -613,6 +614,45 @@ describe('imports', () => {
       status: 'completed',
       counts: { total: 2, created: 1, failed: 1 },
     });
+  });
+
+  it("adds to a broadcast's audience only if it ended by the broadcast's time", async () => {
+    const { call, importCsv, account } = setup({
+      segments: [{ id: SEG_A, name: 'A' }],
+    });
+    // Started at 10:00:00, the import ends at 10:00:20.
+    await importCsv(csv, {
+      column_map: { email: 'Email', first_name: 'First Name' },
+      segments: [{ id: SEG_A }],
+    });
+    const schedule = async (scheduledAt) => {
+      const res = await call('POST', '/broadcasts', {
+        segment_id: SEG_A,
+        from: 'Acme <news@example.com>',
+        subject: 'News',
+        html: '<p>News</p>',
+        send: true,
+        scheduled_at: scheduledAt,
+      });
+      expect(res.status).toBe(201);
+      return res.body.id;
+    };
+    const during = await schedule('2026-01-15T10:00:15.000Z');
+    const after = await schedule('2026-01-15T10:00:30.000Z');
+    expect(segmentMembers(account, SEG_A, START + 15_000)).toEqual([]);
+    account.clock.advance(60_000);
+    // Settled at 10:01: each broadcast sees the import as it was at its time.
+    await call('GET', '/broadcasts');
+    const sentFor = (id) =>
+      account.outbox
+        .filter((email) => email.broadcast_id === id)
+        .map((email) => email.to[0]);
+    expect(sentFor(during)).toEqual([]);
+    expect(sentFor(after)).toEqual(['imp1@example.com', 'imp2@example.com']);
+    expect(segmentMembers(account, SEG_A).map((c) => c.email)).toEqual([
+      'imp1@example.com',
+      'imp2@example.com',
+    ]);
   });
 
   it('rejects a column map that is not JSON', async () => {

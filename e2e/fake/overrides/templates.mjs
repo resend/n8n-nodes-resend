@@ -92,8 +92,10 @@ export function findTemplate(store, idOrAlias) {
 
 /**
  * 422 for the variables we assume Resend refuses: more than its documented
- * maximum, a reserved key (its docs list them), and the rules marked
- * unverified below.
+ * maximum, a reserved key (its docs list them), and, unverified (marked
+ * below), a key that isn't letters, numbers and underscores, a key
+ * declared twice, and a fallback value that doesn't fit the variable's
+ * type.
  */
 function checkVariables(variables = []) {
   if (variables.length > MAX_VARIABLES) {
@@ -117,6 +119,8 @@ function checkVariables(variables = []) {
       return validationError(`The variable "${key}" is declared twice.`);
     }
     seen.add(key);
+    // unverified: that Resend checks a fallback value against the
+    // variable's type, and its wording when it doesn't fit.
     const [fits, wording] = TYPES[type];
     if (fallback_value !== undefined && !fits(fallback_value)) {
       return validationError(

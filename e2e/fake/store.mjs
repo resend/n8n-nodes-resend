@@ -69,9 +69,11 @@
  *   unique_clicks?: number }> }>} [broadcasts] Seeded after contacts:
  *   `segment` and `topic` are ids or names. `status` defaults to `draft`;
  *   `scheduled` needs `scheduled_at` (ISO or natural language, in the
- *   future), which the clock passing sends; `sent_at` defaults to the clock
- *   start. Only a `sent` or `canceled` broadcast takes `recipients` (rows
- *   of `GET /broadcasts/{id}/recipients`; `count` defaults to 1,
+ *   future, with no 30-day limit), which the clock passing sends, and a
+ *   `from` on a domain the account has verified (as a send checks it);
+ *   `sent_at` defaults to the clock start. Only a `sent` or `canceled`
+ *   broadcast takes `recipients` (rows of
+ *   `GET /broadcasts/{id}/recipients`; `count` defaults to 1,
  *   `bounce_type` to `permanent`, `contact_id` to the contact with that
  *   email, if any) and `clicked_links` (`unique_clicks` defaults to
  *   `clicks`), listed in the order given.

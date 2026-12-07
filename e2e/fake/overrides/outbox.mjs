@@ -21,8 +21,8 @@ const SECOND_MS = 1000;
 const MINUTE_MS = 60 * SECOND_MS;
 const HOUR_MS = 60 * MINUTE_MS;
 export const DAY_MS = 24 * HOUR_MS;
-/** How far ahead an email can be scheduled (Resend's scheduling docs). */
-const MAX_SCHEDULE_MS = 30 * DAY_MS;
+/** How many days ahead an email can be scheduled (Resend's scheduling docs). */
+const MAX_SCHEDULE_DAYS = 30;
 
 // ---------- addresses ----------
 
@@ -222,12 +222,16 @@ function readScheduledAt(value, now) {
  * `{ at }` (ISO) or `{ error }` (a 422 message). It takes ISO 8601 and the
  * natural language Resend documents: `in 1 hour`, `in 10 min`,
  * `tomorrow at 9am`, `Friday at 3pm ET`. The time must be ahead, by at
- * most `maxMs`: 30 days for emails (Resend's scheduling docs); broadcasts
+ * most `maxDays` days: 30 for emails (Resend's scheduling docs); broadcasts
  * pass `Infinity`, as their docs give no maximum.
  */
 // unverified: Resend's parser takes more phrasings than these; times
 // without a zone are UTC, and ET, CT, MT and PT are the US zones.
-export function parseScheduledAt(value, now, { maxMs = MAX_SCHEDULE_MS } = {}) {
+export function parseScheduledAt(
+  value,
+  now,
+  { maxDays = MAX_SCHEDULE_DAYS } = {},
+) {
   const at = readScheduledAt(value, now);
   if (at === undefined) {
     return {
@@ -237,8 +241,8 @@ export function parseScheduledAt(value, now, { maxMs = MAX_SCHEDULE_MS } = {}) {
   }
   // unverified: Resend's answer to a time in the past.
   if (at <= now) return { error: 'The `scheduled_at` must be in the future.' };
-  if (at - now > maxMs) {
-    return { error: 'The `scheduled_at` must be within 30 days.' };
+  if (at - now > maxDays * DAY_MS) {
+    return { error: `The \`scheduled_at\` must be within ${maxDays} days.` };
   }
   return { at: new Date(at).toISOString() };
 }

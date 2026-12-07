@@ -298,8 +298,8 @@ const handlers = {
 };
 
 /**
- * Every override first sends the scheduled broadcasts and emails that are
- * due, so reads see their emails.
+ * Every override first sends the queued and scheduled broadcasts and the
+ * scheduled emails that are due, so reads see their emails.
  */
 export const overrides = Object.fromEntries(
   Object.entries(handlers).map(([key, handler]) => [

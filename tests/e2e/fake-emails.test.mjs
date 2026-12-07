@@ -437,8 +437,15 @@ describe('scheduling', () => {
       /future/,
     );
     expect(parseScheduledAt('in 31 days', START).error).toMatch(/30 days/);
-    // Broadcasts lift the 30-day limit; the time must still be ahead.
-    const open = { maxMs: Number.POSITIVE_INFINITY };
+    // The limit is in days and the message names it; broadcasts lift it,
+    // but the time must still be ahead.
+    expect(parseScheduledAt('in 8 days', START, { maxDays: 7 }).error).toBe(
+      'The `scheduled_at` must be within 7 days.',
+    );
+    expect(parseScheduledAt('in 7 days', START, { maxDays: 7 }).at).toBe(
+      '2026-01-22T10:00:00.000Z',
+    );
+    const open = { maxDays: Number.POSITIVE_INFINITY };
     expect(parseScheduledAt('in 31 days', START, open).at).toBe(
       '2026-02-15T10:00:00.000Z',
     );

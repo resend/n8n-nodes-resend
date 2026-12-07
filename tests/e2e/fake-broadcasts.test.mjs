@@ -5,7 +5,8 @@ import { loadSpec } from '../../e2e/spec/load.mjs';
 const { spec } = loadSpec();
 
 const START = Date.parse('2026-01-15T10:00:00.000Z');
-const MINUTE = 60_000;
+const SECOND = 1000;
+const MINUTE = 60 * SECOND;
 const HOUR = 60 * MINUTE;
 const at = (ms) => new Date(START + ms).toISOString();
 const MISSING = '00000000-0000-4000-8000-000000000000';
@@ -610,8 +611,8 @@ describe('scheduling and canceling', () => {
     expect(fake.violations).toEqual([]);
   });
 
-  it('cancels a scheduled broadcast back to a draft, and nothing else', async () => {
-    const { fake, account, call, create, get, send, settle } = setup();
+  it('cancels a scheduled broadcast back to a draft', async () => {
+    const { fake, account, call, create, get, send } = setup();
     const id = await create();
     await send(id, { scheduled_at: '2026-01-15T11:00:00.000Z' });
     const res = await call('POST', `/broadcasts/${id}/cancel`);
@@ -624,23 +625,52 @@ describe('scheduling and canceling', () => {
     expectError(
       await call('POST', `/broadcasts/${id}/cancel`),
       422,
-      /is draft, so it cannot be canceled/,
+      /^The broadcast is draft, so it cannot be canceled\. Only queued or scheduled broadcasts can be canceled\.$/,
     );
     account.clock.advance(2 * HOUR);
     expect((await call('GET', '/emails')).body.data).toEqual([]);
+    // A draft again, so it can be sent again.
+    expect((await send(id)).status).toBe(200);
+    expect(await get(id)).toMatchObject({ status: 'queued' });
+    expect(fake.violations).toEqual([]);
+  });
+
+  it('cancels a queued broadcast for good, before anything went out', async () => {
+    const { fake, account, call, create, get, send, recipients, settle } =
+      setup();
+    const id = await create();
     await send(id);
+    const res = await call('POST', `/broadcasts/${id}/cancel`);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ id, object: 'broadcast' });
+    const canceled = {
+      status: 'canceled',
+      scheduled_at: null,
+      sent_at: null,
+    };
+    expect(await get(id)).toMatchObject(canceled);
+    await settle(HOUR);
+    expect(await get(id)).toMatchObject(canceled);
+    expect(account.outbox).toEqual([]);
+    expect(account.events).toEqual([]);
+    expect((await recipients(id, 'type=sent')).data).toEqual([]);
     expectError(
       await call('POST', `/broadcasts/${id}/cancel`),
       422,
-      /is queued, so it cannot be canceled/,
+      /is canceled, so it cannot be canceled/,
     );
+    expectError(await send(id), 422, /is canceled, so it cannot be sent/);
+    // Once it went out, it is too late to cancel.
+    const sent = await create();
+    await send(sent);
     await settle();
-    expect(await get(id)).toMatchObject({ status: 'sent' });
     expectError(
-      await call('POST', `/broadcasts/${id}/cancel`),
+      await call('POST', `/broadcasts/${sent}/cancel`),
       422,
       /is sent, so it cannot be canceled/,
     );
+    expect(await get(sent)).toMatchObject({ status: 'sent' });
+    expect(account.outbox).toHaveLength(3);
     expect(fake.violations).toEqual([]);
   });
 
@@ -718,6 +748,62 @@ describe('scheduling and canceling', () => {
     account.clock.advance(1);
     expect(await get(id)).toMatchObject({ status: 'canceled', sent_at: null });
     expect(account.outbox).toEqual([]);
+  });
+});
+
+describe('the audience of a send', () => {
+  it('is the contacts as they were when it went out', async () => {
+    const { fake, account, call, create, get, send, settle } = setup();
+    const id = await create();
+    await send(id); // 10:00:00.000, so it goes out at 10:00:00.001
+    account.clock.advance(SECOND);
+    // At 10:00:01 Ada unsubscribes: the contacts area first sends what is
+    // due, so she still gets the broadcast that went out before.
+    const res = await call('PATCH', `/contacts/${ADA}`, { unsubscribed: true });
+    expect(res.status).toBe(200);
+    await settle();
+    expect(await get(id)).toMatchObject({ status: 'sent', sent_at: at(1) });
+    expect(sentTo(account)).toEqual([[ADA_EMAIL], [CY_EMAIL], [DEE_EMAIL]]);
+    expect(account.outbox.map((email) => email.created_at)).toEqual([
+      at(1),
+      at(1),
+      at(1),
+    ]);
+    expect(fake.violations).toEqual([]);
+  });
+
+  it('is not changed by any contacts request made after it was due', async () => {
+    const changes = {
+      'unsubscribe Ada': ['PATCH', `/contacts/${ADA}`, { unsubscribed: true }],
+      'delete Ada': ['DELETE', `/contacts/${ADA}`],
+      'take Ada out of the segment': [
+        'DELETE',
+        `/contacts/${ADA}/segments/${SEG}`,
+      ],
+      'opt Ada out of News': [
+        'PATCH',
+        `/contacts/${ADA}/topics`,
+        [{ id: NEWS, subscription: 'opt_out' }],
+      ],
+      'delete the segment': ['DELETE', `/segments/${SEG}`],
+      'delete the News topic': ['DELETE', `/topics/${NEWS}`],
+      'add Eve to the segment': ['POST', `/contacts/${EVE}/segments/${SEG}`],
+      'add a new contact to the segment': [
+        'POST',
+        '/contacts',
+        { email: 'delivered+new@resend.dev', segments: [{ id: SEG }] },
+      ],
+    };
+    for (const [change, [method, url, body]] of Object.entries(changes)) {
+      const { account, call, create, send, settle } = setup();
+      await send(await create({ topic_id: NEWS }));
+      account.clock.advance(SECOND);
+      const res = await call(method, url, body);
+      expect(res.status, change).toBeLessThan(300);
+      await settle();
+      // Bob unsubscribed and Dee opted out of News before the send.
+      expect(sentTo(account), change).toEqual([[ADA_EMAIL], [CY_EMAIL]]);
+    }
   });
 });
 

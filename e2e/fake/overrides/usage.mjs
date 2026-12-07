@@ -6,10 +6,12 @@ import { createdBetween, DAY_MS } from './outbox.mjs';
 import { RECEIVED } from './receiving.mjs';
 
 /**
- * `GET /usage`: the transactional emails the account sent (broadcasts are
- * marketing email, counted apart) and received today and this month (UTC,
- * on the account clock), against `quota.daily`, and what it stores. Limits
- * without a setting are fixed made-up plan limits.
+ * `GET /usage`: the transactional emails the account sent and received
+ * today and this month (UTC, on the account clock), against
+ * `quota.daily`; the broadcasts it has sent (marketing email, counted
+ * apart, after sending the queued and scheduled ones that are due); and
+ * the contacts, segments and domains it stores. Limits without a setting
+ * are fixed made-up plan limits.
  */
 
 // unverified: plan limits; the fake has no plans.
