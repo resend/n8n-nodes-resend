@@ -46,5 +46,20 @@ jobs:
       - name: Lint
         run: pnpm run lint
 
+      - name: Scan with n8n's community package scanner
+        run: pnpm run scan
+
       - name: Publish to npm with provenance
         run: pnpm publish --provenance --no-git-checks
+
+      - name: Scan the published package (provenance and source checks)
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          for attempt in 1 2 3 4 5 6; do
+            if npm view "n8n-nodes-resend@${version}" version >/dev/null 2>&1; then
+              break
+            fi
+            echo "Waiting for n8n-nodes-resend@${version} on npm (attempt ${attempt})"
+            sleep 20
+          done
+          pnpm exec scan-community-package "n8n-nodes-resend@${version}"

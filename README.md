@@ -162,7 +162,10 @@ cd n8n-nodes-resend
 pnpm install
 pnpm run build
 pnpm run lint
+pnpm run scan
 ```
+
+`pnpm run scan` runs n8n's community package scanner (`@n8n/scan-community-package`), the same check n8n runs when it reviews a new release. CI runs it on every pull request and before publishing, and a release can't be published while it fails.
 
 ## License
 
