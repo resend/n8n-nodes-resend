@@ -13,7 +13,7 @@ const WINDOW_MS = 1000;
  * The limit reported without a configured `rateLimit`: generous, never
  * enforced, and never shown as used up.
  */
-const DEFAULT_PER_SECOND = 1000;
+export const DEFAULT_PER_SECOND = 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_IDEMPOTENCY_KEY = 256;
 

@@ -14,7 +14,8 @@ import { isDeepStrictEqual } from 'node:util';
  * - `any('string' | 'number' | 'boolean' | 'object' | 'array' | 'null')`
  *   checks the type;
  * - `fromStep(step, path)` must equal that value of another step's output
- *   (deep equality), read when the case is checked;
+ *   (deep equality; in a request's query, as text), read when the case is
+ *   checked;
  * - anything else uses `===`.
  */
 
@@ -162,6 +163,14 @@ const isThenable = (value) =>
   (typeof value === 'object' || typeof value === 'function') &&
   typeof value.then === 'function';
 
+/** How a value arrives in a query string: as text (lists item by item). */
+const asQueryValue = (value) =>
+  Array.isArray(value)
+    ? value.map(asQueryValue)
+    : value !== null && typeof value === 'object'
+      ? value
+      : String(value);
+
 /**
  * Walks `expected` against `actual`, pushing mismatches into `out`. A
  * matcher function that returns a promise pushes `{ pending, ... }`, which
@@ -180,7 +189,10 @@ function walk(actual, expected, path, out, context) {
     const resolved = resolveRef(ref, context?.steps);
     if (resolved.error) {
       miss(`${describeRef(ref)}, but ${resolved.error}`);
-    } else if (!isDeepStrictEqual(actual, resolved.value)) {
+      return;
+    }
+    const want = context?.query ? asQueryValue(resolved.value) : resolved.value;
+    if (!isDeepStrictEqual(actual, want)) {
       miss(`${describeRef(ref)} = ${JSON.stringify(resolved.value)}`);
     }
     return;
@@ -311,8 +323,12 @@ function pathMatches(record, path) {
 async function requestDiff(record, spec, context) {
   const diff = [];
   if (spec.query !== undefined) {
+    // A query value is text, so `fromStep` compares it as text there.
     diff.push(
-      ...(await matchAsync(record.query, spec.query, '$.query', context)),
+      ...(await matchAsync(record.query, spec.query, '$.query', {
+        ...context,
+        query: true,
+      })),
     );
   }
   if (spec.body !== undefined) {

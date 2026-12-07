@@ -3,7 +3,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { loadCases } from '../../e2e/runner/cases.mjs';
+import { createFake } from '../../e2e/fake/engine.mjs';
+import { accountSetup, loadCases } from '../../e2e/runner/cases.mjs';
+import { loadSpec } from '../../e2e/spec/load.mjs';
 import { Resend } from '../../nodes/Resend/Resend.node';
 
 const description = new Resend().description;
@@ -233,6 +235,42 @@ describe('loadCases', () => {
     }
   });
 
+  it('rejects top-level keys the runner does not read, naming them', async () => {
+    const sub = mkdtempSync(join(tmpdir(), 'e2e-cases-keys-'));
+    try {
+      writeFileSync(
+        join(sub, 'typo.mjs'),
+        caseSource({
+          ...valid,
+          name: 'typo',
+          fault: [{ match: 'GET /topics', status: 500 }],
+          ratelimit: { perSecond: 1 },
+        }),
+      );
+      writeFileSync(
+        join(sub, 'known.mjs'),
+        caseSource({
+          ...valid,
+          name: 'known',
+          kind: 'workflow',
+          knownIssue: 'pending: x',
+          credential: 'apiKey',
+          faults: [],
+          rateLimit: { perSecond: 2 },
+          quota: { daily: 1 },
+          setup: {},
+        }),
+      );
+      const results = await loadCases(sub, { description });
+      const errorOf = (file) => results.find((r) => r.file === file).error;
+      expect(errorOf('typo.mjs')).toMatch(/unknown case key "fault"/);
+      expect(errorOf('typo.mjs')).toMatch(/unknown case key "ratelimit"/);
+      expect(errorOf('known.mjs')).toBeUndefined();
+    } finally {
+      rmSync(sub, { recursive: true, force: true });
+    }
+  });
+
   it('rejects a fromStep that names a step the case lacks', async () => {
     const sub = mkdtempSync(join(tmpdir(), 'e2e-cases-ref-'));
     const helpers = pathToFileURL(
@@ -256,5 +294,50 @@ describe('loadCases', () => {
     } finally {
       rmSync(sub, { recursive: true, force: true });
     }
+  });
+});
+
+describe('accountSetup', () => {
+  const fake = createFake({ spec: loadSpec().spec });
+  const faults = [{ match: 'GET /topics', status: 500 }];
+
+  it('passes rateLimit, quota and faults from the top level to the account', () => {
+    const account = fake.createAccount(
+      accountSetup({
+        name: 'top',
+        rateLimit: { perSecond: 3 },
+        quota: { daily: 2 },
+        faults,
+        setup: { topics: [{ name: 'News' }] },
+      }),
+    );
+    expect(account.config).toEqual({
+      rateLimit: { perSecond: 3 },
+      quota: { daily: 2 },
+      faults,
+    });
+    expect(account.store.collection('/topics').size).toBe(1);
+  });
+
+  it('passes them from setup too', () => {
+    const account = fake.createAccount(
+      accountSetup({
+        name: 'nested',
+        setup: { rateLimit: { perSecond: 4 }, quota: { daily: 3 }, faults },
+      }),
+    );
+    expect(account.config).toEqual({
+      rateLimit: { perSecond: 4 },
+      quota: { daily: 3 },
+      faults,
+    });
+  });
+
+  it('leaves them unset when the case has none', () => {
+    expect(fake.createAccount(accountSetup({ name: 'none' })).config).toEqual({
+      rateLimit: undefined,
+      quota: undefined,
+      faults: [],
+    });
   });
 });

@@ -499,6 +499,54 @@ describe('fromStep', () => {
     expect(() => fromStep('A', 'id', { item: -1 })).toThrow(/item/);
   });
 
+  it('compares a request query value as a string', async () => {
+    const c = {
+      name: 'query strings',
+      steps: [
+        { name: 'Create topic', resource: 'topics', operation: 'create' },
+        { name: 'Get topic', resource: 'topics', operation: 'get' },
+      ],
+      expect: {
+        requests: [
+          {
+            step: 'Get topic',
+            method: 'GET',
+            path: '/topics/{topic_id}',
+            query: {
+              limit: fromStep('Create topic', 'count'),
+              on: fromStep('Create topic', 'flag'),
+              ids: fromStep('Create topic', 'ids'),
+            },
+            body: { count: fromStep('Create topic', 'count') },
+          },
+        ],
+      },
+    };
+    const execution = {
+      status: 'success',
+      steps: {
+        'Create topic': {
+          items: [{ id: 't1', count: 5, flag: true, ids: [1, 2] }],
+        },
+        'Get topic': { items: [{ id: 't1' }] },
+      },
+    };
+    const run = (query, body) =>
+      checkCase(c, { execution, records: [record({ query, body })] });
+    expect(
+      await run({ limit: '5', on: 'true', ids: ['1', '2'] }, { count: 5 }),
+    ).toEqual([]);
+    const [failure] = await run(
+      { limit: '6', on: 'true', ids: ['1', '2'] },
+      { count: '5' },
+    );
+    // Only the query reads values as strings; the body stays strict.
+    expect(failure.diff.map((d) => d.path)).toEqual([
+      '$.query.limit',
+      '$.body.count',
+    ]);
+  });
+
   it('reads other steps in expect.steps and in expect.requests', async () => {
     const c = {
       name: 'cross-step',

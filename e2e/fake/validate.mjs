@@ -236,11 +236,45 @@ export function createValidator(spec) {
       return ajv.compile(closeSchema(schema));
     });
 
+  /**
+   * Query values as the schema sees them: an array parameter of style
+   * `form` is one comma-separated value with `explode: false` (a repeated
+   * key is then a `style` violation) and a repeated key otherwise.
+   */
+  const deserializeQuery = (operation, values) => {
+    const out = { ...(values ?? {}) };
+    const violations = [];
+    for (const param of parameters(operation, 'query')) {
+      const value = out[param.name];
+      const style = param.style ?? 'form';
+      if (value === undefined || style !== 'form') continue;
+      if (resolve(param.schema ?? {}, spec).type !== 'array') continue;
+      if (param.explode ?? true) {
+        out[param.name] = [value].flat();
+      } else if (Array.isArray(value)) {
+        violations.push({
+          where: 'query',
+          pointer: `/${param.name}`,
+          rule: 'style',
+          message: `"${param.name}" must be one comma-separated value, not a repeated key`,
+        });
+        out[param.name] = value.flatMap((v) => String(v).split(','));
+      } else {
+        out[param.name] = String(value).split(',');
+      }
+    }
+    return { values: out, violations };
+  };
+
   const checkParams = (operation, location, where, values) => {
     const validate = paramValidator(operation, location);
     // Coercion rewrites values in place, so work on a copy.
-    if (validate({ ...(values ?? {}) })) return [];
-    return toViolations(where, validate.errors);
+    const { values: read, violations } =
+      location === 'query'
+        ? deserializeQuery(operation, values)
+        : { values: { ...(values ?? {}) }, violations: [] };
+    if (validate(read)) return violations;
+    return [...violations, ...toViolations(where, validate.errors)];
   };
 
   const checkBody = (operation, body, contentType) => {

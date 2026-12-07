@@ -149,6 +149,43 @@
       },
       "reason": "Resend also takes the topics as a bare array, as its docs' cURL example sends them; the node sends that form, and the #219 run against the real API passed with it.",
       "link": "https://resend.com/docs/api-reference/contacts/update-contact-topics"
+    },
+    {
+      "op": "add",
+      "path": "/paths/~1emails~1{email_id}/patch/requestBody",
+      "value": {
+        "required": true,
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/UpdateEmailOptions" }
+          }
+        }
+      },
+      "reason": "Email > Update sends PATCH /emails/{email_id} with { scheduled_at }, the body Resend documents for rescheduling; the pinned spec has the UpdateEmailOptions schema but declares no request body.",
+      "link": "https://resend.com/docs/api-reference/emails/update-email"
+    },
+    {
+      "op": "add",
+      "path": "/paths/~1emails~1receiving~1{email_id}/get/parameters/1",
+      "value": {
+        "name": "html_format",
+        "in": "query",
+        "required": false,
+        "schema": { "type": "string", "enum": ["data_uri", "cid"] },
+        "description": "How inline images appear in html: data URIs (the default) or the original cid: references."
+      },
+      "reason": "Receiving Email > Get sends html_format, which Resend documents (data_uri or cid) but the pinned spec does not list.",
+      "link": "https://resend.com/docs/api-reference/emails/retrieve-received-email"
+    },
+    {
+      "op": "merge",
+      "path": "/components/schemas/Email/properties",
+      "value": {
+        "html": { "type": ["string", "null"] },
+        "text": { "type": ["string", "null"] }
+      },
+      "reason": "Resend answers null for the body an email was sent without (its retrieve example has \"text\": null); the pinned spec types html and text as strings only.",
+      "link": "https://resend.com/docs/api-reference/emails/retrieve-email"
     }
   ]
 }

@@ -279,6 +279,13 @@ export function createFake({
     ) {
       throw new Error('rateLimit.perSecond must be a positive integer');
     }
+    const daily = setup.quota?.daily;
+    if (
+      setup.quota !== undefined &&
+      !(isObject(setup.quota) && Number.isInteger(daily) && daily >= 0)
+    ) {
+      throw new Error('quota.daily must be a whole number of emails');
+    }
     for (const fault of setup.faults ?? []) checkFault(fault, routes);
     const account = {
       id: newId(),
@@ -491,6 +498,8 @@ export function createFake({
     const { account } = entry;
     record.accountId = account.id;
     record.step = entry.step;
+    /** When the account got the request: a log's `created_at`. */
+    record.at = account.clock.iso();
 
     const matched = matchRoute(routes, req.method, record.path);
     if (!matched) return notFound('Route not found');
@@ -580,6 +589,8 @@ export function createFake({
     }
     const record = {
       seq: ++seq,
+      /** The request's id as a log entry (`GET /logs`). */
+      logId: randomUUID(),
       accountId: null,
       step: undefined,
       key: undefined,

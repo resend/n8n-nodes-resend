@@ -20,6 +20,19 @@ import { inputNodeName, TRIGGER_NAME } from './workflow.mjs';
 const KINDS = ['workflow', 'server'];
 const CREDENTIALS = ['apiKey', 'oAuth2'];
 const SETUP_KEYS = new Set(setupKeys);
+/** The top-level keys a case may have; any other is a typo. */
+const CASE_KEYS = new Set([
+  'name',
+  'kind',
+  'knownIssue',
+  'credential',
+  'nodeVersion',
+  'setup',
+  ...ENGINE_SETUP_KEYS,
+  'steps',
+  'run',
+  'expect',
+]);
 
 function listFiles(dir) {
   const out = [];
@@ -167,10 +180,28 @@ function validateSetup(c) {
   return problems;
 }
 
+/**
+ * What `fake.createAccount` gets for a case: its `setup`, with the engine
+ * keys (`rateLimit`, `quota`, `faults`) from the top level or from `setup`
+ * (`validateCase` rejects a key set in both).
+ */
+export function accountSetup(c) {
+  const setup = { ...(c.setup ?? {}) };
+  for (const key of ENGINE_SETUP_KEYS) setup[key] = c[key] ?? c.setup?.[key];
+  return setup;
+}
+
 /** Every problem with a case, as messages; `[]` when it is valid. */
 export function validateCase(c, operationsAt) {
   if (!isObject(c)) return ['the default export is not a case object'];
   const problems = [];
+  for (const key of Object.keys(c)) {
+    if (!CASE_KEYS.has(key)) {
+      problems.push(
+        `unknown case key ${quote(key)} (known: ${[...CASE_KEYS].join(', ')})`,
+      );
+    }
+  }
   if (typeof c.name !== 'string' || c.name === '') {
     problems.push('the case has no name');
   }

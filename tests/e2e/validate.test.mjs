@@ -148,6 +148,40 @@ describe('validateRequest', () => {
     ]);
   });
 
+  it('reads form arrays (explode false) from one comma-separated value', () => {
+    const metrics = op('GET /emails/metrics');
+    const check = (query) => validator.validateRequest(metrics, { query });
+    expect(check({ metrics: 'sent,delivered', dimensions: 'period' })).toEqual(
+      [],
+    );
+    expect(check({ metrics: 'sent' })).toEqual([]);
+    expect(check({ metrics: 'sent,bogus' })).toEqual([
+      expect.objectContaining({
+        where: 'query',
+        pointer: '/metrics/1',
+        rule: 'enum',
+      }),
+    ]);
+    // Repeating the key is the exploded style, which the spec doesn't use.
+    expect(check({ metrics: ['sent', 'delivered'] })).toEqual([
+      expect.objectContaining({
+        where: 'query',
+        pointer: '/metrics',
+        rule: 'style',
+      }),
+    ]);
+    const received = op('GET /emails/receiving');
+    const to = Array.from({ length: 21 }, (_, i) => `x${i}@example.com`);
+    expect(
+      validator.validateRequest(received, {
+        query: { to: to.slice(0, 20).join(',') },
+      }),
+    ).toEqual([]);
+    expect(
+      validator.validateRequest(received, { query: { to: to.join(',') } }),
+    ).toEqual([expect.objectContaining({ pointer: '/to', rule: 'maxItems' })]);
+  });
+
   it('validates path params', () => {
     const get = op('GET /domains/{domain_id}');
     expect(

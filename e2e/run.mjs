@@ -18,7 +18,7 @@ import { join } from 'node:path';
 import { createFake } from './fake/engine.mjs';
 import { listen } from './fake/server.mjs';
 import { failingBlocked, summarizeBlocked } from './runner/blocked.mjs';
-import { loadCases } from './runner/cases.mjs';
+import { accountSetup, loadCases } from './runner/cases.mjs';
 import { readExecution, waitForPublished } from './runner/executions.mjs';
 import { checkCase } from './runner/expect.mjs';
 import {
@@ -203,13 +203,7 @@ function prepareCase(fake, entry, ci) {
   }
   let account;
   try {
-    // `rateLimit`, `quota` and `faults` may sit at the top level or in setup.
-    account = fake.createAccount({
-      ...(c.setup ?? {}),
-      rateLimit: c.rateLimit ?? c.setup?.rateLimit,
-      quota: c.quota ?? c.setup?.quota,
-      faults: c.faults ?? c.setup?.faults,
-    });
+    account = fake.createAccount(accountSetup(c));
   } catch (error) {
     return caseError(`the fake rejected the case setup: ${error.message}`);
   }

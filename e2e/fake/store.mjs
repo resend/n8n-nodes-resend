@@ -9,7 +9,8 @@
  * account clock's start.
  *
  * @typedef {object} Setup
- * @property {{ daily?: number }} [quota] Emails per day (Task 10).
+ * @property {{ daily: number }} [quota] Emails the account may send per UTC
+ *   day of its clock; past it a send gets 429 `daily_quota_exceeded`.
  * @property {{ perSecond: number }} [rateLimit] Enforced request rate.
  * @property {object[]} [faults] Misbehavior for matching requests (hooks.mjs).
  * @property {Array<{ id?: string, key: string, type: 'string' | 'number',
@@ -29,6 +30,17 @@
  * @property {Array<{ id?: string, email: string,
  *   origin?: 'bounce' | 'complaint' | 'manual', source_id?: string }>}
  *   [suppressions] `origin` defaults to `manual`.
+ * @property {Array<{ id?: string, from: string, to: string | string[],
+ *   subject?: string, html?: string, text?: string, cc?: string[],
+ *   bcc?: string[], reply_to?: string[], received_for?: string[],
+ *   headers?: Record<string, string>, message_id?: string,
+ *   created_at?: string, attachments?: Array<{ id?: string,
+ *   filename: string, content?: string, content_type?: string,
+ *   content_id?: string, content_disposition?: 'inline' | 'attachment',
+ *   size?: number }> }>} [received] Inbound emails (`GET /emails/receiving`),
+ *   in any order (lists sort by `created_at`). Ids are UUIDs; attachment
+ *   `content` is base64; a `cid:` image in `html` with a matching
+ *   `content_id` becomes a data URI unless `html_format=cid`.
  */
 
 /** The `Setup` keys `createAccount` handles itself; areas seed the rest. */
