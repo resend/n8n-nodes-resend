@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { fakeError } from '../errors.mjs';
+import { canSendFrom, findDomainByName } from './domains-store.mjs';
 
 /**
  * Sent emails, shared by every area that sends one (emails, batches,
@@ -15,10 +16,6 @@ import { fakeError } from '../errors.mjs';
  * content_disposition, content_id?, path? }` with its bytes in a hidden
  * `content`. `emitEmailEvents` then plays what happens to the email.
  */
-
-/** The domain a new account may send from until its setup lists domains. */
-export const DEFAULT_SENDER_DOMAIN = 'example.com';
-export const DOMAINS = '/domains';
 
 const SECOND_MS = 1000;
 const MINUTE_MS = 60 * SECOND_MS;
@@ -62,23 +59,15 @@ export const recipients = (value) =>
   value === undefined || value === null ? [] : [value].flat();
 
 /**
- * Whether the account may send from `from`: a domain the account has
- * stored decides by its status; otherwise only the default sender domain
- * (`example.com`, unless the case's setup listed domains) may send.
+ * Whether the account may send from `from`: only from a domain it has
+ * stored whose sending records are verified as of its clock
+ * (`canSendFrom` in domains-store.mjs). Every account has a verified
+ * `example.com` unless its setup lists `domains`.
  */
 export function isVerifiedSender(account, from) {
-  const domain = domainOf(from);
-  if (!domain) return false;
-  const stored = account.store.find(
-    DOMAINS,
-    (d) => typeof d?.name === 'string' && d.name.toLowerCase() === domain,
-  );
-  if (stored) return stored.status === 'verified';
-  const fallback =
-    'defaultSenderDomain' in account
-      ? account.defaultSenderDomain
-      : DEFAULT_SENDER_DOMAIN;
-  return domain === fallback;
+  const name = domainOf(from);
+  const domain = name && findDomainByName(account.store, name);
+  return domain ? canSendFrom(domain, account.clock.now()) : false;
 }
 
 // ---------- scheduling ----------

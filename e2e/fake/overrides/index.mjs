@@ -1,5 +1,6 @@
 import { ENGINE_SETUP_KEYS } from '../store.mjs';
 import * as contacts from './contacts.mjs';
+import * as domains from './domains.mjs';
 import * as emails from './emails.mjs';
 import * as logs from './logs.mjs';
 import * as receiving from './receiving.mjs';
@@ -11,7 +12,7 @@ import * as usage from './usage.mjs';
  * new account from its case's `setup`, with `setupKeys`, the `setup` keys
  * that seed handles (see `Setup` in store.mjs).
  */
-const AREAS = { contacts, emails, receiving, logs, usage };
+const AREAS = { contacts, domains, emails, receiving, logs, usage };
 
 /**
  * The areas' overrides, seeders and setup keys, merged. Two areas may not

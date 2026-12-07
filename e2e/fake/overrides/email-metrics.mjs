@@ -1,8 +1,8 @@
 import { validationError } from '../errors.mjs';
 import { reply } from './contacts-store.mjs';
+import { DOMAINS } from './domains-store.mjs';
 import {
   DAY_MS,
-  DOMAINS,
   domainOf,
   listOf,
   readDateBound,

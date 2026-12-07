@@ -180,18 +180,20 @@ describe('POST /emails', () => {
   });
 
   it('answers 403 for a sender domain the account has not verified', async () => {
-    const { account, send } = setup();
+    const { send } = setup();
     const res = await send({ from: 'Acme <me@acme.test>' });
     expectError(res, 403, 'validation_error');
     expect(res.body.message).toMatch(/The acme\.test domain is not verified/);
-    account.store
-      .collection('/domains')
-      .set('d1', { id: 'd1', name: 'acme.test', status: 'verified' });
-    expect((await send({ from: 'Acme <me@acme.test>' })).status).toBe(200);
-    account.store
-      .collection('/domains')
-      .set('d2', { id: 'd2', name: 'example.com', status: 'pending' });
-    expect((await send()).status).toBe(403);
+    const listed = setup({
+      domains: [
+        { name: 'acme.test' },
+        { name: 'example.com', status: 'pending' },
+      ],
+    });
+    expect((await listed.send({ from: 'Acme <me@acme.test>' })).status).toBe(
+      200,
+    );
+    expect((await listed.send()).status).toBe(403);
   });
 
   it('isVerifiedSender: example.com unless the setup lists domains', () => {
@@ -201,9 +203,10 @@ describe('POST /emails', () => {
     expect(isVerifiedSender(plain, 'a@EXAMPLE.com')).toBe(true);
     expect(isVerifiedSender(plain, 'a@mail.example.com')).toBe(false);
     expect(isVerifiedSender(plain, 'not an address')).toBe(false);
-    // Task 11 seeds `setup.domains`; listing any turns the default off.
-    const listed = { ...plain, defaultSenderDomain: null };
+    // Listing domains in the setup replaces the default one.
+    const listed = fake.createAccount({ domains: [{ name: 'acme.test' }] });
     expect(isVerifiedSender(listed, 'a@example.com')).toBe(false);
+    expect(isVerifiedSender(listed, 'a@acme.test')).toBe(true);
   });
 
   it('fills from, subject and html from a template and renders variables', async () => {
@@ -1248,7 +1251,8 @@ describe('GET /usage', () => {
       },
       contacts: { used: 2 },
       segments: { used: 0 },
-      domains: { used: 0 },
+      // The verified example.com every account starts with.
+      domains: { used: 1 },
       rate_limit: { limit: 10 },
     });
     expect(fake.violations).toEqual([]);

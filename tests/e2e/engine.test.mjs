@@ -186,13 +186,14 @@ describe('CRUD', () => {
   });
 
   it('runs an action on its parent, 404 when missing', async () => {
-    const { call } = setup();
+    // Without the domains area's overrides, so the generic handler answers.
+    const { call } = setup({ overrides: {} });
     expectError(
       await call('POST', '/domains/missing/verify'),
       404,
       'not_found',
     );
-    const domain = await call('POST', '/domains', { name: 'a.com' });
+    const domain = await call('POST', '/domains', { name: 'a.example.com' });
     const verified = await call('POST', `/domains/${domain.body.id}/verify`);
     expect(verified.status).toBe(200);
     expect(verified.body.id).toBe(domain.body.id);

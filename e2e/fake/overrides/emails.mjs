@@ -6,7 +6,6 @@ import {
   addToOutbox,
   attachmentView,
   DAY_MS,
-  DEFAULT_SENDER_DOMAIN,
   domainOf,
   emitEmailEvents,
   findEmail,
@@ -377,12 +376,9 @@ export const overrides = Object.fromEntries(
 export const setupKeys = ['received'];
 
 /**
- * Seeds a new account: `setup.received` (see receiving.mjs), and the
- * sender domain it may use without a domain of its own — `example.com`,
- * unless the setup lists `domains` (Task 11), which then decide alone.
+ * Seeds `setup.received` (see receiving.mjs). The sender domains come
+ * from the domains area's seed.
  */
 export function seed(account, setup) {
-  account.defaultSenderDomain =
-    setup.domains === undefined ? DEFAULT_SENDER_DOMAIN : null;
   seedReceived(account, setup.received);
 }

@@ -30,6 +30,20 @@
  * @property {Array<{ id?: string, email: string,
  *   origin?: 'bounce' | 'complaint' | 'manual', source_id?: string }>}
  *   [suppressions] `origin` defaults to `manual`.
+ * @property {Array<{ id?: string, name: string,
+ *   status?: 'verified' | 'not_started' | 'pending' | 'failed',
+ *   dnsOk?: boolean,
+ *   region?: 'us-east-1' | 'eu-west-1' | 'sa-east-1' | 'ap-northeast-1',
+ *   capabilities?: { sending?: 'enabled' | 'disabled',
+ *   receiving?: 'enabled' | 'disabled' }, open_tracking?: boolean,
+ *   click_tracking?: boolean, tls?: 'opportunistic' | 'enforced',
+ *   tracking_subdomain?: string, custom_return_path?: string }>} [domains]
+ *   The account's domains, exactly these; without the key, a verified
+ *   `example.com`. `status` (default `verified`) is every record's;
+ *   `pending` means a check is running, which ends 60 s into the clock.
+ *   `dnsOk` (default true) is whether the domain's DNS has its records:
+ *   it decides how a verify ends (`verified` or `failed`). Names are
+ *   unique, ignoring case; the other fields default as on create.
  * @property {Array<{ id?: string, from: string, to: string | string[],
  *   subject?: string, html?: string, text?: string, cc?: string[],
  *   bcc?: string[], reply_to?: string[], received_for?: string[],
