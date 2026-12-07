@@ -10,6 +10,8 @@ import { fakeError, notFound, validationError } from './errors.mjs';
  *   the clock of the bearer key's account.
  * - `POST /__fake/blocked` `{ host, url, source }` (no key) appends to
  *   `fake.blocked`.
+ * - `POST /__fake/hello` `{ pid, argv0, script }` (no key) appends to
+ *   `fake.hellos`: a process announcing that it loaded the preload.
  */
 
 const CONTROL_PREFIX = '/__fake/';
@@ -52,11 +54,28 @@ function blockedControl(fake, body) {
   return ok({ recorded: true });
 }
 
+function helloControl(fake, body) {
+  const { pid, argv0, script } = body;
+  if (!Number.isInteger(pid) || pid <= 0) {
+    return validationError('`pid` must be a positive integer');
+  }
+  fake.hellos.push({
+    pid,
+    argv0: typeof argv0 === 'string' ? argv0 : null,
+    script: typeof script === 'string' ? script : null,
+  });
+  return ok({ recorded: true });
+}
+
+const CONTROL_ROUTES = new Set([
+  'POST /__fake/clock',
+  'POST /__fake/blocked',
+  'POST /__fake/hello',
+]);
+
 function control(fake, req, path, buffer) {
   const route = `${req.method} ${path}`;
-  if (route !== 'POST /__fake/clock' && route !== 'POST /__fake/blocked') {
-    return notFound('Route not found');
-  }
+  if (!CONTROL_ROUTES.has(route)) return notFound('Route not found');
   let body;
   try {
     body = buffer.length > 0 ? JSON.parse(buffer.toString('utf8')) : {};
@@ -66,9 +85,9 @@ function control(fake, req, path, buffer) {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) {
     return validationError('The request body must be a JSON object');
   }
-  return path === '/__fake/clock'
-    ? clockControl(fake, req, body)
-    : blockedControl(fake, body);
+  if (path === '/__fake/clock') return clockControl(fake, req, body);
+  if (path === '/__fake/hello') return helloControl(fake, body);
+  return blockedControl(fake, body);
 }
 
 function send(res, { status, headers = {}, body }) {

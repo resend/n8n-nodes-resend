@@ -42,6 +42,7 @@ describe.skipIf(process.env.E2E_INT !== '1')('e2e runner', () => {
     expect(report.cases.map((c) => c.status)).toEqual(['passed']);
     expect(report.blockedHosts.filter((b) => b.source === 'node')).toEqual([]);
     expect(report.durationMs).toBeLessThan(15000);
+    expect(report.preload).toMatchObject({ main: true, taskRunner: true });
   }, 240000);
 
   it('n8n crash mid-run writes report', () => {
@@ -54,6 +55,7 @@ describe.skipIf(process.env.E2E_INT !== '1')('e2e runner', () => {
     expect(existsSync(file)).toBe(true);
     const written = JSON.parse(readFileSync(file, 'utf8'));
     expect(written.cases.some((c) => c.status === 'not-run')).toBe(true);
-    expect(written.error).toMatch(/n8n/);
+    expect(written.error).toMatch(/n8n exited/);
+    expect(written.error).toContain('n8n-server.log');
   }, 240000);
 });

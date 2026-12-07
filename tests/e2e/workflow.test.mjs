@@ -46,6 +46,21 @@ describe('buildCaseWorkflow', () => {
     ).toBe(resendNodes.length);
   });
 
+  it('uses the credential name it is given', () => {
+    const named = buildCaseWorkflow(topicsCrud, {
+      id: 'e2eCase000000003',
+      credentialIdFor: (step) => ({
+        id: `id-${step}`,
+        name: `e2e 0.0 ${step}`,
+      }),
+      latestVersion,
+    });
+    const node = named.nodes.find((n) => n.name === 'Create topic');
+    expect(node.credentials).toEqual({
+      resendApi: { id: 'id-Create topic', name: 'e2e 0.0 Create topic' },
+    });
+  });
+
   it('chains the nodes in step order', () => {
     const order = [wf.nodes[0].name];
     let current = order[0];

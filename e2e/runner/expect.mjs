@@ -65,44 +65,118 @@ const keyPath = (path, key) =>
     ? `${path}.${key}`
     : `${path}[${JSON.stringify(key)}]`;
 
-/** Every mismatch as `{ path, expected, actual }`; `[]` when it matches. */
-export function match(actual, expected, path = '$') {
-  const miss = (detail) => [
-    { path, expected: detail ?? describeExpected(expected), actual },
-  ];
-  if (isAbsent(expected)) return actual === undefined ? [] : miss();
+const isThenable = (value) =>
+  value !== null &&
+  (typeof value === 'object' || typeof value === 'function') &&
+  typeof value.then === 'function';
+
+/**
+ * Walks `expected` against `actual`, pushing mismatches into `out`. A
+ * matcher function that returns a promise pushes `{ pending, ... }`, which
+ * `match` and `matchAsync` settle.
+ */
+function walk(actual, expected, path, out) {
+  const miss = (detail) =>
+    out.push({ path, expected: detail ?? describeExpected(expected), actual });
+  if (isAbsent(expected)) {
+    if (actual !== undefined) miss();
+    return;
+  }
   if (typeof expected === 'function') {
+    let result;
     try {
-      return expected(actual) === true ? [] : miss();
+      result = expected(actual);
     } catch (error) {
-      return miss(`${describeExpected(expected)} threw: ${error?.message}`);
+      miss(`${describeExpected(expected)} threw: ${error?.message}`);
+      return;
     }
+    if (isThenable(result)) {
+      out.push({ pending: result, path, expected, actual });
+    } else if (result !== true) {
+      miss();
+    }
+    return;
   }
   if (expected instanceof RegExp) {
     expected.lastIndex = 0;
-    return typeof actual === 'string' && expected.test(actual) ? [] : miss();
+    if (typeof actual !== 'string' || !expected.test(actual)) miss();
+    return;
   }
   if (Array.isArray(expected)) {
     if (!Array.isArray(actual) || actual.length !== expected.length) {
-      return miss();
+      miss();
+      return;
     }
-    return expected.flatMap((item, i) =>
-      match(actual[i], item, `${path}[${i}]`),
-    );
+    expected.forEach((item, i) => {
+      walk(actual[i], item, `${path}[${i}]`, out);
+    });
+    return;
   }
   if (isPlainObject(expected)) {
-    if (!isPlainObject(actual)) return miss();
-    return Object.entries(expected).flatMap(([key, value]) => {
+    if (!isPlainObject(actual)) {
+      miss();
+      return;
+    }
+    for (const [key, value] of Object.entries(expected)) {
       const at = keyPath(path, key);
       if (isAbsent(value)) {
-        return Object.hasOwn(actual, key)
-          ? [{ path: at, expected: 'absent', actual: actual[key] }]
-          : [];
+        if (Object.hasOwn(actual, key)) {
+          out.push({ path: at, expected: 'absent', actual: actual[key] });
+        }
+      } else {
+        walk(actual[key], value, at, out);
       }
-      return match(actual[key], value, at);
-    });
+    }
+    return;
   }
-  return actual === expected ? [] : miss();
+  if (actual !== expected) miss();
+}
+
+/**
+ * Every mismatch as `{ path, expected, actual }`; `[]` when it matches.
+ * A matcher that returns a promise is a mismatch here (its rejection is
+ * caught); `matchAsync` awaits it instead.
+ */
+export function match(actual, expected, path = '$') {
+  const out = [];
+  walk(actual, expected, path, out);
+  return out.map((m) => {
+    if (!m.pending) return m;
+    m.pending.then(
+      () => {},
+      () => {},
+    );
+    return {
+      path: m.path,
+      expected: `${describeExpected(m.expected)} returned a promise; match() needs a synchronous matcher`,
+      actual: m.actual,
+    };
+  });
+}
+
+/** `match`, awaiting matcher functions that return a promise. */
+export async function matchAsync(actual, expected, path = '$') {
+  const out = [];
+  walk(actual, expected, path, out);
+  const settled = await Promise.all(
+    out.map(async (m) => {
+      if (!m.pending) return m;
+      const name = describeExpected(m.expected);
+      try {
+        const result = await m.pending;
+        return result === true
+          ? undefined
+          : { path: m.path, expected: name, actual: m.actual };
+      } catch (error) {
+        return {
+          path: m.path,
+          expected: `${name} threw: ${error?.message}`,
+          actual: m.actual,
+        };
+      }
+    }),
+  );
+  return settled.filter(Boolean);
 }
 
 const isAssertion = (error) =>
@@ -130,16 +204,22 @@ function pathMatches(record, path) {
 }
 
 /** The mismatches of a record against an expected request's matchers. */
-function requestDiff(record, spec) {
+async function requestDiff(record, spec) {
   const diff = [];
   if (spec.query !== undefined) {
-    diff.push(...match(record.query, spec.query, '$.query'));
+    diff.push(...(await matchAsync(record.query, spec.query, '$.query')));
   }
   if (spec.body !== undefined) {
-    diff.push(...match(record.body, spec.body, '$.body'));
+    diff.push(...(await matchAsync(record.body, spec.body, '$.body')));
   }
   if (spec.headers !== undefined) {
-    diff.push(...match(record.headers, lowerKeys(spec.headers), '$.headers'));
+    diff.push(
+      ...(await matchAsync(
+        record.headers,
+        lowerKeys(spec.headers),
+        '$.headers',
+      )),
+    );
   }
   return diff;
 }
@@ -147,7 +227,7 @@ function requestDiff(record, spec) {
 const describeRequest = (spec) =>
   `${spec.method} ${spec.path}${spec.step ? ` (step "${spec.step}")` : ''}`;
 
-function checkRequests(c, records) {
+async function checkRequests(c, records) {
   const failures = [];
   for (const spec of c.expect?.requests ?? []) {
     const candidates = records.filter(
@@ -156,10 +236,10 @@ function checkRequests(c, records) {
         r.method === spec.method.toUpperCase() &&
         pathMatches(r, spec.path),
     );
-    const scored = candidates.map((record) => ({
-      record,
-      diff: requestDiff(record, spec),
-    }));
+    const scored = [];
+    for (const record of candidates) {
+      scored.push({ record, diff: await requestDiff(record, spec) });
+    }
     const full = scored.filter((s) => s.diff.length === 0);
     const closest = [...scored].sort((a, b) => a.diff.length - b.diff.length);
     if (spec.count !== undefined) {
@@ -196,103 +276,161 @@ const errorView = (error) => ({
   itemIndex: error.itemIndex,
 });
 
-function checkSteps(c, execution, records) {
-  const failures = [];
-  const lastRequestOf = (step) => records.filter((r) => r.step === step).at(-1);
-  for (const step of c.steps ?? []) {
-    const result = execution.steps?.[step.name];
-    const want = c.expect?.steps?.[step.name];
-    const request = lastRequestOf(step.name);
-    if (!result) {
-      if (want) {
-        failures.push({
-          kind: 'step-error',
-          step: step.name,
-          message: 'the step did not run',
-        });
-      }
-      continue;
+const describeError = (error) =>
+  `${error.message}${error.httpCode ? ` (HTTP ${error.httpCode})` : ''}${error.description ? ` — ${error.description}` : ''}`;
+
+/** Why a step has no run data, from the nodes before it. */
+function didNotRunHint(c, index, runData) {
+  const step = c.steps[index];
+  const input = runData[`${step.name} input`];
+  if (input?.error) return ` (its input node failed: ${input.error.message})`;
+  for (let i = index - 1; i >= 0; i--) {
+    const before = c.steps[i];
+    const result = runData[before.name];
+    if (!result) continue;
+    if (result.error) return ` (after "${before.name}" failed)`;
+    if (result.items.length === 0) {
+      return ` ("${before.name}" output no items, so nothing ran after it)`;
     }
-    const { error, items = [] } = result;
-    if (error && !want?.error) {
+    return '';
+  }
+  return '';
+}
+
+async function checkStep(step, result, want, request) {
+  const failures = [];
+  const { error, items = [] } = result;
+  if (error && !want?.error) {
+    failures.push({
+      kind: 'step-error',
+      step: step.name,
+      message: `unexpected error: ${describeError(error)}`,
+      request,
+    });
+  }
+  if (want?.error) {
+    if (!error) {
       failures.push({
         kind: 'step-error',
         step: step.name,
-        message: `unexpected error: ${error.message}${error.httpCode ? ` (HTTP ${error.httpCode})` : ''}${error.description ? ` — ${error.description}` : ''}`,
+        message: 'expected an error, but the step succeeded',
+        diff: [
+          {
+            path: '$.error',
+            expected: describeExpected(want.error),
+            actual: undefined,
+          },
+        ],
         request,
       });
-    }
-    if (want?.error) {
-      if (!error) {
+    } else {
+      const diff = await matchAsync(errorView(error), want.error, '$.error');
+      if (diff.length) {
         failures.push({
           kind: 'step-error',
           step: step.name,
-          message: 'expected an error, but the step succeeded',
-          diff: [
-            {
-              path: '$.error',
-              expected: describeExpected(want.error),
-              actual: undefined,
-            },
-          ],
-          request,
-        });
-      } else {
-        const diff = match(errorView(error), want.error, '$.error');
-        if (diff.length) {
-          failures.push({
-            kind: 'step-error',
-            step: step.name,
-            message: `the error differs: ${error.message}`,
-            diff,
-            request,
-          });
-        }
-      }
-    }
-    if (want?.items !== undefined && items.length !== want.items) {
-      failures.push({
-        kind: 'step-output',
-        step: step.name,
-        message: `expected ${want.items} item(s), got ${items.length}`,
-        diff: [{ path: '$.items', expected: want.items, actual: items.length }],
-        request,
-      });
-    }
-    if (want?.json !== undefined) {
-      // An array checks every item; anything else checks the first item.
-      const actual = Array.isArray(want.json) ? items : items[0];
-      const diff = match(actual, want.json);
-      if (diff.length) {
-        failures.push({
-          kind: 'step-output',
-          step: step.name,
-          message: `the output differs at ${diff.map((d) => d.path).join(', ')}`,
+          message: `the error differs: ${error.message}`,
           diff,
           request,
         });
       }
     }
   }
-  const stepFailed = failures.some((f) => f.kind === 'step-error');
-  if (
-    !stepFailed &&
-    execution.status !== 'success' &&
-    execution.error &&
-    !Object.values(execution.steps ?? {}).some((s) => s.error)
-  ) {
+  if (want?.items !== undefined && items.length !== want.items) {
     failures.push({
-      kind: 'step-error',
-      message: `the execution failed: ${execution.error.message}`,
+      kind: 'step-output',
+      step: step.name,
+      message: `expected ${want.items} item(s), got ${items.length}`,
+      diff: [{ path: '$.items', expected: want.items, actual: items.length }],
+      request,
     });
+  }
+  if (want?.json !== undefined) {
+    // An array checks every item; anything else checks the first item.
+    const actual = Array.isArray(want.json) ? items : items[0];
+    const diff = await matchAsync(actual, want.json);
+    if (diff.length) {
+      failures.push({
+        kind: 'step-output',
+        step: step.name,
+        message: `the output differs at ${diff.map((d) => d.path).join(', ')}`,
+        diff,
+        request,
+      });
+    }
   }
   return failures;
 }
 
-function checkState(c, account) {
+/**
+ * The steps' own expectations, plus: every step must have run (unless a
+ * step before it stopped the workflow with an expected error), no node may
+ * fail unexpectedly (input Code nodes included), and a failed execution
+ * must be explained by an expected step error.
+ */
+async function checkSteps(c, execution, records) {
+  const failures = [];
+  const runData = execution.steps ?? {};
+  const steps = c.steps ?? [];
+  const stepNames = new Set(steps.map((s) => s.name));
+  const lastRequestOf = (step) => records.filter((r) => r.step === step).at(-1);
+  /** Nodes whose error is accounted for: expected, or already reported. */
+  const expectedErrors = new Set();
+  const reportedErrors = new Set();
+  let stoppedBy;
+  for (const [index, step] of steps.entries()) {
+    const result = runData[step.name];
+    const want = c.expect?.steps?.[step.name];
+    if (!result) {
+      if (!stoppedBy) {
+        failures.push({
+          kind: 'step-error',
+          step: step.name,
+          message: `step "${step.name}" did not run${didNotRunHint(c, index, runData)}`,
+        });
+      }
+      continue;
+    }
+    if (result.error) {
+      (want?.error ? expectedErrors : reportedErrors).add(step.name);
+      // An expected hard error ends the workflow on purpose.
+      if (want?.error && step.continueOnFail === false) stoppedBy ??= step.name;
+    }
+    failures.push(
+      ...(await checkStep(step, result, want, lastRequestOf(step.name))),
+    );
+  }
+  for (const [name, result] of Object.entries(runData)) {
+    if (stepNames.has(name) || !result.error) continue;
+    reportedErrors.add(name);
+    failures.push({
+      kind: 'step-error',
+      step: name,
+      message: `node "${name}" failed: ${describeError(result.error)}`,
+    });
+  }
+  const failed = execution.status !== 'success' || execution.error;
+  if (failed) {
+    const error = execution.error;
+    const sameAs = (names) =>
+      error &&
+      (error.node
+        ? names.has(error.node)
+        : [...names].some((n) => runData[n]?.error?.message === error.message));
+    if (!sameAs(expectedErrors) && !sameAs(reportedErrors)) {
+      failures.push({
+        kind: 'step-error',
+        message: `the execution ended with status "${execution.status}"${error ? `: ${describeError(error)}` : ''}`,
+      });
+    }
+  }
+  return failures;
+}
+
+async function checkState(c, account) {
   if (typeof c.expect?.state !== 'function') return [];
   try {
-    c.expect.state(account);
+    await c.expect.state(account);
     return [];
   } catch (error) {
     if (isAssertion(error)) {
@@ -357,11 +495,12 @@ const checkBlocked = (blocked) =>
 /**
  * All failures of one case. `records` are the fake's records for the case's
  * account, `blocked` the blocked requests attributed to it, `account` the
- * fake account handed to `expect.state`. An `expect.state` that throws an
+ * fake account handed to `expect.state`. `expect.state` and matcher
+ * functions may be async. A `state` that throws or rejects with an
  * assertion error is a `state` failure; any other throw is a `case-error`,
- * because the expectation itself is broken. It never throws.
+ * because the expectation itself is broken. It never rejects.
  */
-export function checkCase(
+export async function checkCase(
   c,
   { execution, records = [], blocked = [], account } = {},
 ) {
@@ -370,9 +509,9 @@ export function checkCase(
       return [{ kind: 'case-error', message: 'no execution to check' }];
     }
     return [
-      ...checkSteps(c, execution, records),
-      ...checkRequests(c, records),
-      ...checkState(c, account),
+      ...(await checkSteps(c, execution, records)),
+      ...(await checkRequests(c, records)),
+      ...(await checkState(c, account)),
       ...checkSpec(c, records),
       ...checkBlocked(blocked),
       ...checkInvariants(records),

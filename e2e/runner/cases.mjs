@@ -74,11 +74,61 @@ function validateStep(step, i, c, operationsAt) {
       `${label}: unknown operation ${quote(step.operation)} for resource ${quote(step.resource)}${version === undefined ? '' : ` at version ${version}`}`,
     );
   }
-  if (step.input !== undefined && !Array.isArray(step.input)) {
-    problems.push(`${label}: input must be an array of objects`);
+  if (
+    step.input !== undefined &&
+    (!Array.isArray(step.input) || !step.input.every(isObject))
+  ) {
+    problems.push(`${label}: input must be an array of plain objects`);
   }
   if (step.params !== undefined && !isObject(step.params)) {
     problems.push(`${label}: params must be an object`);
+  }
+  return problems;
+}
+
+/** Problems with a case's `expect` block, each naming the field. */
+function validateExpect(expect, stepNames) {
+  if (expect === undefined) return [];
+  if (!isObject(expect)) return ['expect must be an object'];
+  const problems = [];
+  if (expect.steps !== undefined) {
+    if (!isObject(expect.steps)) {
+      problems.push('expect.steps must be an object keyed by step name');
+    } else {
+      for (const [name, want] of Object.entries(expect.steps)) {
+        if (!stepNames.has(name)) {
+          problems.push(
+            `expect.steps names a step that doesn't exist: ${quote(name)}`,
+          );
+        } else if (!isObject(want)) {
+          problems.push(`expect.steps[${quote(name)}] must be an object`);
+        }
+      }
+    }
+  }
+  if (expect.requests !== undefined) {
+    if (!Array.isArray(expect.requests)) {
+      problems.push('expect.requests must be an array');
+    } else {
+      expect.requests.forEach((request, i) => {
+        const at = `expect.requests[${i}]`;
+        if (!isObject(request)) {
+          problems.push(`${at} must be an object`);
+          return;
+        }
+        if (request.step !== undefined && !stepNames.has(request.step)) {
+          problems.push(
+            `${at} names a step that doesn't exist: ${quote(request.step)}`,
+          );
+        }
+        if (typeof request.method !== 'string' || request.path === undefined) {
+          problems.push(`${at} needs method and path`);
+        }
+      });
+    }
+  }
+  if (expect.state !== undefined && typeof expect.state !== 'function') {
+    problems.push('expect.state must be a function');
   }
   return problems;
 }
@@ -118,26 +168,7 @@ export function validateCase(c, operationsAt) {
     }
   });
   const stepNames = new Set(c.steps.map((s) => s?.name));
-  for (const name of Object.keys(c.expect?.steps ?? {})) {
-    if (!stepNames.has(name)) {
-      problems.push(
-        `expect.steps names a step that doesn't exist: ${quote(name)}`,
-      );
-    }
-  }
-  for (const request of c.expect?.requests ?? []) {
-    if (request.step !== undefined && !stepNames.has(request.step)) {
-      problems.push(
-        `expect.requests names a step that doesn't exist: ${quote(request.step)}`,
-      );
-    }
-    if (typeof request.method !== 'string' || request.path === undefined) {
-      problems.push('every expect.requests entry needs method and path');
-    }
-  }
-  if (c.expect?.state !== undefined && typeof c.expect.state !== 'function') {
-    problems.push('expect.state must be a function');
-  }
+  problems.push(...validateExpect(c.expect, stepNames));
   return problems;
 }
 

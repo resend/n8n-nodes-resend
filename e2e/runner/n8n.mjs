@@ -26,6 +26,19 @@ export const N8N_VERSION = process.env.E2E_N8N_VERSION ?? '2.50.8';
 
 const log = (...parts) => console.error(`[e2e] ${parts.join(' ')}`);
 
+/**
+ * Variables n8n must not inherit: proxies (any case), Node's env proxy
+ * switch, and any real Resend credentials in the caller's environment.
+ */
+const DROPPED =
+  /^(https?_proxy|no_proxy|all_proxy|node_use_env_proxy|resend_api_key|resend_e2e_from)$/i;
+
+/** `process.env` without the `DROPPED` variables. */
+const safeEnv = () =>
+  Object.fromEntries(
+    Object.entries(process.env).filter(([key]) => !DROPPED.test(key)),
+  );
+
 /** The Node 24 binary n8n runs on (`E2E_NODE_BIN`, else this Node). */
 export function nodeBin() {
   const bin = process.env.E2E_NODE_BIN ?? process.execPath;
@@ -69,7 +82,10 @@ export function ensureN8n(node) {
     {
       cwd: dir,
       stdio: ['ignore', 'inherit', 'inherit'],
-      env: { ...process.env, PATH: `${dirname(node)}:${process.env.PATH}` },
+      env: {
+        ...safeEnv(),
+        PATH: `${dirname(node)}${delimiter}${process.env.PATH}`,
+      },
     },
   );
   if (res.status !== 0 || !existsSync(entry)) {
@@ -122,13 +138,6 @@ export function freePort() {
   });
 }
 
-/**
- * Variables n8n must not inherit: proxies (any case), Node's env proxy
- * switch, and any real Resend credentials in the caller's environment.
- */
-const DROPPED =
-  /^(https?_proxy|no_proxy|all_proxy|node_use_env_proxy|resend_api_key|resend_e2e_from)$/i;
-
 const shellQuote = (value) => `'${String(value).replace(/'/g, "'\\''")}'`;
 
 /**
@@ -164,9 +173,7 @@ export function writeNodeShim(dir, node, fakeUrl) {
  * the preload.
  */
 export function n8nEnv(userFolder, port, { fakeUrl, shimDir } = {}) {
-  const base = Object.fromEntries(
-    Object.entries(process.env).filter(([key]) => !DROPPED.test(key)),
-  );
+  const base = safeEnv();
   const path = base.PATH ?? base.Path ?? '';
   return {
     ...base,
@@ -293,5 +300,20 @@ export async function n8nRest(baseUrl) {
     createWorkflow: (workflow) => call('POST', '/workflows', workflow),
     activateWorkflow: (id, versionId) =>
       call('POST', `/workflows/${id}/activate`, { versionId }),
+  };
+}
+
+/**
+ * Which n8n processes announced that they loaded the preload (the
+ * preload's `POST /__fake/hello`): n8n itself and its JS task runner,
+ * which runs Code nodes.
+ */
+export function preloadCoverage(hellos) {
+  const scripts = hellos.map((h) => h.script ?? '');
+  return {
+    main: scripts.some((s) => /[\\/]n8n[\\/]bin[\\/]n8n$/.test(s)),
+    taskRunner: scripts.some((s) =>
+      /[\\/]task-runner[\\/]dist[\\/]start\.js$/.test(s),
+    ),
   };
 }

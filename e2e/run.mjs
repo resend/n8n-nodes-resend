@@ -30,6 +30,7 @@ import {
   n8nDir,
   n8nRest,
   nodeBin,
+  preloadCoverage,
   ROOT,
   startN8n,
 } from './runner/n8n.mjs';
@@ -237,6 +238,15 @@ async function main() {
   const out = opts.json ? process.stderr : process.stdout;
   const log = (...parts) => out.write(`[e2e] ${parts.join(' ')}\n`);
   if (opts.chaos) throw new Error('chaos mode (--chaos) arrives in Task 19');
+  // A case's own async code (an expectation, a matcher) that rejects
+  // unobserved must not kill the runner before it writes the report: it
+  // fails the run instead.
+  const unhandled = [];
+  process.on('unhandledRejection', (reason) => {
+    const message = `unhandled rejection: ${reason?.stack ?? reason}`;
+    unhandled.push(message.split('\n')[0]);
+    log(message);
+  });
 
   const startedAt = new Date();
   const runId = newRunId();
@@ -347,7 +357,12 @@ async function main() {
       });
     }
   } catch (error) {
-    runError = run.aborted ? run.reason : error.message;
+    // Keep the error's own detail (such as the n8n-server.log hint) when
+    // it says more than the abort reason.
+    runError =
+      run.aborted && error.message !== run.reason
+        ? `${run.reason}: ${error.message}`
+        : (run.reason ?? error.message);
     if (!run.aborted) log(`error: ${error.message}`);
   } finally {
     run.stopping = true;
@@ -359,7 +374,7 @@ async function main() {
 
   for (const result of results) {
     if (result.status === 'not-run' && (run.reason || runError)) {
-      result.reason = run.reason ?? runError;
+      result.reason = runError ?? run.reason;
     }
   }
   const blocked = summarizeBlocked(fake.blocked, {
@@ -383,9 +398,11 @@ async function main() {
     },
     cases: results,
     blockedHosts: blocked,
+    preload: { ...preloadCoverage(fake.hellos), processes: fake.hellos },
     fakeViolations: fake.violations,
   };
-  if (run.reason ?? runError) report.error = run.reason ?? runError;
+  const stopped = [runError ?? run.reason, ...unhandled].filter(Boolean);
+  if (stopped.length) report.error = stopped.join('; ');
   writeReport(runDir, report);
   if (!opts.keep) rmSync(userFolder, { recursive: true, force: true });
 
@@ -393,7 +410,7 @@ async function main() {
     process.stdout.write(`${toJson(report)}\n`);
   } else {
     const failing = results.some((r) => r.status !== 'passed');
-    if (failing || report.summary.blocked) {
+    if (failing || report.summary.blocked || report.error) {
       out.write(`\n${formatReport(report, { caseList: false })}\n`);
     }
   }
@@ -467,21 +484,26 @@ async function runCases(ctx) {
     if (run.aborted) return;
     const { c, ci, result } = entry;
     try {
+      const names = c.steps.map((step, si) => `e2e ${ci}.${si} ${step.name}`);
       const credentials = await Promise.all(
         c.steps.map((step, si) =>
           rest.createCredential({
-            name: `e2e ${ci}.${si} ${step.name}`,
+            name: names[si],
             type: 'resendApi',
             data: { apiKey: entry.keys.get(step.name) },
           }),
         ),
       );
-      const credentialIds = new Map(
-        c.steps.map((step, si) => [step.name, credentials[si].id]),
+      // The workflow refers to each credential by its id and its real name.
+      const credentialRefs = new Map(
+        c.steps.map((step, si) => [
+          step.name,
+          { id: credentials[si].id, name: names[si] },
+        ]),
       );
       const workflow = buildCaseWorkflow(c, {
         id: entry.workflowId,
-        credentialIdFor: (name) => credentialIds.get(name),
+        credentialIdFor: (name) => credentialRefs.get(name),
         latestVersion: ctx.nodeLatest,
       });
       const created = await rest.createWorkflow(workflow);
@@ -501,12 +523,48 @@ async function runCases(ctx) {
   log(
     `published ${ready.length} case workflow(s) in ${((Date.now() - t1) / 1000).toFixed(1)} s`,
   );
+  const runnableNow = await checkPreload(ctx, ready);
 
-  await pool(ready, opts.concurrency, async (entry) => {
+  await pool(runnableNow, opts.concurrency, async (entry) => {
     if (run.aborted) return;
     await runOne(ctx, base, entry);
   });
   if (run.aborted) throw new Error(run.reason);
+}
+
+/**
+ * Every n8n process that can make requests must have loaded the preload,
+ * which says so with `POST /__fake/hello`. n8n itself must have; without
+ * it nothing runs. Cases with Code nodes (`input`) run only once the task
+ * runner has too. Returns the cases that may run.
+ */
+async function checkPreload(ctx, ready) {
+  const { fake, run, log } = ctx;
+  const waitFor = async (key, ms) => {
+    const deadline = Date.now() + ms;
+    while (!preloadCoverage(fake.hellos)[key] && Date.now() < deadline) {
+      if (run.aborted) throw new Error(run.reason);
+      await pause(100);
+    }
+    return preloadCoverage(fake.hellos)[key];
+  };
+  if (!(await waitFor('main', 2000))) {
+    throw new Error(
+      'n8n did not announce the e2e preload (no POST /__fake/hello), so its requests are not contained; no case ran',
+    );
+  }
+  const withCode = ready.filter((e) => e.c.steps.some((s) => s.input));
+  if (withCode.length === 0 || (await waitFor('taskRunner', 15000))) {
+    return ready;
+  }
+  const message =
+    "n8n's task runner (Code nodes) did not announce the e2e preload within 15 s, so cases with `input` steps did not run: their Code nodes could reach the network";
+  log(message);
+  for (const entry of withCode) {
+    entry.result.status = 'case-error';
+    entry.result.failures.push({ kind: 'case-error', message });
+  }
+  return ready.filter((e) => !withCode.includes(e));
 }
 
 async function runOne(ctx, base, entry) {
@@ -555,7 +613,7 @@ async function runOne(ctx, base, entry) {
     });
   } else {
     result.executionId = execution.id;
-    result.failures = checkCase(c, {
+    result.failures = await checkCase(c, {
       execution,
       records,
       blocked: fake.blocked.slice(blockedFrom),

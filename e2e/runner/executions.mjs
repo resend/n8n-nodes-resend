@@ -93,7 +93,14 @@ export function decodeRunData(id, status, runExecutionData) {
     steps[name] = step;
   }
   const out = { id, status, steps };
-  if (resultData.error) out.error = fromNodeError(resultData.error);
+  if (resultData.error) {
+    out.error = fromNodeError(resultData.error);
+    // The node the execution failed in, so checks can tell whose error it is.
+    const last = resultData.lastNodeExecuted;
+    const node =
+      resultData.error.node?.name ?? (steps[last]?.error ? last : undefined);
+    if (node) out.error.node = node;
+  }
   return out;
 }
 

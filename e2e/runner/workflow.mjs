@@ -25,7 +25,11 @@ const SETTINGS = {
 /** The node name of a step's `input` Code node. */
 export const inputNodeName = (stepName) => `${stepName} input`;
 
-const credential = (id) => ({ resendApi: { id, name: `e2e ${id}` } });
+/** `ref` is a credential id, or `{ id, name }` to name it as n8n has it. */
+const credential = (ref) =>
+  typeof ref === 'object'
+    ? { resendApi: { id: ref.id, name: ref.name } }
+    : { resendApi: { id: ref, name: `e2e ${ref}` } };
 
 function clockNode(step, credentialId) {
   return {
@@ -95,7 +99,9 @@ function chain(nodes) {
 
 /**
  * The workflow for a `kind: 'workflow'` case. `credentialIdFor(stepName)`
- * gives the n8n credential id holding that step's key; `latestVersion` is
+ * gives the n8n credential holding that step's key: its id, or
+ * `{ id, name }` so the reference carries the credential's real name.
+ * `latestVersion` is
  * the node version used when neither the step nor the case sets one.
  */
 export function buildCaseWorkflow(c, { id, credentialIdFor, latestVersion }) {

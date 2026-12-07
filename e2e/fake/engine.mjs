@@ -250,6 +250,8 @@ export function createFake({
     violations: [],
     /** Requests the preload blocked: `{ host, url, source }`. */
     blocked: [],
+    /** Processes that loaded the preload: `{ pid, argv0, script }`. */
+    hellos: [],
     /**
      * Middleware run after request validation and before dispatch:
      * `(ctx, next) => FakeResponse | Promise<FakeResponse>`. A hook may

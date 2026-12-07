@@ -221,6 +221,21 @@ http.get(process.env.E2E_FAKE_URL + '/topics', {
   });
 });
 
+describe('preload: announces itself', () => {
+  it('posts its pid and script to the fake', async () => {
+    const { fake } = await start();
+    const pid = await run(
+      `await new Promise((r) => setTimeout(r, 300));
+out(process.pid);`,
+      { env: fakeEnv() },
+    );
+    expect(fake.hellos).toEqual([
+      { pid, argv0: expect.any(String), script: null },
+    ]);
+    expect(fake.records).toEqual([]);
+  });
+});
+
 describe('preload: every other host is blocked', () => {
   it('blocked request errors within 100 ms', async () => {
     const { fake } = await start();

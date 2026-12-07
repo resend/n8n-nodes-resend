@@ -54,6 +54,7 @@ export function summaryLine(report) {
     s.caseError && `${s.caseError} case error`,
     s.notRun && `${s.notRun} not run`,
     s.blocked && `${s.blocked} blocked host request(s)`,
+    report.error && 'run failed (see "Run stopped")',
   ].filter(Boolean);
   return `${parts.join(', ')} (n8n ${report.n8n}, ${(report.durationMs / 1000).toFixed(1)} s)`;
 }

@@ -148,6 +148,37 @@ function report(host, url, source) {
   } catch {}
 }
 
+/**
+ * Tells the fake this process loaded the preload (`POST /__fake/hello`), so
+ * the runner can check that n8n and its task runner both have it. Its own
+ * agent and an unref'd socket: it never keeps a process alive.
+ */
+function announce() {
+  if (!FAKE) return;
+  try {
+    const body = JSON.stringify({
+      pid: process.pid,
+      argv0: process.argv0,
+      script: process.argv[1] ?? null,
+    });
+    const req = original.httpRequest(
+      new URL('/__fake/hello', FAKE),
+      {
+        method: 'POST',
+        agent: new http.Agent({ keepAlive: false }),
+        headers: {
+          'content-type': 'application/json',
+          'content-length': Buffer.byteLength(body),
+        },
+      },
+      (res) => res.resume(),
+    );
+    req.on('socket', (socket) => socket.unref());
+    req.on('error', () => {});
+    req.end(body);
+  } catch {}
+}
+
 function blockedError(host) {
   const error = new Error(`E2E blocked request to ${host}`);
   error.code = 'E2E_BLOCKED';
@@ -613,3 +644,4 @@ https.get = patchedGet(https.request);
 http.ClientRequest = ClientRequest;
 if (typeof original.fetch === 'function') globalThis.fetch = patchedFetch;
 syncBuiltinESMExports();
+announce();

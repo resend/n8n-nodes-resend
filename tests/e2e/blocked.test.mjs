@@ -36,3 +36,20 @@ describe('blocked hosts', () => {
     expect(failingBlocked(summary)).toBe(1);
   });
 });
+
+describe('preloadCoverage', () => {
+  it('tells n8n and its task runner apart by script', async () => {
+    const { preloadCoverage } = await import('../../e2e/runner/n8n.mjs');
+    const main = { pid: 1, script: '/a/node_modules/n8n/bin/n8n' };
+    const runner = {
+      pid: 2,
+      script: '/a/node_modules/@n8n/task-runner/dist/start.js',
+    };
+    expect(preloadCoverage([])).toEqual({ main: false, taskRunner: false });
+    expect(preloadCoverage([main])).toEqual({ main: true, taskRunner: false });
+    expect(preloadCoverage([main, runner, { pid: 3, script: null }])).toEqual({
+      main: true,
+      taskRunner: true,
+    });
+  });
+});

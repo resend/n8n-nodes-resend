@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { absent, any, checkCase, match } from '../../e2e/runner/expect.mjs';
+import {
+  absent,
+  any,
+  checkCase,
+  match,
+  matchAsync,
+} from '../../e2e/runner/expect.mjs';
 
 describe('match', () => {
   it('matches an object as a subset', () => {
@@ -103,8 +109,8 @@ const record = (overrides = {}) => ({
 });
 
 describe('checkCase', () => {
-  it('throwing expect is a case failure, not a crash', () => {
-    const failures = checkCase(
+  it('throwing expect is a case failure, not a crash', async () => {
+    const failures = await checkCase(
       topicCase({
         state: () => {
           throw new Error('boom');
@@ -119,15 +125,18 @@ describe('checkCase', () => {
 
   it('reports an assertion thrown by state as a state failure', async () => {
     const assert = await import('node:assert/strict');
-    const failures = checkCase(topicCase({ state: () => assert.equal(1, 2) }), {
-      execution: okExecution(),
-      records: [record()],
-    });
+    const failures = await checkCase(
+      topicCase({ state: () => assert.equal(1, 2) }),
+      {
+        execution: okExecution(),
+        records: [record()],
+      },
+    );
     expect(failures.map((f) => f.kind)).toEqual(['state']);
   });
 
-  it('passes when the step output and requests match', () => {
-    const failures = checkCase(
+  it('passes when the step output and requests match', async () => {
+    const failures = await checkCase(
       topicCase({
         steps: { 'Get topic': { json: { name: 'News' }, items: 1 } },
         requests: [{ step: 'Get topic', method: 'GET', path: /^\/topics\// }],
@@ -137,8 +146,8 @@ describe('checkCase', () => {
     expect(failures).toEqual([]);
   });
 
-  it('reports a step-output diff with the request of that step', () => {
-    const failures = checkCase(
+  it('reports a step-output diff with the request of that step', async () => {
+    const failures = await checkCase(
       topicCase({ steps: { 'Get topic': { json: { name: 'Other' } } } }),
       { execution: okExecution(), records: [record()] },
     );
@@ -151,7 +160,7 @@ describe('checkCase', () => {
     });
   });
 
-  it('reports a step error the case did not expect', () => {
+  it('reports a step error the case did not expect', async () => {
     const execution = {
       status: 'success',
       steps: {
@@ -161,7 +170,7 @@ describe('checkCase', () => {
         },
       },
     };
-    const failures = checkCase(topicCase({}), {
+    const failures = await checkCase(topicCase({}), {
       execution,
       records: [record({ status: 404 })],
     });
@@ -169,7 +178,7 @@ describe('checkCase', () => {
     expect(failures[0].message).toContain('Not found');
   });
 
-  it('matches an expected error by statusCode and message', () => {
+  it('matches an expected error by statusCode and message', async () => {
     const execution = {
       status: 'success',
       steps: {
@@ -181,7 +190,7 @@ describe('checkCase', () => {
     };
     const records = [record({ status: 404 })];
     expect(
-      checkCase(
+      await checkCase(
         topicCase({
           steps: {
             'Get topic': { error: { statusCode: 404, message: /not found/i } },
@@ -190,7 +199,7 @@ describe('checkCase', () => {
         { execution, records },
       ),
     ).toEqual([]);
-    const wrong = checkCase(
+    const wrong = await checkCase(
       topicCase({ steps: { 'Get topic': { error: { statusCode: 422 } } } }),
       { execution, records },
     );
@@ -198,7 +207,7 @@ describe('checkCase', () => {
     expect(wrong[0].diff[0].path).toBe('$.error.statusCode');
   });
 
-  it('reports spec violations unless the case expects one', () => {
+  it('reports spec violations unless the case expects one', async () => {
     const records = [
       record({
         violations: [
@@ -211,30 +220,30 @@ describe('checkCase', () => {
         ],
       }),
     ];
-    const failures = checkCase(topicCase({}), {
+    const failures = await checkCase(topicCase({}), {
       execution: okExecution(),
       records,
     });
     expect(failures.map((f) => f.kind)).toEqual(['spec']);
     expect(failures[0].message).toContain('unknown field "x"');
     expect(
-      checkCase(topicCase({ specViolation: true }), {
+      await checkCase(topicCase({ specViolation: true }), {
         execution: okExecution(),
         records,
       }),
     ).toEqual([]);
   });
 
-  it('reports a request without the n8n-nodes-resend user agent', () => {
-    const failures = checkCase(topicCase({}), {
+  it('reports a request without the n8n-nodes-resend user agent', async () => {
+    const failures = await checkCase(topicCase({}), {
       execution: okExecution(),
       records: [record({ headers: { 'user-agent': 'axios/1.0' } })],
     });
     expect(failures.map((f) => f.kind)).toEqual(['invariant']);
   });
 
-  it('reports blocked hosts the node tried to reach', () => {
-    const failures = checkCase(topicCase({}), {
+  it('reports blocked hosts the node tried to reach', async () => {
+    const failures = await checkCase(topicCase({}), {
       execution: okExecution(),
       records: [record()],
       blocked: [
@@ -245,8 +254,8 @@ describe('checkCase', () => {
     expect(failures[0].message).toContain('evil.example');
   });
 
-  it('reports a missing expected request with the closest candidate', () => {
-    const failures = checkCase(
+  it('reports a missing expected request with the closest candidate', async () => {
+    const failures = await checkCase(
       topicCase({
         requests: [
           {
@@ -266,8 +275,8 @@ describe('checkCase', () => {
     });
   });
 
-  it('counts matching requests when count is given', () => {
-    const failures = checkCase(
+  it('counts matching requests when count is given', async () => {
+    const failures = await checkCase(
       topicCase({
         requests: [{ method: 'GET', path: '/topics/t1', count: 2 }],
       }),
@@ -275,5 +284,140 @@ describe('checkCase', () => {
     );
     expect(failures.map((f) => f.kind)).toEqual(['request']);
     expect(failures[0].message).toMatch(/2.*1/);
+  });
+
+  it('reports a failed input node and the step that never ran', async () => {
+    const c = {
+      name: 'input',
+      steps: [
+        {
+          name: 'A',
+          resource: 'topics',
+          operation: 'create',
+          input: [{ a: 1 }],
+        },
+      ],
+    };
+    const execution = {
+      status: 'error',
+      error: { message: 'SyntaxError in code', node: 'A input' },
+      steps: {
+        'Case start': { items: [{}] },
+        'A input': { items: [], error: { message: 'SyntaxError in code' } },
+      },
+    };
+    const failures = await checkCase(c, { execution, records: [] });
+    expect(failures.map((f) => [f.kind, f.step])).toEqual([
+      ['step-error', 'A'],
+      ['step-error', 'A input'],
+    ]);
+    expect(failures[0].message).toBe(
+      'step "A" did not run (its input node failed: SyntaxError in code)',
+    );
+    expect(failures[1].message).toContain('SyntaxError in code');
+  });
+
+  it('reports steps that never ran after a step output no items', async () => {
+    const c = {
+      name: 'empty',
+      steps: [
+        { name: 'List', resource: 'topics', operation: 'list' },
+        { name: 'Get', resource: 'topics', operation: 'get' },
+      ],
+    };
+    const execution = {
+      status: 'success',
+      steps: { 'Case start': { items: [{}] }, List: { items: [] } },
+    };
+    const failures = await checkCase(c, { execution, records: [] });
+    expect(failures).toEqual([
+      {
+        kind: 'step-error',
+        step: 'Get',
+        message:
+          'step "Get" did not run ("List" output no items, so nothing ran after it)',
+      },
+    ]);
+  });
+
+  it('accepts later steps not running after an expected hard error', async () => {
+    const c = {
+      name: 'stop',
+      steps: [
+        {
+          name: 'Get',
+          resource: 'topics',
+          operation: 'get',
+          continueOnFail: false,
+        },
+        { name: 'After', resource: 'topics', operation: 'list' },
+      ],
+      expect: { steps: { Get: { error: { statusCode: 404 } } } },
+    };
+    const notFound = { message: 'Not Found (404)', httpCode: 404 };
+    const execution = {
+      status: 'error',
+      error: { ...notFound, node: 'Get' },
+      steps: { Get: { items: [], error: notFound } },
+    };
+    expect(await checkCase(c, { execution, records: [] })).toEqual([]);
+  });
+
+  it('reports a failed execution no step error explains', async () => {
+    const failures = await checkCase(topicCase({}), {
+      execution: {
+        ...okExecution(),
+        status: 'error',
+        error: { message: 'Workflow could not be started' },
+      },
+      records: [record()],
+    });
+    expect(failures.map((f) => f.kind)).toEqual(['step-error']);
+    expect(failures[0].message).toBe(
+      'the execution ended with status "error": Workflow could not be started',
+    );
+  });
+
+  it('awaits an async state and reports its rejection', async () => {
+    const assert = await import('node:assert/strict');
+    const run = (state) =>
+      checkCase(topicCase({ state }), {
+        execution: okExecution(),
+        records: [record()],
+      });
+    expect(await run(async () => {})).toEqual([]);
+    const rejected = await run(async () => {
+      throw new Error('async boom');
+    });
+    expect(rejected).toEqual([{ kind: 'case-error', message: 'async boom' }]);
+    const asserted = await run(async () => assert.equal(1, 2));
+    expect(asserted.map((f) => f.kind)).toEqual(['state']);
+  });
+
+  it('awaits async matchers and turns a rejection into a failure', async () => {
+    const reject = async () => {
+      throw new Error('no');
+    };
+    expect(
+      await checkCase(
+        topicCase({
+          steps: { 'Get topic': { json: { name: async (v) => v === 'News' } } },
+        }),
+        { execution: okExecution(), records: [record()] },
+      ),
+    ).toEqual([]);
+    const failures = await checkCase(
+      topicCase({ steps: { 'Get topic': { json: { name: reject } } } }),
+      { execution: okExecution(), records: [record()] },
+    );
+    expect(failures).toHaveLength(1);
+    expect(failures[0].diff[0].expected).toContain('threw: no');
+    expect(await matchAsync({ a: 1 }, { a: async () => false })).toHaveLength(
+      1,
+    );
+    // The synchronous match() reports a promise instead of leaking it.
+    expect(match({ a: 1 }, { a: reject })[0].expected).toContain(
+      'returned a promise',
+    );
   });
 });

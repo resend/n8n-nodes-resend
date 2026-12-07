@@ -119,6 +119,41 @@ describe('loadCases', () => {
     }
   });
 
+  it('reports malformed input and expect blocks as validation errors', async () => {
+    const sub = mkdtempSync(join(tmpdir(), 'e2e-cases-shape-'));
+    const step = { name: 'A', resource: 'topics', operation: 'list' };
+    try {
+      writeFileSync(
+        join(sub, 'input.mjs'),
+        caseSource({ name: 'input', steps: [{ ...step, input: [1] }] }),
+      );
+      writeFileSync(
+        join(sub, 'requests.mjs'),
+        caseSource({ name: 'r', steps: [step], expect: { requests: {} } }),
+      );
+      writeFileSync(
+        join(sub, 'entry.mjs'),
+        caseSource({ name: 'e', steps: [step], expect: { requests: [null] } }),
+      );
+      writeFileSync(
+        join(sub, 'steps.mjs'),
+        caseSource({ name: 's', steps: [step], expect: { steps: [] } }),
+      );
+      const results = await loadCases(sub, { description });
+      const errorOf = (file) => results.find((r) => r.file === file).error;
+      expect(errorOf('input.mjs')).toContain(
+        'step "A": input must be an array of plain objects',
+      );
+      expect(errorOf('requests.mjs')).toBe('expect.requests must be an array');
+      expect(errorOf('entry.mjs')).toBe('expect.requests[0] must be an object');
+      expect(errorOf('steps.mjs')).toBe(
+        'expect.steps must be an object keyed by step name',
+      );
+    } finally {
+      rmSync(sub, { recursive: true, force: true });
+    }
+  });
+
   it('loads server cases', async () => {
     const sub = mkdtempSync(join(tmpdir(), 'e2e-cases-srv-'));
     try {

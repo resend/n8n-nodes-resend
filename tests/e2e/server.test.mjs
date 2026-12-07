@@ -145,6 +145,21 @@ describe('control endpoints', () => {
     expect(fake.records).toEqual([]);
   });
 
+  it('records a process that loaded the preload', async () => {
+    const { fake, post } = await start();
+    const res = await post('/__fake/hello', {
+      pid: 4242,
+      argv0: 'node',
+      script: '/x/@n8n/task-runner/dist/start.js',
+    });
+    expect(res.status).toBe(200);
+    expect(fake.hellos).toEqual([
+      { pid: 4242, argv0: 'node', script: '/x/@n8n/task-runner/dist/start.js' },
+    ]);
+    expect((await post('/__fake/hello', { pid: 'x' })).status).toBe(422);
+    expect(fake.records).toEqual([]);
+  });
+
   it('404s an unknown control path', async () => {
     const { post } = await start();
     const res = await post('/__fake/nope', {}, 're_a_0001');
