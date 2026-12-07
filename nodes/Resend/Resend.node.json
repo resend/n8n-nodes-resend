@@ -1,6 +1,6 @@
 {
   "node": "n8n-nodes-resend.resend",
-  "nodeVersion": "2.0",
+  "nodeVersion": "2.1",
   "codexVersion": "1.0",
   "categories": ["Communication"],
   "resources": {

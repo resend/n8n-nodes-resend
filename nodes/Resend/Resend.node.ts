@@ -68,7 +68,7 @@ export class Resend implements INodeType {
       dark: 'file:resend-icon-white.svg',
     },
     group: ['output'],
-    version: [1, 2],
+    version: [1, 2, 2.1],
     usableAsTool: true,
     description:
       'Send emails, manage contacts, create broadcasts, handle templates, domains, segments, topics, and webhooks using the Resend email platform',
