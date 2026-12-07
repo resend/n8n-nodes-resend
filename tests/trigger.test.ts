@@ -79,7 +79,7 @@ describe('ResendTrigger description', () => {
       },
       {
         name: 'resendWebhookSigningSecretApi',
-        required: true,
+        required: false,
         testedBy: 'resendWebhookSigningSecretTest',
         displayOptions: { show: { webhookSetup: ['manual'] } },
       },

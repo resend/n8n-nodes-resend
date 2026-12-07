@@ -202,7 +202,7 @@ export class ResendTrigger implements INodeType {
       },
       {
         name: 'resendWebhookSigningSecretApi',
-        required: true,
+        required: false,
         testedBy: 'resendWebhookSigningSecretTest',
         displayOptions: {
           show: {
