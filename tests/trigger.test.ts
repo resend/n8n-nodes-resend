@@ -27,6 +27,7 @@ function signedWebhook(
     timestamp?: string;
     credentials?: Record<string, Record<string, unknown>>;
     staticData?: Record<string, unknown>;
+    webhookSetup?: 'automatic' | 'manual';
   } = {},
 ) {
   const payload = JSON.stringify(body);
@@ -35,7 +36,10 @@ function signedWebhook(
     overrides.timestamp ?? String(Math.floor(Date.now() / 1000));
 
   return createWebhookMock({
-    parameters: { events: overrides.events ?? ['email.sent'] },
+    parameters: {
+      webhookSetup: overrides.webhookSetup ?? 'manual',
+      events: overrides.events ?? ['email.sent'],
+    },
     bodyData: body,
     request: { method: 'POST', rawBody: payload },
     headers: {
@@ -66,14 +70,36 @@ describe('ResendTrigger description', () => {
     ]);
   });
 
-  it('offers both optional credentials', () => {
+  it('shows exactly one credential for each webhook setup', () => {
     expect(trigger.description.credentials).toEqual([
+      {
+        name: 'resendApi',
+        required: true,
+        displayOptions: { show: { webhookSetup: ['automatic'] } },
+      },
       {
         name: 'resendWebhookSigningSecretApi',
         required: false,
         testedBy: 'resendWebhookSigningSecretTest',
+        displayOptions: { show: { webhookSetup: ['manual'] } },
       },
-      { name: 'resendApi', required: false },
+    ]);
+  });
+
+  it('keeps existing v1 nodes on manual setup and defaults new nodes to automatic', () => {
+    expect(trigger.description.version).toEqual([1, 1.1]);
+    const setups = trigger.description.properties.filter(
+      (property) => property.name === 'webhookSetup',
+    );
+
+    expect(
+      setups.map((property) => ({
+        default: property.default,
+        versions: property.displayOptions?.show?.['@version'],
+      })),
+    ).toEqual([
+      { default: 'manual', versions: [1] },
+      { default: 'automatic', versions: [{ _cnd: { gte: 1.1 } }] },
     ]);
   });
 
@@ -157,25 +183,52 @@ describe('webhookMethods', () => {
     delete: remove,
   } = trigger.webhookMethods.default;
 
-  it('treats a missing API credential as a manually managed webhook', async () => {
-    const { context, httpRequest } = createHookMock();
+  const automatic = (
+    options: Parameters<typeof createHookMock>[0] = {},
+  ): ReturnType<typeof createHookMock> =>
+    createHookMock({
+      ...options,
+      credentials: { resendApi: { apiKey: 'x' } },
+      parameters: { webhookSetup: 'automatic', ...options.parameters },
+    });
+
+  it('activates and deactivates a manual setup without an API credential', async () => {
+    const { context, httpRequest, staticData } = createHookMock({
+      parameters: { webhookSetup: 'manual' },
+    });
 
     await expect(checkExists.call(context)).resolves.toBe(true);
     await expect(create.call(context)).resolves.toBe(true);
+    await expect(remove.call(context)).resolves.toBe(true);
     expect(httpRequest).not.toHaveBeenCalled();
+    expect(staticData).toEqual({});
+  });
+
+  it('ignores a leftover API credential and keeps a webhook registered by an older version', async () => {
+    const { context, httpRequest, staticData } = createHookMock({
+      parameters: { webhookSetup: 'manual' },
+      credentials: { resendApi: { apiKey: 'x' } },
+      staticData: { webhookId: 'wh_1', webhookSigningSecret: SIGNING_SECRET },
+    });
+
+    await expect(checkExists.call(context)).resolves.toBe(true);
+    await expect(create.call(context)).resolves.toBe(true);
+    await expect(remove.call(context)).resolves.toBe(true);
+    expect(httpRequest).not.toHaveBeenCalled();
+    expect(staticData).toEqual({
+      webhookId: 'wh_1',
+      webhookSigningSecret: SIGNING_SECRET,
+    });
   });
 
   it('reports no webhook when nothing was registered yet', async () => {
-    const { context } = createHookMock({
-      credentials: { resendApi: { apiKey: 'x' } },
-    });
+    const { context } = automatic({});
 
     await expect(checkExists.call(context)).resolves.toBe(false);
   });
 
   it('confirms an existing webhook', async () => {
-    const { context, httpRequest } = createHookMock({
-      credentials: { resendApi: { apiKey: 'x' } },
+    const { context, httpRequest } = automatic({
       staticData: { webhookId: 'wh_1' },
     });
 
@@ -187,8 +240,7 @@ describe('webhookMethods', () => {
   });
 
   it('forgets a webhook that no longer exists', async () => {
-    const { context, staticData } = createHookMock({
-      credentials: { resendApi: { apiKey: 'x' } },
+    const { context, staticData } = automatic({
       staticData: { webhookId: 'wh_1', webhookSigningSecret: SIGNING_SECRET },
       requestError: { httpCode: '404' },
     });
@@ -198,8 +250,7 @@ describe('webhookMethods', () => {
   });
 
   it('surfaces other errors while checking', async () => {
-    const { context } = createHookMock({
-      credentials: { resendApi: { apiKey: 'x' } },
+    const { context } = automatic({
       staticData: { webhookId: 'wh_1' },
       requestError: { httpCode: '500' },
     });
@@ -210,8 +261,7 @@ describe('webhookMethods', () => {
   });
 
   it('registers the webhook and stores id and signing secret', async () => {
-    const { context, httpRequest, staticData } = createHookMock({
-      credentials: { resendApi: { apiKey: 'x' } },
+    const { context, httpRequest, staticData } = automatic({
       parameters: { events: ['email.sent', 'email.bounced'] },
       webhookUrl: 'https://n8n.test/webhook/resend',
       response: { id: 'wh_1', signing_secret: SIGNING_SECRET },
@@ -233,8 +283,7 @@ describe('webhookMethods', () => {
   });
 
   it('reads the webhook id from a wrapped response', async () => {
-    const { context, staticData } = createHookMock({
-      credentials: { resendApi: { apiKey: 'x' } },
+    const { context, staticData } = automatic({
       parameters: { events: ['email.sent'] },
       response: { data: { id: 'wh_2', signing_secret: SIGNING_SECRET } },
     });
@@ -245,8 +294,7 @@ describe('webhookMethods', () => {
   });
 
   it('fails when Resend returns no webhook id', async () => {
-    const { context } = createHookMock({
-      credentials: { resendApi: { apiKey: 'x' } },
+    const { context } = automatic({
       parameters: { events: ['email.sent'] },
       response: {},
     });
@@ -257,8 +305,7 @@ describe('webhookMethods', () => {
   });
 
   it('deletes the registered webhook and clears the stored data', async () => {
-    const { context, httpRequest, staticData } = createHookMock({
-      credentials: { resendApi: { apiKey: 'x' } },
+    const { context, httpRequest, staticData } = automatic({
       staticData: { webhookId: 'wh_1', webhookSigningSecret: SIGNING_SECRET },
     });
 
@@ -271,8 +318,7 @@ describe('webhookMethods', () => {
   });
 
   it('ignores a webhook that was already removed', async () => {
-    const { context, staticData } = createHookMock({
-      credentials: { resendApi: { apiKey: 'x' } },
+    const { context, staticData } = automatic({
       staticData: { webhookId: 'wh_1' },
       requestError: { statusCode: 404 },
     });
@@ -282,8 +328,7 @@ describe('webhookMethods', () => {
   });
 
   it('surfaces other errors while deleting', async () => {
-    const { context } = createHookMock({
-      credentials: { resendApi: { apiKey: 'x' } },
+    const { context } = automatic({
       staticData: { webhookId: 'wh_1' },
       requestError: { response: { status: 500 } },
     });
@@ -292,9 +337,7 @@ describe('webhookMethods', () => {
   });
 
   it('does nothing when no webhook was stored', async () => {
-    const { context, httpRequest } = createHookMock({
-      credentials: { resendApi: { apiKey: 'x' } },
-    });
+    const { context, httpRequest } = automatic({});
 
     await expect(remove.call(context)).resolves.toBe(true);
     expect(httpRequest).not.toHaveBeenCalled();
@@ -344,6 +387,46 @@ describe('webhook', () => {
     await expect(trigger.webhook.call(context)).resolves.toHaveProperty(
       'workflowData',
     );
+  });
+
+  it('still accepts the stored secret of an automatically registered webhook after switching to manual', async () => {
+    const otherSecret = `whsec_${Buffer.from('other-secret').toString('base64')}`;
+    const { context } = signedWebhook(
+      { type: 'email.sent' },
+      {
+        webhookSetup: 'manual',
+        staticData: { webhookSigningSecret: SIGNING_SECRET },
+        credentials: {
+          resendWebhookSigningSecretApi: { webhookSigningSecret: otherSecret },
+        },
+      },
+    );
+
+    await expect(trigger.webhook.call(context)).resolves.toHaveProperty(
+      'workflowData',
+    );
+  });
+
+  it('uses only the stored secret with automatic setup', async () => {
+    const { context, response } = signedWebhook(
+      { type: 'email.sent' },
+      {
+        webhookSetup: 'automatic',
+        staticData: {},
+        credentials: {
+          resendWebhookSigningSecretApi: {
+            webhookSigningSecret: SIGNING_SECRET,
+          },
+        },
+      },
+    );
+
+    await expect(trigger.webhook.call(context)).resolves.toEqual({
+      noWebhookResponse: true,
+    });
+    expect(response.jsonBody).toEqual({
+      error: 'Webhook signing secret is not configured',
+    });
   });
 
   it('acknowledges events the workflow is not subscribed to without running it', async () => {

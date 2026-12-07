@@ -89,6 +89,33 @@ async function verifySvixSignature(
   throw new NodeOperationError(node, 'Invalid webhook signature');
 }
 
+async function verifySvixSignatureWithAny(
+  payload: string,
+  svixId: string,
+  svixTimestamp: string,
+  svixSignature: string,
+  webhookSigningSecrets: string[],
+  node: INode,
+): Promise<void> {
+  let lastError: unknown;
+  for (const secret of webhookSigningSecrets) {
+    try {
+      await verifySvixSignature(
+        payload,
+        svixId,
+        svixTimestamp,
+        svixSignature,
+        secret,
+        node,
+      );
+      return;
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError;
+}
+
 async function resendApiRequest(
   this: IHookFunctions,
   method: IHttpRequestMethods,
@@ -121,15 +148,30 @@ function isNotFoundError(error: unknown): boolean {
   return String(code) === '404';
 }
 
-async function hasResendApiCredential(
-  context: IHookFunctions,
-): Promise<boolean> {
-  try {
-    return Boolean(await context.getCredentials('resendApi'));
-  } catch {
-    return false;
-  }
+type WebhookSetup = 'automatic' | 'manual';
+
+function getWebhookSetup(
+  context: IHookFunctions | IWebhookFunctions,
+): WebhookSetup {
+  return context.getNodeParameter('webhookSetup', 'manual') === 'automatic'
+    ? 'automatic'
+    : 'manual';
 }
+
+const webhookSetupOptions = [
+  {
+    name: 'Automatic',
+    value: 'automatic',
+    description:
+      'Use a Resend API key to create the webhook in Resend when the workflow is activated and delete it when it is deactivated. The signing secret is stored automatically.',
+  },
+  {
+    name: 'Manual',
+    value: 'manual',
+    description:
+      'Copy the webhook URL into your Resend dashboard yourself and add the webhook signing secret from Resend as a credential',
+  },
+];
 
 export class ResendTrigger implements INodeType {
   description: INodeTypeDescription = {
@@ -140,7 +182,7 @@ export class ResendTrigger implements INodeType {
       dark: 'file:resend-icon-white.svg',
     },
     group: ['trigger'],
-    version: 1,
+    version: [1, 1.1],
     description:
       'Triggers workflows when Resend events occur, such as emails being sent, delivered, opened, or bounced or contacts and domains changing. Includes secure webhook signature verification.',
     subtitle:
@@ -150,18 +192,28 @@ export class ResendTrigger implements INodeType {
     },
     credentials: [
       {
+        name: 'resendApi',
+        required: true,
+        displayOptions: {
+          show: {
+            webhookSetup: ['automatic'],
+          },
+        },
+      },
+      {
         name: 'resendWebhookSigningSecretApi',
         required: false,
         testedBy: 'resendWebhookSigningSecretTest',
-      },
-      {
-        name: 'resendApi',
-        required: false,
+        displayOptions: {
+          show: {
+            webhookSetup: ['manual'],
+          },
+        },
       },
     ],
     triggerPanel: {
       header:
-        'Add a Resend API credential to register this webhook automatically, or copy the webhook URL below and paste it into your Resend dashboard webhook configuration.',
+        'With Webhook Setup set to Automatic, the webhook is created in Resend when you listen for a test event or activate the workflow. With Manual, copy the webhook URL below into your Resend dashboard webhook configuration.',
       executionsHelp: {
         inactive:
           'Webhooks have two modes: test and production.<br><br><b>Use test mode while you build your workflow</b>. Click the "Listen for test event" button, then paste the test URL into your Resend webhook configuration. The webhook executions will show up in the editor.<br><br><b>Use production mode to run your workflow automatically</b>. Activate the workflow, then paste the production URL into your Resend webhook configuration. These executions will show up in the executions list, but not in the editor.',
@@ -183,6 +235,34 @@ export class ResendTrigger implements INodeType {
       },
     ],
     properties: [
+      {
+        displayName: 'Webhook Setup',
+        name: 'webhookSetup',
+        type: 'options',
+        noDataExpression: true,
+        options: webhookSetupOptions,
+        default: 'manual',
+        description: 'How the webhook is registered in Resend',
+        displayOptions: {
+          show: {
+            '@version': [1],
+          },
+        },
+      },
+      {
+        displayName: 'Webhook Setup',
+        name: 'webhookSetup',
+        type: 'options',
+        noDataExpression: true,
+        options: webhookSetupOptions,
+        default: 'automatic',
+        description: 'How the webhook is registered in Resend',
+        displayOptions: {
+          show: {
+            '@version': [{ _cnd: { gte: 1.1 } }],
+          },
+        },
+      },
       {
         displayName: 'Path',
         name: 'path',
@@ -237,7 +317,7 @@ export class ResendTrigger implements INodeType {
   webhookMethods = {
     default: {
       async checkExists(this: IHookFunctions): Promise<boolean> {
-        if (!(await hasResendApiCredential(this))) {
+        if (getWebhookSetup(this) === 'manual') {
           return true;
         }
         const webhookData = this.getWorkflowStaticData('node');
@@ -261,7 +341,7 @@ export class ResendTrigger implements INodeType {
         }
       },
       async create(this: IHookFunctions): Promise<boolean> {
-        if (!(await hasResendApiCredential(this))) {
+        if (getWebhookSetup(this) === 'manual') {
           return true;
         }
         const webhookUrl = this.getNodeWebhookUrl('default');
@@ -300,20 +380,18 @@ export class ResendTrigger implements INodeType {
       },
       async delete(this: IHookFunctions): Promise<boolean> {
         const webhookData = this.getWorkflowStaticData('node');
-        if (!webhookData.webhookId) {
+        if (!webhookData.webhookId || getWebhookSetup(this) === 'manual') {
           return true;
         }
-        if (await hasResendApiCredential(this)) {
-          try {
-            await resendApiRequest.call(
-              this,
-              'DELETE',
-              `/webhooks/${encodeURIComponent(String(webhookData.webhookId))}`,
-            );
-          } catch (error) {
-            if (!isNotFoundError(error)) {
-              throw new NodeApiError(this.getNode(), error as JsonObject);
-            }
+        try {
+          await resendApiRequest.call(
+            this,
+            'DELETE',
+            `/webhooks/${encodeURIComponent(String(webhookData.webhookId))}`,
+          );
+        } catch (error) {
+          if (!isNotFoundError(error)) {
+            throw new NodeApiError(this.getNode(), error as JsonObject);
           }
         }
         delete webhookData.webhookId;
@@ -329,22 +407,20 @@ export class ResendTrigger implements INodeType {
     const request = this.getRequestObject();
     const subscribedEvents = this.getNodeParameter('events') as string[];
     const webhookData = this.getWorkflowStaticData('node');
-    let webhookSigningSecret =
-      typeof webhookData.webhookSigningSecret === 'string'
-        ? webhookData.webhookSigningSecret
-        : '';
-    if (!webhookSigningSecret) {
-      try {
-        const credentials = await this.getCredentials(
-          'resendWebhookSigningSecretApi',
-        );
-        webhookSigningSecret =
-          (credentials.webhookSigningSecret as string | undefined) ?? '';
-      } catch {
-        webhookSigningSecret = '';
+    const signingSecrets: string[] = [];
+    if (getWebhookSetup(this) === 'manual') {
+      const credentials = await this.getCredentials(
+        'resendWebhookSigningSecretApi',
+      ).catch(() => undefined);
+      if (typeof credentials?.webhookSigningSecret === 'string') {
+        signingSecrets.push(credentials.webhookSigningSecret.trim());
       }
     }
-    if (!webhookSigningSecret || webhookSigningSecret.trim() === '') {
+    if (typeof webhookData.webhookSigningSecret === 'string') {
+      signingSecrets.push(webhookData.webhookSigningSecret.trim());
+    }
+    const candidateSecrets = [...new Set(signingSecrets.filter(Boolean))];
+    if (candidateSecrets.length === 0) {
       const res = this.getResponseObject();
       res
         .status(401)
@@ -376,12 +452,12 @@ export class ResendTrigger implements INodeType {
         };
       }
 
-      await verifySvixSignature(
+      await verifySvixSignatureWithAny(
         payload,
         svixId,
         svixTimestamp,
         svixSignature,
-        webhookSigningSecret,
+        candidateSecrets,
         this.getNode(),
       );
     } catch {
