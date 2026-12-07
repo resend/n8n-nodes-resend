@@ -51,9 +51,12 @@ jobs:
 
       # npm scans new versions for malware before they show up, which can take
       # a while. pnpm 12 reports success as soon as npm accepts the upload, so
-      # wait (up to 40 minutes) until the version can actually be installed.
-      # If the wait times out, the upload is still accepted: don't publish the
-      # same version again, just re-run the scan below once it's on npm.
+      # wait (up to 40 minutes) until the registry lists the version and serves
+      # its tarball.
+      # If the wait times out, the upload was still accepted, and re-running
+      # this job would fail because the version already exists. Don't re-run
+      # it. Once the version is on npm, run the scan below by hand:
+      #   pnpm dlx @n8n/scan-community-package@1.5.0 n8n-nodes-resend@<version>
       - name: Publish to npm with provenance
         run: pnpm publish --provenance --no-git-checks --publish-wait-timeout 2400000
 
