@@ -5,6 +5,7 @@ import type {
   INodeProperties,
 } from 'n8n-workflow';
 import { apiRequest } from '../../transport';
+import { parseJsonField } from '../../utils/json';
 
 export const description: INodeProperties[] = [
   {
@@ -54,7 +55,7 @@ export async function execute(
 
   if (filterInput) {
     if (typeof filterInput === 'string' && filterInput.trim()) {
-      body.filter = JSON.parse(filterInput);
+      body.filter = parseJsonField.call(this, filterInput, 'Filter', index);
     } else if (typeof filterInput === 'object') {
       body.filter = filterInput;
     }

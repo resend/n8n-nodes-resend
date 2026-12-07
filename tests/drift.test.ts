@@ -325,6 +325,95 @@ describe('list operations', () => {
   });
 });
 
+describe('JSON fields', () => {
+  it.each([
+    [
+      'automation create steps',
+      automations.execute,
+      'create',
+      {
+        automationName: 'Onboarding',
+        automationSteps: '[{',
+        automationConnections: '[]',
+      },
+      'Steps must be valid JSON',
+    ],
+    [
+      'automation create connections',
+      automations.execute,
+      'create',
+      {
+        automationName: 'Onboarding',
+        automationSteps: '[]',
+        automationConnections: 'nope',
+      },
+      'Connections must be valid JSON',
+    ],
+    [
+      'event create schema',
+      events.execute,
+      'create',
+      { eventName: 'signup', eventSchema: '{type: object}' },
+      'Schema must be valid JSON',
+    ],
+    [
+      'event update schema',
+      events.execute,
+      'update',
+      { eventIdentifier: 'signup', eventSchema: '{' },
+      'Schema must be valid JSON',
+    ],
+    [
+      'event send payload',
+      events.execute,
+      'send',
+      {
+        eventName: 'signup',
+        identifyBy: 'contactId',
+        contactId: 'c_1',
+        eventPayload: "{'plan': 'pro'}",
+      },
+      'Payload must be valid JSON',
+    ],
+    [
+      'segment create filter',
+      segments.execute,
+      'create',
+      { segmentName: 'Active', segmentFilter: '{' },
+      'Filter must be valid JSON',
+    ],
+  ])(
+    'rejects invalid JSON in %s with a clear error',
+    async (_label, execute, operation, parameters, message) => {
+      const { context, httpRequest } = createExecuteMock({ parameters });
+
+      await expect(execute.call(context, 0, operation)).rejects.toThrow(
+        message,
+      );
+      expect(httpRequest).not.toHaveBeenCalled();
+    },
+  );
+});
+
+describe('automation list status filter', () => {
+  it('can filter on draining automations', async () => {
+    const { context, httpRequest } = createExecuteMock({
+      parameters: {
+        returnAll: false,
+        limit: 5,
+        automationStatusFilter: 'draining',
+      },
+      response: { data: [], has_more: false },
+    });
+
+    await automations.execute.call(context, 0, 'list');
+
+    expect(httpRequest.mock.calls[0][1].qs).toMatchObject({
+      status: 'draining',
+    });
+  });
+});
+
 describe('received email drift', () => {
   it('passes the html_format option', async () => {
     const { context, httpRequest } = createExecuteMock({

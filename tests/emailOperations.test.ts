@@ -349,6 +349,7 @@ describe('email send', () => {
 
     expect(httpRequest.mock.calls[0][1].headers).toEqual({
       'Content-Type': 'application/json',
+      'User-Agent': 'n8n-nodes-resend',
       'Idempotency-Key': 'key-1',
     });
   });
@@ -580,6 +581,7 @@ describe('email sendBatch', () => {
 
     expect(httpRequest.mock.calls[0][1].qs).toBeUndefined();
     expect(httpRequest.mock.calls[0][1].headers).toMatchObject({
+      'User-Agent': 'n8n-nodes-resend',
       'Idempotency-Key': 'key-1',
       'x-batch-validation': 'permissive',
     });

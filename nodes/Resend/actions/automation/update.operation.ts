@@ -6,6 +6,7 @@ import type {
 } from 'n8n-workflow';
 import { NodeOperationError } from 'n8n-workflow';
 import { apiRequest } from '../../transport';
+import { parseJsonField } from '../../utils/json';
 
 export const description: INodeProperties[] = [
   {
@@ -81,26 +82,6 @@ export const description: INodeProperties[] = [
     ],
   },
 ];
-
-function parseJsonField(
-  this: IExecuteFunctions,
-  value: string | object | undefined,
-  label: string,
-  index: number,
-): IDataObject | IDataObject[] | undefined {
-  if (typeof value !== 'string') {
-    return value as IDataObject | IDataObject[] | undefined;
-  }
-  try {
-    return JSON.parse(value) as IDataObject | IDataObject[];
-  } catch {
-    throw new NodeOperationError(
-      this.getNode(),
-      `${label} must be valid JSON`,
-      { itemIndex: index },
-    );
-  }
-}
 
 export async function execute(
   this: IExecuteFunctions,

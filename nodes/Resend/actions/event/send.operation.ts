@@ -5,6 +5,7 @@ import type {
   INodeProperties,
 } from 'n8n-workflow';
 import { apiRequest } from '../../transport';
+import { parseJsonField } from '../../utils/json';
 import { idempotencyHeaders, idempotencyKeyField } from '../inboxThread/shared';
 
 export const description: INodeProperties[] = [
@@ -22,7 +23,7 @@ export const description: INodeProperties[] = [
       },
     },
     description:
-      'The name of the event to trigger. Must match the event name configured in a workflow trigger step.',
+      'The name of the event to trigger. Must match the event name configured in an Automation trigger step. Sending a name that does not exist yet creates that event.',
   },
   {
     displayName: 'Identify By',
@@ -129,7 +130,7 @@ export async function execute(
   if (payloadRaw) {
     body.payload =
       typeof payloadRaw === 'string' && payloadRaw.trim()
-        ? JSON.parse(payloadRaw)
+        ? parseJsonField.call(this, payloadRaw, 'Payload', index)
         : payloadRaw;
   }
 
