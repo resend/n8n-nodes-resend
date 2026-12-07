@@ -1,6 +1,9 @@
 import { readdirSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { setupKeys } from '../fake/overrides/index.mjs';
+import { ENGINE_SETUP_KEYS } from '../fake/store.mjs';
+import { fromStepRefs } from './expect.mjs';
 import {
   latestVersion,
   listNodeOperations,
@@ -16,6 +19,7 @@ import { inputNodeName, TRIGGER_NAME } from './workflow.mjs';
 
 const KINDS = ['workflow', 'server'];
 const CREDENTIALS = ['apiKey', 'oAuth2'];
+const SETUP_KEYS = new Set(setupKeys);
 
 function listFiles(dir) {
   const out = [];
@@ -130,6 +134,36 @@ function validateExpect(expect, stepNames) {
   if (expect.state !== undefined && typeof expect.state !== 'function') {
     problems.push('expect.state must be a function');
   }
+  const refs = fromStepRefs([expect.steps, expect.requests]);
+  for (const name of new Set(refs.map((ref) => ref.step))) {
+    if (!stepNames.has(name)) {
+      problems.push(`fromStep names a step that doesn't exist: ${quote(name)}`);
+    }
+  }
+  return problems;
+}
+
+/**
+ * Problems with a case's `setup`: a key no part of the fake handles (it
+ * would be ignored, leaving the account empty), or an engine key set both
+ * there and at the top level.
+ */
+function validateSetup(c) {
+  if (c.setup === undefined) return [];
+  if (!isObject(c.setup)) return ['setup must be an object'];
+  const problems = [];
+  for (const key of Object.keys(c.setup)) {
+    if (!SETUP_KEYS.has(key)) {
+      problems.push(
+        `unknown setup key ${quote(key)} (known: ${[...SETUP_KEYS].join(', ')})`,
+      );
+    }
+  }
+  for (const key of ENGINE_SETUP_KEYS) {
+    if (c.setup[key] !== undefined && c[key] !== undefined) {
+      problems.push(`${key} is set twice: at the top level and in setup`);
+    }
+  }
   return problems;
 }
 
@@ -145,6 +179,7 @@ export function validateCase(c, operationsAt) {
   if (c.credential !== undefined && !CREDENTIALS.includes(c.credential)) {
     problems.push(`unknown credential ${quote(c.credential)}`);
   }
+  problems.push(...validateSetup(c));
   if (kind === 'server') {
     if (typeof c.run !== 'function') problems.push('a server case needs run()');
     return problems;

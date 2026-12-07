@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadCases } from '../../e2e/runner/cases.mjs';
 import { Resend } from '../../nodes/Resend/Resend.node';
@@ -177,5 +178,83 @@ describe('loadCases', () => {
     );
     expect(results.filter((r) => r.error)).toEqual([]);
     expect(results.map((r) => r.file)).toContain('topics/crud.mjs');
+  });
+
+  it('rejects setup keys nothing handles, naming them', async () => {
+    const sub = mkdtempSync(join(tmpdir(), 'e2e-cases-setup-'));
+    try {
+      writeFileSync(
+        join(sub, 'typo.mjs'),
+        caseSource({
+          ...valid,
+          name: 'typo',
+          setup: { contact: [{ email: 'a@example.com' }], contacts: [] },
+        }),
+      );
+      writeFileSync(
+        join(sub, 'shape.mjs'),
+        caseSource({ ...valid, name: 'shape', setup: [] }),
+      );
+      writeFileSync(
+        join(sub, 'twice.mjs'),
+        caseSource({
+          ...valid,
+          name: 'twice',
+          faults: [],
+          setup: { faults: [] },
+        }),
+      );
+      writeFileSync(
+        join(sub, 'known.mjs'),
+        caseSource({
+          ...valid,
+          name: 'known',
+          setup: {
+            contacts: [],
+            contactProperties: [],
+            segments: [],
+            topics: [],
+            suppressions: [],
+            rateLimit: { perSecond: 2 },
+            quota: { daily: 1 },
+            faults: [],
+          },
+        }),
+      );
+      const results = await loadCases(sub, { description });
+      const errorOf = (file) => results.find((r) => r.file === file).error;
+      expect(errorOf('typo.mjs')).toMatch(/unknown setup key "contact"/);
+      expect(errorOf('typo.mjs')).not.toMatch(/"contacts"/);
+      expect(errorOf('shape.mjs')).toMatch(/setup must be an object/);
+      expect(errorOf('twice.mjs')).toMatch(/faults/);
+      expect(errorOf('known.mjs')).toBeUndefined();
+    } finally {
+      rmSync(sub, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects a fromStep that names a step the case lacks', async () => {
+    const sub = mkdtempSync(join(tmpdir(), 'e2e-cases-ref-'));
+    const helpers = pathToFileURL(
+      join(import.meta.dirname, '..', '..', 'e2e', 'cases', '_helpers.mjs'),
+    ).href;
+    const withRef = (name, stepName) =>
+      [
+        `import { fromStep } from ${JSON.stringify(helpers)};`,
+        `const c = ${JSON.stringify({ ...valid, name })};`,
+        `c.expect = { steps: { 'Create topic': { json: { id: fromStep(${JSON.stringify(stepName)}) } } },`,
+        `  requests: [{ method: 'GET', path: '/topics', query: { a: fromStep(${JSON.stringify(stepName)}, 'x') } }] };`,
+        'export default c;',
+      ].join('\n');
+    try {
+      writeFileSync(join(sub, 'bad.mjs'), withRef('bad', 'Get topic'));
+      writeFileSync(join(sub, 'good.mjs'), withRef('good', 'Create topic'));
+      const results = await loadCases(sub, { description });
+      const errorOf = (file) => results.find((r) => r.file === file).error;
+      expect(errorOf('bad.mjs')).toMatch(/fromStep.*"Get topic"/);
+      expect(errorOf('good.mjs')).toBeUndefined();
+    } finally {
+      rmSync(sub, { recursive: true, force: true });
+    }
   });
 });

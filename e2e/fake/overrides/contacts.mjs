@@ -444,6 +444,15 @@ export const overrides = Object.fromEntries(
 
 // ---------- setup ----------
 
+/** The `setup` keys `seed` handles (see `Setup` in store.mjs). */
+export const setupKeys = [
+  'contactProperties',
+  'segments',
+  'topics',
+  'contacts',
+  'suppressions',
+];
+
 /**
  * Seeds `setup.contactProperties`, `segments`, `topics`, `contacts` and
  * `suppressions` (see `Setup` in store.mjs) into a new account. Throws,

@@ -1,6 +1,7 @@
-import { absent, any, ref, rl } from '../_helpers.mjs';
+import { absent, any, fromStep, ref, rl } from '../_helpers.mjs';
 
 const contactId = rl(ref('Create contact'));
+const CREATED = fromStep('Create contact');
 const ONE = 'one@example.com';
 const TWO = 'two@example.com';
 
@@ -182,6 +183,7 @@ export default {
       'Create contact': { json: { id: any('string') } },
       'Get by id': {
         json: {
+          id: CREATED,
           email: ONE,
           first_name: 'E2E',
           last_name: 'One',
@@ -192,8 +194,8 @@ export default {
           },
         },
       },
-      'Get by email': { json: { id: any('string'), email: ONE } },
-      'Update by id': { json: { id: any('string') } },
+      'Get by email': { json: { id: CREATED, email: ONE } },
+      'Update by id': { json: { id: CREATED } },
       'Get after id update': {
         json: {
           first_name: 'Renamed',
@@ -204,7 +206,7 @@ export default {
           },
         },
       },
-      'Update by email': { json: { id: any('string') } },
+      'Update by email': { json: { id: CREATED } },
       'Get after email update': {
         json: {
           first_name: 'Renamed',
@@ -219,7 +221,10 @@ export default {
       'List 1 contact': { items: 1 },
       'List 2 contacts': { items: 2 },
       'List contacts': {
-        json: [{ email: TWO }, { email: ONE, id: any('string') }],
+        json: [
+          { id: fromStep('Create second contact'), email: TWO },
+          { id: CREATED, email: ONE },
+        ],
       },
       'Update with bad number': {
         error: { message: /must be a number/ },
@@ -228,10 +233,10 @@ export default {
         json: { id: absent },
         error: { statusCode: 404 },
       },
-      'Delete second by email': { json: { deleted: true } },
-      'Delete contact by id': {
-        json: { deleted: true, contact: any('string') },
+      'Delete second by email': {
+        json: { deleted: true, contact: fromStep('Create second contact') },
       },
+      'Delete contact by id': { json: { deleted: true, contact: CREATED } },
       'Get deleted contact': { error: { statusCode: 404 } },
     },
     requests: [

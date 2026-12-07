@@ -141,7 +141,9 @@ export async function readExecution({
  * activates through an outbox, so a workflow can be active before a sub-
  * workflow call finds its published version. Polls
  * `workflow_published_version` every 100 ms and returns the ids still not
- * published after `timeoutMs` (or once `signal` is aborted).
+ * published after `timeoutMs` (or once `signal` is aborted). Without that
+ * table (an n8n that publishes as it activates) or without a database at
+ * all, there is nothing to wait for.
  */
 export async function waitForPublished({
   userFolder,
@@ -153,22 +155,27 @@ export async function waitForPublished({
   const deadline = Date.now() + timeoutMs;
   let missing = [...workflowIds];
   for (;;) {
-    if (missing.length === 0) return [];
+    if (missing.length === 0 || !existsSync(dbFile)) return [];
     try {
-      if (existsSync(dbFile)) {
-        const db = new DatabaseSync(dbFile, { readOnly: true });
-        try {
-          const rows = db
-            .prepare(
-              `SELECT workflowId FROM workflow_published_version
-               WHERE publishedVersionId IS NOT NULL`,
-            )
-            .all();
-          const published = new Set(rows.map((row) => row.workflowId));
-          missing = missing.filter((id) => !published.has(id));
-        } finally {
-          db.close();
-        }
+      const db = new DatabaseSync(dbFile, { readOnly: true });
+      try {
+        const table = db
+          .prepare(
+            `SELECT 1 FROM sqlite_master
+             WHERE type = 'table' AND name = 'workflow_published_version'`,
+          )
+          .get();
+        if (!table) return [];
+        const rows = db
+          .prepare(
+            `SELECT workflowId FROM workflow_published_version
+             WHERE publishedVersionId IS NOT NULL`,
+          )
+          .all();
+        const published = new Set(rows.map((row) => row.workflowId));
+        missing = missing.filter((id) => !published.has(id));
+      } finally {
+        db.close();
       }
     } catch (error) {
       // A busy database: try again until the deadline.

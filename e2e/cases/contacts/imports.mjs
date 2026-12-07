@@ -1,7 +1,8 @@
-import { any, ref, rl, textFile } from '../_helpers.mjs';
+import { any, fromStep, ref, rl, textFile } from '../_helpers.mjs';
 
 const CSV = 'Email,First Name\nimp1@example.com,Imp1\nimp2@example.com,Imp2\n';
 const importId = ref('Create import');
+const CREATED = fromStep('Create import');
 
 const getImport = (name) => ({
   name,
@@ -96,17 +97,19 @@ export default {
       'Create import': {
         json: { id: any('string'), object: 'contact_import' },
       },
-      'Get queued import': { json: { status: 'queued' } },
-      'Get running import': { json: { status: 'in_progress' } },
+      'Get queued import': { json: { id: CREATED, status: 'queued' } },
+      'Get running import': { json: { id: CREATED, status: 'in_progress' } },
       'Get import': {
         json: {
-          id: any('string'),
+          id: CREATED,
           status: 'completed',
           counts: { total: 2, failed: 0 },
         },
       },
-      'List imports': { json: [{ id: any('string') }] },
-      'List completed imports': { json: [{ status: 'completed' }] },
+      'List imports': { json: [{ id: CREATED }] },
+      'List completed imports': {
+        json: [{ id: CREATED, status: 'completed' }],
+      },
       'List 1 import': { items: 1 },
       'List segment contacts': {
         json: [{ email: 'imp2@example.com' }, { email: 'imp1@example.com' }],

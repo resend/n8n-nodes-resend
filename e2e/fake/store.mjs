@@ -31,6 +31,9 @@
  *   [suppressions] `origin` defaults to `manual`.
  */
 
+/** The `Setup` keys `createAccount` handles itself; areas seed the rest. */
+export const ENGINE_SETUP_KEYS = ['quota', 'rateLimit', 'faults'];
+
 const normalize = (path) => (path.length > 1 ? path.replace(/\/+$/, '') : path);
 
 const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

@@ -3,6 +3,9 @@ import {
   absent,
   any,
   checkCase,
+  describeExpected,
+  fromStep,
+  fromStepRefs,
   match,
   matchAsync,
 } from '../../e2e/runner/expect.mjs';
@@ -419,5 +422,133 @@ describe('checkCase', () => {
     expect(match({ a: 1 }, { a: reject })[0].expected).toContain(
       'returned a promise',
     );
+  });
+});
+
+describe('fromStep', () => {
+  const steps = {
+    Create: {
+      items: [{ id: 'c1', data: [{ id: 'd1' }], tags: { a: 1 } }, { id: 'c2' }],
+    },
+    Broken: {
+      items: [{ error: 'Bad Request (400)', statusCode: '400' }],
+      error: { message: 'Bad Request (400)', itemIndex: 0 },
+    },
+  };
+
+  it('matches the value at a path of another step, deep-equal', () => {
+    expect(
+      match({ id: 'c1' }, { id: fromStep('Create') }, '$', { steps }),
+    ).toEqual([]);
+    expect(
+      match('d1', fromStep('Create', 'data[0].id'), '$', { steps }),
+    ).toEqual([]);
+    expect(
+      match('d1', fromStep('Create', 'data.0.id'), '$', { steps }),
+    ).toEqual([]);
+    expect(
+      match('c2', fromStep('Create', 'id', { item: 1 }), '$', { steps }),
+    ).toEqual([]);
+    expect(match({ a: 1 }, fromStep('Create', 'tags'), '$', { steps })).toEqual(
+      [],
+    );
+    // Deep equality, not a subset match.
+    expect(
+      match({ a: 1, b: 2 }, fromStep('Create', 'tags'), '$', { steps }),
+    ).toHaveLength(1);
+  });
+
+  it('shows the value it read on a mismatch', () => {
+    expect(
+      match({ id: 'x' }, { id: fromStep('Create') }, '$', { steps }),
+    ).toEqual([
+      {
+        path: '$.id',
+        expected: 'fromStep("Create", "id") = "c1"',
+        actual: 'x',
+      },
+    ]);
+  });
+
+  it('fails clearly when the step, item or path is missing', () => {
+    const why = (ref) => match('c1', ref, '$', { steps })[0].expected;
+    expect(why(fromStep('Nope'))).toContain('step "Nope" has no output');
+    expect(why(fromStep('Create', 'id', { item: 5 }))).toContain(
+      'step "Create" has no item 5',
+    );
+    expect(why(fromStep('Create', 'contact'))).toContain(
+      'item 0 of step "Create" has no contact',
+    );
+    expect(why(fromStep('Broken'))).toContain('it failed: Bad Request (400)');
+    expect(match('c1', fromStep('Create'))[0].expected).toContain(
+      'no step outputs',
+    );
+  });
+
+  it('describes itself and can be found inside expectations', () => {
+    expect(describeExpected({ id: fromStep('A', 'id', { item: 2 }) })).toEqual({
+      id: 'fromStep("A", "id", { item: 2 })',
+    });
+    expect(
+      fromStepRefs({ a: [fromStep('A')], b: { c: fromStep('B', 'x') } }),
+    ).toEqual([
+      { step: 'A', path: 'id', item: 0 },
+      { step: 'B', path: 'x', item: 0 },
+    ]);
+    expect(() => fromStep('')).toThrow(/step name/);
+    expect(() => fromStep('A', 'id', { item: -1 })).toThrow(/item/);
+  });
+
+  it('reads other steps in expect.steps and in expect.requests', async () => {
+    const c = {
+      name: 'cross-step',
+      steps: [
+        { name: 'Create topic', resource: 'topics', operation: 'create' },
+        { name: 'Get topic', resource: 'topics', operation: 'get' },
+      ],
+      expect: {
+        steps: { 'Get topic': { json: { id: fromStep('Create topic') } } },
+        requests: [
+          {
+            step: 'Get topic',
+            method: 'GET',
+            path: '/topics/{topic_id}',
+            query: { id: fromStep('Create topic') },
+            body: { ids: [fromStep('Create topic')] },
+          },
+        ],
+      },
+    };
+    const execution = (getId) => ({
+      status: 'success',
+      steps: {
+        'Create topic': { items: [{ id: 't1' }] },
+        'Get topic': { items: [{ id: getId }] },
+      },
+    });
+    const records = (id) => [record({ query: { id }, body: { ids: [id] } })];
+    expect(
+      await checkCase(c, {
+        execution: execution('t1'),
+        records: records('t1'),
+      }),
+    ).toEqual([]);
+    const failures = await checkCase(c, {
+      execution: execution('t2'),
+      records: records('t2'),
+    });
+    expect(failures.map((f) => f.kind).sort()).toEqual([
+      'request',
+      'step-output',
+    ]);
+    const output = failures.find((f) => f.kind === 'step-output');
+    expect(output.diff[0].expected).toBe(
+      'fromStep("Create topic", "id") = "t1"',
+    );
+    const request = failures.find((f) => f.kind === 'request');
+    expect(request.diff.map((d) => d.path)).toEqual([
+      '$.query.id',
+      '$.body.ids[0]',
+    ]);
   });
 });

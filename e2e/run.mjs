@@ -203,11 +203,12 @@ function prepareCase(fake, entry, ci) {
   }
   let account;
   try {
+    // `rateLimit`, `quota` and `faults` may sit at the top level or in setup.
     account = fake.createAccount({
       ...(c.setup ?? {}),
-      rateLimit: c.rateLimit,
-      quota: c.quota,
-      faults: c.faults,
+      rateLimit: c.rateLimit ?? c.setup?.rateLimit,
+      quota: c.quota ?? c.setup?.quota,
+      faults: c.faults ?? c.setup?.faults,
     });
   } catch (error) {
     return caseError(`the fake rejected the case setup: ${error.message}`);

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createClock } from '../../e2e/fake/clock.mjs';
 import { createFake } from '../../e2e/fake/engine.mjs';
 import { fakeError } from '../../e2e/fake/errors.mjs';
+import { combineAreas, setupKeys } from '../../e2e/fake/overrides/index.mjs';
 import { loadSpec } from '../../e2e/spec/load.mjs';
 
 const { spec } = loadSpec();
@@ -329,6 +330,48 @@ describe('accounts are isolated', () => {
 });
 
 describe('overrides', () => {
+  it('combines the areas, refusing a claim made twice', () => {
+    const seed = () => {};
+    const handler = () => ({ status: 200 });
+    const combined = combineAreas({
+      a: { overrides: { 'GET /topics': handler }, seed, setupKeys: ['x'] },
+      b: { overrides: { 'GET /domains': handler } },
+    });
+    expect(Object.keys(combined.overrides)).toEqual([
+      'GET /topics',
+      'GET /domains',
+    ]);
+    expect(combined.seeds).toEqual([seed]);
+    expect(combined.setupKeys).toEqual(['quota', 'rateLimit', 'faults', 'x']);
+    expect(() =>
+      combineAreas({
+        a: { overrides: { 'GET /topics': handler } },
+        b: { overrides: { 'GET /topics': handler } },
+      }),
+    ).toThrow(/GET \/topics/);
+    expect(() => combineAreas({ a: { seed, setupKeys: ['faults'] } })).toThrow(
+      /faults belongs to engine and a/,
+    );
+    expect(() => combineAreas({ a: { seed } })).toThrow(
+      /declares no setupKeys/,
+    );
+  });
+
+  it('lists the contacts area setup keys with the engine ones', () => {
+    expect(setupKeys).toEqual(
+      expect.arrayContaining([
+        'quota',
+        'rateLimit',
+        'faults',
+        'contacts',
+        'contactProperties',
+        'segments',
+        'topics',
+        'suppressions',
+      ]),
+    );
+  });
+
   it('override for unknown operation fails startup', () => {
     expect(() =>
       createFake({ spec, overrides: { 'GET /nope': () => {} } }),

@@ -1,7 +1,9 @@
-import { any, ref, rl } from '../_helpers.mjs';
+import { any, fromStep, ref, rl } from '../_helpers.mjs';
 
 const stringId = rl(ref('Create string property'));
 const numberId = rl(ref('Create number property'));
+const STRING = fromStep('Create string property');
+const NUMBER = fromStep('Create number property');
 
 export default {
   name: 'contact properties: typed fallbacks, update, list, delete',
@@ -129,25 +131,36 @@ export default {
       'Create string property': {
         json: { id: any('string'), object: 'contact_property' },
       },
+      'Create number property': { json: { id: any('string') } },
       'Get string property': {
-        json: { key: 'str', type: 'string', fallback_value: 'orig' },
+        json: {
+          id: STRING,
+          key: 'str',
+          type: 'string',
+          fallback_value: 'orig',
+        },
       },
       'Get number property': {
-        json: { key: 'num', type: 'number', fallback_value: 5 },
+        json: { id: NUMBER, key: 'num', type: 'number', fallback_value: 5 },
       },
-      'Update string property': { json: { id: any('string') } },
+      'Update string property': { json: { id: STRING } },
       'Get string after update': { json: { fallback_value: 'changed' } },
-      'Update number property': { json: { id: any('string') } },
+      'Update number property': { json: { id: NUMBER } },
       'Get number after update': { json: { fallback_value: 42 } },
-      'List all properties': { json: [{ key: 'num' }, { key: 'str' }] },
+      'List all properties': {
+        json: [
+          { id: NUMBER, key: 'num' },
+          { id: STRING, key: 'str' },
+        ],
+      },
       'List 1 property': { items: 1 },
       'Create with bad number fallback': {
         error: { message: /must be a number/i },
       },
       'Create with invalid key': { error: { statusCode: 422 } },
       'Get missing property': { error: { statusCode: 404 } },
-      'Delete string property': { json: { deleted: true } },
-      'Delete number property': { json: { deleted: true } },
+      'Delete string property': { json: { deleted: true, id: STRING } },
+      'Delete number property': { json: { deleted: true, id: NUMBER } },
       'Get deleted property': { error: { statusCode: 404 } },
     },
     requests: [

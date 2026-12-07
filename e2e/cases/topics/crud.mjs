@@ -1,6 +1,7 @@
-import { absent, any, ref, rl } from '../_helpers.mjs';
+import { absent, any, fromStep, ref, rl } from '../_helpers.mjs';
 
 const topicId = rl(ref('Create topic'));
+const CREATED = fromStep('Create topic');
 
 export default {
   name: 'topics: create, get, update, list, delete',
@@ -51,17 +52,15 @@ export default {
       'Create topic': { items: 1, json: { id: any('string') } },
       'Get topic': {
         json: {
-          id: any('string'),
+          id: CREATED,
           name: 'Product updates',
           description: 'Monthly product news',
           default_subscription: 'opt_in',
         },
       },
-      'Update topic': { json: { id: any('string') } },
-      'List topics': {
-        json: [{ id: any('string'), name: 'Product news' }],
-      },
-      'Delete topic': { json: { deleted: true } },
+      'Update topic': { json: { id: CREATED } },
+      'List topics': { json: [{ id: CREATED, name: 'Product news' }] },
+      'Delete topic': { json: { deleted: true, id: CREATED } },
       'Get deleted topic': {
         items: 1,
         json: { id: absent },

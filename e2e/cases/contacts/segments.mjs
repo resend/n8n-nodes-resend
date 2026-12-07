@@ -1,6 +1,7 @@
-import { any, ref, rl } from '../_helpers.mjs';
+import { any, fromStep, ref, rl } from '../_helpers.mjs';
 
 const segmentId = rl(ref('Create segment'));
+const CREATED = fromStep('Create segment');
 const inSegment = {
   segments: { segments: [{ id: ref('Create segment') }] },
 };
@@ -111,24 +112,27 @@ export default {
   expect: {
     steps: {
       'Create segment': { json: { id: any('string'), name: 'Segment' } },
-      'Get segment': { json: { id: any('string'), name: 'Segment' } },
-      'Update segment': { json: { id: any('string') } },
-      'Get after update': { json: { name: 'Segment renamed' } },
-      'List segments': { json: [{ name: 'Segment renamed' }] },
+      'Get segment': { json: { id: CREATED, name: 'Segment' } },
+      'Update segment': { json: { id: CREATED } },
+      'Get after update': { json: { id: CREATED, name: 'Segment renamed' } },
+      'List segments': { json: [{ id: CREATED, name: 'Segment renamed' }] },
       'List 1 segment': { items: 1 },
       'List contacts': {
-        json: [{ email: 'seg2@example.com' }, { email: 'seg1@example.com' }],
+        json: [
+          { id: fromStep('Create contact 2'), email: 'seg2@example.com' },
+          { id: fromStep('Create contact 1'), email: 'seg1@example.com' },
+        ],
       },
       'List 1 contact': { items: 1 },
       'Get metrics': {
         json: {
           totals: { all_contacts: 2 },
-          data: [{ id: any('string'), subscribers: 1, unsubscribers: 1 }],
+          data: [{ id: CREATED, subscribers: 1, unsubscribers: 1 }],
         },
       },
       'Create with invalid filter': { error: { message: any('string') } },
       'Get missing segment': { error: { statusCode: 404 } },
-      'Delete segment': { json: { deleted: true } },
+      'Delete segment': { json: { deleted: true, id: CREATED } },
       'Get deleted segment': { error: { statusCode: 404 } },
     },
     requests: [
@@ -145,7 +149,7 @@ export default {
         query: {
           dimensions: 'segment',
           metrics: 'all_contacts,subscribers,unsubscribers',
-          segment_id: any('string'),
+          segment_id: CREATED,
         },
       },
       // The node rejects the filter itself; nothing reaches Resend.

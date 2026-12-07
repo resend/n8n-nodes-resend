@@ -1,6 +1,10 @@
-import { any, ref, rl } from '../_helpers.mjs';
+import { any, fromStep, ref, rl } from '../_helpers.mjs';
 
 const contactId = (field) => ({ [field]: rl(ref('Create contact')) });
+const SEGMENT_A = fromStep('Create segment A');
+const SEGMENT_B = fromStep('Create segment B');
+const TOPIC = fromStep('Create topic');
+const CONTACT = fromStep('Create contact');
 
 export default {
   name: 'contacts: segment membership and topic subscriptions',
@@ -37,6 +41,18 @@ export default {
           topics: {
             topics: [{ id: ref('Create topic'), subscription: 'opt_in' }],
           },
+        },
+      },
+    },
+    // Stays in segment A, so the list of A after the removal isn't empty.
+    {
+      name: 'Create other contact',
+      resource: 'contacts',
+      operation: 'create',
+      params: {
+        email: 'other@example.com',
+        contactCreateFields: {
+          segments: { segments: [{ id: ref('Create segment A') }] },
         },
       },
     },
@@ -79,6 +95,12 @@ export default {
         ...contactId('contactIdRemoveSegment'),
         segmentIdRemove: rl(ref('Create segment A')),
       },
+    },
+    {
+      name: 'List contacts in A',
+      resource: 'contacts',
+      operation: 'list',
+      params: { returnAll: true, segmentIdFilter: rl(ref('Create segment A')) },
     },
     {
       name: 'List segments after remove',
@@ -140,36 +162,42 @@ export default {
       operation: 'delete',
       params: { topicId: rl(ref('Create topic')) },
     },
-    // Last: an empty list outputs no items, so nothing would run after it.
-    {
-      name: 'List contacts in A',
-      resource: 'contacts',
-      operation: 'list',
-      params: { returnAll: true, segmentIdFilter: rl(ref('Create segment A')) },
-    },
   ],
   expect: {
     steps: {
-      'List segments initially': { json: [{ name: 'Segment A' }] },
-      'Add to segment B': { json: { id: any('string') } },
+      'List segments initially': {
+        json: [{ id: SEGMENT_A, name: 'Segment A' }],
+      },
+      'Add to segment B': { json: { id: SEGMENT_B } },
       'List segments after add': {
-        json: [{ name: 'Segment B' }, { name: 'Segment A' }],
+        json: [
+          { id: SEGMENT_B, name: 'Segment B' },
+          { id: SEGMENT_A, name: 'Segment A' },
+        ],
       },
       'List 1 segment': { items: 1 },
       'Remove from segment A': { json: { deleted: true } },
-      'List segments after remove': { json: [{ name: 'Segment B' }] },
-      'List contacts in B': { json: [{ email: 'seg@example.com' }] },
+      'List contacts in A': {
+        json: [
+          { id: fromStep('Create other contact'), email: 'other@example.com' },
+        ],
+      },
+      'List segments after remove': {
+        json: [{ id: SEGMENT_B, name: 'Segment B' }],
+      },
+      'List contacts in B': {
+        json: [{ id: CONTACT, email: 'seg@example.com' }],
+      },
       'Get topics': {
-        json: [{ name: 'Contacts topic', subscription: 'opt_in' }],
+        json: [{ id: TOPIC, name: 'Contacts topic', subscription: 'opt_in' }],
       },
       'Update topics': { json: { id: any('string') } },
       'Get topics after update': {
-        json: [{ name: 'Contacts topic', subscription: 'opt_out' }],
+        json: [{ id: TOPIC, name: 'Contacts topic', subscription: 'opt_out' }],
       },
       'Add to missing segment': { error: { statusCode: 404 } },
-      'Delete contact': { json: { deleted: true } },
-      'Delete topic': { json: { deleted: true, id: any('string') } },
-      'List contacts in A': { items: 0 },
+      'Delete contact': { json: { deleted: true, contact: CONTACT } },
+      'Delete topic': { json: { deleted: true, id: TOPIC } },
     },
     requests: [
       {
@@ -178,8 +206,8 @@ export default {
         path: '/contacts',
         body: {
           email: 'seg@example.com',
-          segments: [{ id: any('string') }],
-          topics: [{ id: any('string'), subscription: 'opt_in' }],
+          segments: [{ id: SEGMENT_A }],
+          topics: [{ id: TOPIC, subscription: 'opt_in' }],
         },
       },
       {
@@ -196,7 +224,7 @@ export default {
         step: 'Update topics',
         method: 'PATCH',
         path: '/contacts/{contact_id}/topics',
-        body: [{ id: any('string'), subscription: 'opt_out' }],
+        body: [{ id: TOPIC, subscription: 'opt_out' }],
       },
       {
         step: 'List contacts in B',

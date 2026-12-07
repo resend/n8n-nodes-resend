@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+
 /**
  * Checks a case's results: the matcher behind every `expect` block, and
  * `checkCase`, which runs a case's own expectations plus the implicit ones.
@@ -11,10 +13,13 @@
  * - `absent` requires the key to be missing;
  * - `any('string' | 'number' | 'boolean' | 'object' | 'array' | 'null')`
  *   checks the type;
+ * - `fromStep(step, path)` must equal that value of another step's output
+ *   (deep equality), read when the case is checked;
  * - anything else uses `===`.
  */
 
 const ABSENT = Symbol('absent');
+const FROM_STEP = Symbol('fromStep');
 const MATCHER_NAME = Symbol('matcherName');
 
 /** The key must be missing. */
@@ -36,6 +41,91 @@ export function any(type) {
   return matcher;
 }
 
+/**
+ * The value at `path` (`id`, `contact`, `data[0].id`) of item `item` of
+ * step `stepName`'s output, read when the case is checked. It matches an
+ * equal value only (deep equality), in `expect.steps` and in the body,
+ * query and headers of `expect.requests`. A step without that output, or
+ * an item without that path, is a mismatch that says which.
+ */
+export function fromStep(stepName, path = 'id', { item = 0 } = {}) {
+  if (typeof stepName !== 'string' || stepName === '') {
+    throw new TypeError('fromStep needs a step name');
+  }
+  if (typeof path !== 'string' || path === '') {
+    throw new TypeError('fromStep needs a path such as "id" or "data[0].id"');
+  }
+  if (!Number.isInteger(item) || item < 0) {
+    throw new TypeError('fromStep item must be a non-negative integer');
+  }
+  return Object.freeze({ [FROM_STEP]: { step: stepName, path, item } });
+}
+
+const stepRefOf = (value) =>
+  typeof value === 'object' && value !== null ? value[FROM_STEP] : undefined;
+
+const describeRef = (ref) =>
+  `fromStep(${JSON.stringify(ref.step)}, ${JSON.stringify(ref.path)}${ref.item ? `, { item: ${ref.item} }` : ''})`;
+
+const pathTokens = (path) =>
+  path
+    .replace(/\[(\d+)\]/g, '.$1')
+    .split('.')
+    .filter((token) => token !== '');
+
+/** `{ value }` of a `fromStep` reference in `steps`, or `{ error }`. */
+function resolveRef(ref, steps) {
+  if (!steps) return { error: 'there are no step outputs to read' };
+  const result = steps[ref.step];
+  if (!result) return { error: `step "${ref.step}" has no output` };
+  const failed = (json) => {
+    const message =
+      result.error?.message ??
+      (typeof json?.error === 'string' ? json.error : undefined);
+    return message ? ` (it failed: ${message})` : '';
+  };
+  const item = result.items?.[ref.item];
+  if (item === undefined) {
+    return {
+      error: `step "${ref.step}" has no item ${ref.item}${failed(item)}`,
+    };
+  }
+  let node = item;
+  for (const token of pathTokens(ref.path)) {
+    if (
+      node === null ||
+      typeof node !== 'object' ||
+      !Object.hasOwn(node, token) ||
+      node[token] === undefined
+    ) {
+      return {
+        error: `item ${ref.item} of step "${ref.step}" has no ${ref.path}${failed(item)}`,
+      };
+    }
+    node = node[token];
+  }
+  return { value: node };
+}
+
+/**
+ * Every `fromStep` reference inside `value` (objects and arrays), as
+ * `{ step, path, item }`.
+ */
+export function fromStepRefs(value, out = [], seen = new Set()) {
+  const ref = stepRefOf(value);
+  if (ref) {
+    out.push(ref);
+    return out;
+  }
+  if (typeof value !== 'object' || value === null || seen.has(value)) {
+    return out;
+  }
+  if (value instanceof RegExp) return out;
+  seen.add(value);
+  for (const child of Object.values(value)) fromStepRefs(child, out, seen);
+  return out;
+}
+
 const isPlainObject = (value) =>
   typeof value === 'object' &&
   value !== null &&
@@ -45,6 +135,8 @@ const isPlainObject = (value) =>
 /** `expected` as JSON-safe data for reports: matchers become strings. */
 export function describeExpected(expected) {
   if (isAbsent(expected)) return 'absent';
+  const ref = stepRefOf(expected);
+  if (ref) return describeRef(ref);
   if (expected instanceof RegExp) return String(expected);
   if (typeof expected === 'function') {
     return (
@@ -73,13 +165,24 @@ const isThenable = (value) =>
 /**
  * Walks `expected` against `actual`, pushing mismatches into `out`. A
  * matcher function that returns a promise pushes `{ pending, ... }`, which
- * `match` and `matchAsync` settle.
+ * `match` and `matchAsync` settle. `context.steps` (the execution's step
+ * results) resolves `fromStep`.
  */
-function walk(actual, expected, path, out) {
+function walk(actual, expected, path, out, context) {
   const miss = (detail) =>
     out.push({ path, expected: detail ?? describeExpected(expected), actual });
   if (isAbsent(expected)) {
     if (actual !== undefined) miss();
+    return;
+  }
+  const ref = stepRefOf(expected);
+  if (ref) {
+    const resolved = resolveRef(ref, context?.steps);
+    if (resolved.error) {
+      miss(`${describeRef(ref)}, but ${resolved.error}`);
+    } else if (!isDeepStrictEqual(actual, resolved.value)) {
+      miss(`${describeRef(ref)} = ${JSON.stringify(resolved.value)}`);
+    }
     return;
   }
   if (typeof expected === 'function') {
@@ -108,7 +211,7 @@ function walk(actual, expected, path, out) {
       return;
     }
     expected.forEach((item, i) => {
-      walk(actual[i], item, `${path}[${i}]`, out);
+      walk(actual[i], item, `${path}[${i}]`, out, context);
     });
     return;
   }
@@ -124,7 +227,7 @@ function walk(actual, expected, path, out) {
           out.push({ path: at, expected: 'absent', actual: actual[key] });
         }
       } else {
-        walk(actual[key], value, at, out);
+        walk(actual[key], value, at, out, context);
       }
     }
     return;
@@ -135,11 +238,12 @@ function walk(actual, expected, path, out) {
 /**
  * Every mismatch as `{ path, expected, actual }`; `[]` when it matches.
  * A matcher that returns a promise is a mismatch here (its rejection is
- * caught); `matchAsync` awaits it instead.
+ * caught); `matchAsync` awaits it instead. `context.steps` is the
+ * execution's step results, which `fromStep` reads.
  */
-export function match(actual, expected, path = '$') {
+export function match(actual, expected, path = '$', context = {}) {
   const out = [];
-  walk(actual, expected, path, out);
+  walk(actual, expected, path, out, context);
   return out.map((m) => {
     if (!m.pending) return m;
     m.pending.then(
@@ -155,9 +259,9 @@ export function match(actual, expected, path = '$') {
 }
 
 /** `match`, awaiting matcher functions that return a promise. */
-export async function matchAsync(actual, expected, path = '$') {
+export async function matchAsync(actual, expected, path = '$', context = {}) {
   const out = [];
-  walk(actual, expected, path, out);
+  walk(actual, expected, path, out, context);
   const settled = await Promise.all(
     out.map(async (m) => {
       if (!m.pending) return m;
@@ -204,13 +308,15 @@ function pathMatches(record, path) {
 }
 
 /** The mismatches of a record against an expected request's matchers. */
-async function requestDiff(record, spec) {
+async function requestDiff(record, spec, context) {
   const diff = [];
   if (spec.query !== undefined) {
-    diff.push(...(await matchAsync(record.query, spec.query, '$.query')));
+    diff.push(
+      ...(await matchAsync(record.query, spec.query, '$.query', context)),
+    );
   }
   if (spec.body !== undefined) {
-    diff.push(...(await matchAsync(record.body, spec.body, '$.body')));
+    diff.push(...(await matchAsync(record.body, spec.body, '$.body', context)));
   }
   if (spec.headers !== undefined) {
     diff.push(
@@ -218,6 +324,7 @@ async function requestDiff(record, spec) {
         record.headers,
         lowerKeys(spec.headers),
         '$.headers',
+        context,
       )),
     );
   }
@@ -227,7 +334,7 @@ async function requestDiff(record, spec) {
 const describeRequest = (spec) =>
   `${spec.method} ${spec.path}${spec.step ? ` (step "${spec.step}")` : ''}`;
 
-async function checkRequests(c, records) {
+async function checkRequests(c, records, context) {
   const failures = [];
   for (const spec of c.expect?.requests ?? []) {
     const candidates = records.filter(
@@ -238,7 +345,7 @@ async function checkRequests(c, records) {
     );
     const scored = [];
     for (const record of candidates) {
-      scored.push({ record, diff: await requestDiff(record, spec) });
+      scored.push({ record, diff: await requestDiff(record, spec, context) });
     }
     const full = scored.filter((s) => s.diff.length === 0);
     const closest = [...scored].sort((a, b) => a.diff.length - b.diff.length);
@@ -297,7 +404,7 @@ function didNotRunHint(c, index, runData) {
   return '';
 }
 
-async function checkStep(step, result, want, request) {
+async function checkStep(step, result, want, request, context) {
   const failures = [];
   const { error, items = [] } = result;
   if (error && !want?.error) {
@@ -324,7 +431,12 @@ async function checkStep(step, result, want, request) {
         request,
       });
     } else {
-      const diff = await matchAsync(errorView(error), want.error, '$.error');
+      const diff = await matchAsync(
+        errorView(error),
+        want.error,
+        '$.error',
+        context,
+      );
       if (diff.length) {
         failures.push({
           kind: 'step-error',
@@ -348,7 +460,7 @@ async function checkStep(step, result, want, request) {
   if (want?.json !== undefined) {
     // An array checks every item; anything else checks the first item.
     const actual = Array.isArray(want.json) ? items : items[0];
-    const diff = await matchAsync(actual, want.json);
+    const diff = await matchAsync(actual, want.json, '$', context);
     if (diff.length) {
       failures.push({
         kind: 'step-output',
@@ -397,7 +509,9 @@ async function checkSteps(c, execution, records) {
       if (want?.error && step.continueOnFail === false) stoppedBy ??= step.name;
     }
     failures.push(
-      ...(await checkStep(step, result, want, lastRequestOf(step.name))),
+      ...(await checkStep(step, result, want, lastRequestOf(step.name), {
+        steps: runData,
+      })),
     );
   }
   for (const [name, result] of Object.entries(runData)) {
@@ -510,7 +624,7 @@ export async function checkCase(
     }
     return [
       ...(await checkSteps(c, execution, records)),
-      ...(await checkRequests(c, records)),
+      ...(await checkRequests(c, records, { steps: execution.steps ?? {} })),
       ...(await checkState(c, account)),
       ...checkSpec(c, records),
       ...checkBlocked(blocked),
