@@ -1,0 +1,198 @@
+import { readdirSync } from 'node:fs';
+import { join, relative, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import {
+  latestVersion,
+  listNodeOperations,
+  loadNodeDescription,
+} from './node-description.mjs';
+import { inputNodeName, TRIGGER_NAME } from './workflow.mjs';
+
+/**
+ * Loads case files: every `*.mjs` under the cases directory whose name
+ * doesn't start with `_`. A case that can't be imported or doesn't validate
+ * becomes `{ file, error }`; the others become `{ file, case }`.
+ */
+
+const KINDS = ['workflow', 'server'];
+const CREDENTIALS = ['apiKey', 'oAuth2'];
+
+function listFiles(dir) {
+  const out = [];
+  const walk = (current) => {
+    for (const entry of readdirSync(current, { withFileTypes: true })) {
+      if (entry.name.startsWith('_') || entry.name.startsWith('.')) continue;
+      const full = join(current, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.isFile() && entry.name.endsWith('.mjs')) out.push(full);
+    }
+  };
+  walk(dir);
+  return out.sort();
+}
+
+const isObject = (value) =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const quote = (name) => JSON.stringify(name);
+
+function validateStep(step, i, c, operationsAt) {
+  const problems = [];
+  const label =
+    isObject(step) && typeof step.name === 'string'
+      ? `step ${quote(step.name)}`
+      : `step ${i + 1}`;
+  if (!isObject(step)) return [`${label} is not an object`];
+  if (typeof step.name !== 'string' || step.name === '') {
+    problems.push(`${label} has no name`);
+  }
+  if (step.clock !== undefined) {
+    const { advance, set } = isObject(step.clock) ? step.clock : {};
+    const ok =
+      (advance !== undefined && set === undefined) ||
+      (set !== undefined && advance === undefined && typeof set === 'string');
+    if (!ok) {
+      problems.push(`${label}: clock takes { advance } or { set: iso }`);
+    }
+    return problems;
+  }
+  if (typeof step.resource !== 'string' || typeof step.operation !== 'string') {
+    problems.push(`${label} needs resource and operation, or clock`);
+    return problems;
+  }
+  const version = step.version ?? c.nodeVersion;
+  const operations = operationsAt(version);
+  if (!operations) {
+    problems.push(`${label}: the node has no version ${version}`);
+    return problems;
+  }
+  const resourceOps = operations.filter((o) => o.resource === step.resource);
+  if (resourceOps.length === 0) {
+    problems.push(`${label}: unknown resource ${quote(step.resource)}`);
+  } else if (!resourceOps.some((o) => o.operation === step.operation)) {
+    problems.push(
+      `${label}: unknown operation ${quote(step.operation)} for resource ${quote(step.resource)}${version === undefined ? '' : ` at version ${version}`}`,
+    );
+  }
+  if (step.input !== undefined && !Array.isArray(step.input)) {
+    problems.push(`${label}: input must be an array of objects`);
+  }
+  if (step.params !== undefined && !isObject(step.params)) {
+    problems.push(`${label}: params must be an object`);
+  }
+  return problems;
+}
+
+/** Every problem with a case, as messages; `[]` when it is valid. */
+export function validateCase(c, operationsAt) {
+  if (!isObject(c)) return ['the default export is not a case object'];
+  const problems = [];
+  if (typeof c.name !== 'string' || c.name === '') {
+    problems.push('the case has no name');
+  }
+  const kind = c.kind ?? 'workflow';
+  if (!KINDS.includes(kind)) problems.push(`unknown kind ${quote(c.kind)}`);
+  if (c.credential !== undefined && !CREDENTIALS.includes(c.credential)) {
+    problems.push(`unknown credential ${quote(c.credential)}`);
+  }
+  if (kind === 'server') {
+    if (typeof c.run !== 'function') problems.push('a server case needs run()');
+    return problems;
+  }
+  if (!Array.isArray(c.steps) || c.steps.length === 0) {
+    problems.push('the case has no steps');
+    return problems;
+  }
+  const nodeNames = new Set([TRIGGER_NAME]);
+  c.steps.forEach((step, i) => {
+    problems.push(...validateStep(step, i, c, operationsAt));
+    if (typeof step?.name !== 'string') return;
+    const names = step.input
+      ? [inputNodeName(step.name), step.name]
+      : [step.name];
+    for (const name of names) {
+      if (nodeNames.has(name)) {
+        problems.push(`duplicate step name ${quote(name)}`);
+      }
+      nodeNames.add(name);
+    }
+  });
+  const stepNames = new Set(c.steps.map((s) => s?.name));
+  for (const name of Object.keys(c.expect?.steps ?? {})) {
+    if (!stepNames.has(name)) {
+      problems.push(
+        `expect.steps names a step that doesn't exist: ${quote(name)}`,
+      );
+    }
+  }
+  for (const request of c.expect?.requests ?? []) {
+    if (request.step !== undefined && !stepNames.has(request.step)) {
+      problems.push(
+        `expect.requests names a step that doesn't exist: ${quote(request.step)}`,
+      );
+    }
+    if (typeof request.method !== 'string' || request.path === undefined) {
+      problems.push('every expect.requests entry needs method and path');
+    }
+  }
+  if (c.expect?.state !== undefined && typeof c.expect.state !== 'function') {
+    problems.push('expect.state must be a function');
+  }
+  return problems;
+}
+
+/**
+ * `{ file, case }` or `{ file, error }` per case file under `dir`, `file`
+ * being the path relative to `dir` with `/` separators. `only` keeps the
+ * files whose path contains one of its strings; `description` defaults to
+ * the built node's. It never throws.
+ */
+export async function loadCases(dir, { only, description } = {}) {
+  let files;
+  try {
+    files = listFiles(dir);
+  } catch (error) {
+    return [{ file: dir, error: `cannot read the cases: ${error.message}` }];
+  }
+  const relativeOf = (full) => relative(dir, full).split(sep).join('/');
+  const wanted = files.filter(
+    (full) => !only?.length || only.some((o) => relativeOf(full).includes(o)),
+  );
+  let operationsAt;
+  try {
+    const desc = description ?? loadNodeDescription();
+    const versions = [desc.version].flat();
+    const cache = new Map();
+    operationsAt = (version = latestVersion(desc)) => {
+      if (!versions.includes(version)) return undefined;
+      if (!cache.has(version)) {
+        cache.set(version, listNodeOperations(desc, version));
+      }
+      return cache.get(version);
+    };
+  } catch (error) {
+    return wanted.map((full) => ({
+      file: relativeOf(full),
+      error: `cannot load the node description: ${error.message}`,
+    }));
+  }
+  const results = [];
+  for (const full of wanted) {
+    const file = relativeOf(full);
+    try {
+      const mod = await import(pathToFileURL(full).href);
+      const problems = validateCase(mod.default, operationsAt);
+      results.push(
+        problems.length
+          ? { file, error: problems.join('; ') }
+          : { file, case: mod.default },
+      );
+    } catch (error) {
+      results.push({
+        file,
+        error: `cannot import: ${error?.message ?? error}`,
+      });
+    }
+  }
+  return results;
+}

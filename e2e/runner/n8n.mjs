@@ -1,0 +1,297 @@
+import { spawn, spawnSync } from 'node:child_process';
+import {
+  chmodSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  writeFileSync,
+} from 'node:fs';
+import { createServer } from 'node:net';
+import { homedir } from 'node:os';
+import { delimiter, dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+/**
+ * Installing, configuring and starting the local n8n the cases run in.
+ */
+
+export const ROOT = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  '..',
+  '..',
+);
+export const PRELOAD = join(ROOT, 'e2e', 'preload.mjs');
+export const N8N_VERSION = process.env.E2E_N8N_VERSION ?? '2.50.8';
+
+const log = (...parts) => console.error(`[e2e] ${parts.join(' ')}`);
+
+/** The Node 24 binary n8n runs on (`E2E_NODE_BIN`, else this Node). */
+export function nodeBin() {
+  const bin = process.env.E2E_NODE_BIN ?? process.execPath;
+  const major = Number(
+    spawnSync(bin, ['-p', 'process.versions.node.split(".")[0]'], {
+      encoding: 'utf8',
+    }).stdout?.trim(),
+  );
+  if (major !== 24) {
+    throw new Error(
+      `n8n ${N8N_VERSION} needs Node 24 (found ${major || 'nothing'} at ${bin}). Set E2E_NODE_BIN to a Node 24 binary. See e2e/README.md.`,
+    );
+  }
+  return bin;
+}
+
+/** The directory n8n is installed in (`E2E_N8N_DIR`, else the cache). */
+export const n8nDir = () =>
+  process.env.E2E_N8N_DIR ??
+  join(homedir(), '.cache', 'n8n-nodes-resend-e2e', `n8n-${N8N_VERSION}`);
+
+/** The n8n entry point, installing n8n into the cache on first use. */
+export function ensureN8n(node) {
+  const dir = n8nDir();
+  const entry = join(dir, 'node_modules', 'n8n', 'bin', 'n8n');
+  if (existsSync(entry)) return entry;
+  log(
+    `installing n8n ${N8N_VERSION} into ${dir} (one time, takes a few minutes)`,
+  );
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'package.json'), '{"private":true}\n');
+  const res = spawnSync(
+    'npm',
+    [
+      'install',
+      `n8n@${N8N_VERSION}`,
+      '--no-audit',
+      '--no-fund',
+      '--loglevel=error',
+    ],
+    {
+      cwd: dir,
+      stdio: ['ignore', 'inherit', 'inherit'],
+      env: { ...process.env, PATH: `${dirname(node)}:${process.env.PATH}` },
+    },
+  );
+  if (res.status !== 0 || !existsSync(entry)) {
+    throw new Error('n8n install failed');
+  }
+  return entry;
+}
+
+/** Builds the node into `dist/`. */
+export function build() {
+  log('building the node');
+  const tsdown = join(ROOT, 'node_modules', '.bin', 'tsdown');
+  const res = spawnSync(tsdown, [], {
+    cwd: ROOT,
+    stdio: ['ignore', 'ignore', 'inherit'],
+  });
+  if (res.status !== 0) throw new Error('build failed');
+}
+
+/** Installs the built package as a community node in `userFolder`. */
+export function installPackage(userFolder) {
+  const target = join(
+    userFolder,
+    '.n8n',
+    'nodes',
+    'node_modules',
+    'n8n-nodes-resend',
+  );
+  mkdirSync(target, { recursive: true });
+  cpSync(join(ROOT, 'dist'), join(target, 'dist'), { recursive: true });
+  cpSync(join(ROOT, 'package.json'), join(target, 'package.json'));
+  writeFileSync(
+    join(userFolder, '.n8n', 'nodes', 'package.json'),
+    JSON.stringify({
+      name: 'installed-nodes',
+      private: true,
+      dependencies: { 'n8n-nodes-resend': '*' },
+    }),
+  );
+}
+
+export function freePort() {
+  return new Promise((resolvePort, reject) => {
+    const srv = createServer();
+    srv.once('error', reject);
+    srv.listen(0, '127.0.0.1', () => {
+      const { port } = srv.address();
+      srv.close(() => resolvePort(port));
+    });
+  });
+}
+
+/**
+ * Variables n8n must not inherit: proxies (any case), Node's env proxy
+ * switch, and any real Resend credentials in the caller's environment.
+ */
+const DROPPED =
+  /^(https?_proxy|no_proxy|all_proxy|node_use_env_proxy|resend_api_key|resend_e2e_from)$/i;
+
+const shellQuote = (value) => `'${String(value).replace(/'/g, "'\\''")}'`;
+
+/**
+ * Writes `<dir>/node`, a shim that runs Node 24 with the preload and the
+ * fake's URL. n8n starts its JS task runner (Code nodes) as `node` from
+ * `PATH` with an allowlisted environment that drops `NODE_OPTIONS` and
+ * `E2E_FAKE_URL`, so the shim, first on `PATH`, is what puts the preload
+ * there. POSIX only.
+ */
+export function writeNodeShim(dir, node, fakeUrl) {
+  mkdirSync(dir, { recursive: true });
+  const shim = join(dir, 'node');
+  writeFileSync(
+    shim,
+    [
+      '#!/bin/sh',
+      '# Written by e2e/runner/n8n.mjs: Node 24 with the e2e preload.',
+      `E2E_FAKE_URL=${shellQuote(fakeUrl ?? '')}`,
+      'export E2E_FAKE_URL',
+      `exec ${shellQuote(node)} --import ${shellQuote(PRELOAD)} "$@"`,
+      '',
+    ].join('\n'),
+  );
+  chmodSync(shim, 0o755);
+  return dir;
+}
+
+/**
+ * n8n's environment. The preload goes in `NODE_OPTIONS` for n8n and any
+ * child that keeps the environment, and `shimDir` (from `writeNodeShim`)
+ * goes first on `PATH` for the task runner, which doesn't. Outbound
+ * features n8n has switches for are off; whatever is left is blocked by
+ * the preload.
+ */
+export function n8nEnv(userFolder, port, { fakeUrl, shimDir } = {}) {
+  const base = Object.fromEntries(
+    Object.entries(process.env).filter(([key]) => !DROPPED.test(key)),
+  );
+  const path = base.PATH ?? base.Path ?? '';
+  return {
+    ...base,
+    ...(shimDir ? { PATH: `${shimDir}${delimiter}${path}` } : {}),
+    NODE_OPTIONS: `--import "${PRELOAD}"`,
+    E2E_FAKE_URL: fakeUrl ?? '',
+    N8N_USER_FOLDER: userFolder,
+    N8N_PORT: String(port),
+    N8N_HOST: 'localhost',
+    N8N_LISTEN_ADDRESS: '127.0.0.1',
+    N8N_WEBHOOK_URL: `http://localhost:${port}/`,
+    N8N_SECURE_COOKIE: 'false',
+    N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS: 'false',
+    N8N_LOG_LEVEL: process.env.E2E_N8N_LOG_LEVEL ?? 'warn',
+    N8N_BLOCK_ENV_ACCESS_IN_NODE: 'false',
+    NODE_ENV: 'production',
+    // Keep the run data of every execution: the runner reads it back.
+    EXECUTIONS_DATA_SAVE_ON_SUCCESS: 'all',
+    EXECUTIONS_DATA_SAVE_ON_ERROR: 'all',
+    // Load the package from <userFolder>/.n8n/nodes.
+    N8N_COMMUNITY_PACKAGES_ENABLED: 'true',
+    N8N_COMMUNITY_PACKAGES_PREVENT_LOADING: 'false',
+    // Outbound features: telemetry, version and news checks, templates,
+    // the verified community package registry, license renewal, AI.
+    N8N_DIAGNOSTICS_ENABLED: 'false',
+    N8N_PERSONALIZATION_ENABLED: 'false',
+    N8N_VERSION_NOTIFICATIONS_ENABLED: 'false',
+    N8N_VERSION_NOTIFICATIONS_WHATS_NEW_ENABLED: 'false',
+    N8N_HIRING_BANNER_ENABLED: 'false',
+    N8N_DYNAMIC_BANNERS_ENABLED: 'false',
+    N8N_TEMPLATES_ENABLED: 'false',
+    N8N_VERIFIED_PACKAGES_ENABLED: 'false',
+    N8N_LICENSE_AUTO_RENEW_ENABLED: 'false',
+    N8N_AI_ENABLED: 'false',
+    N8N_INSTANCE_AI_ENABLED: 'false',
+    N8N_SKILL_SYNC_ENABLED: 'false',
+    N8N_PYTHON_ENABLED: 'false',
+    // Fetches the MCP server catalogue from api.n8n.io on start.
+    N8N_DISABLED_MODULES: 'mcp-registry',
+  };
+}
+
+/** The environment for `ctx` (`node`, `runDir`, `userFolder`, `port`, `fakeUrl`). */
+const envFor = (ctx) =>
+  n8nEnv(ctx.userFolder, ctx.port, {
+    fakeUrl: ctx.fakeUrl,
+    shimDir: writeNodeShim(join(ctx.runDir, 'bin'), ctx.node, ctx.fakeUrl),
+  });
+
+/** Runs an n8n CLI command to completion. */
+export function n8nSync(ctx, cliArgs, { timeoutMs = 120000 } = {}) {
+  return spawnSync(ctx.node, [ctx.n8n, ...cliArgs], {
+    env: envFor(ctx),
+    encoding: 'utf8',
+    timeout: timeoutMs,
+    maxBuffer: 64 * 1024 * 1024,
+  });
+}
+
+/**
+ * Starts `n8n start` and resolves with the child once n8n is ready. Its
+ * output goes to `<runDir>/n8n-server.log`. `onSpawn(child)` sees the
+ * child before readiness, so a caller can stop it on Ctrl+C.
+ */
+export async function startN8n(ctx, { onSpawn, timeoutMs = 180000 } = {}) {
+  const logFile = join(ctx.runDir, 'n8n-server.log');
+  const out = openSync(logFile, 'a');
+  const child = spawn(ctx.node, [ctx.n8n, 'start'], {
+    env: envFor(ctx),
+    stdio: ['ignore', out, out],
+  });
+  onSpawn?.(child);
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (child.exitCode !== null || child.signalCode !== null) {
+      throw new Error(`n8n exited before it was ready, see ${logFile}`);
+    }
+    try {
+      const r = await fetch(`http://127.0.0.1:${ctx.port}/healthz/readiness`);
+      if (r.ok) return child;
+    } catch {}
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  child.kill('SIGKILL');
+  throw new Error(`n8n did not become ready, see ${logFile}`);
+}
+
+/**
+ * A client for the running n8n's REST API, signed in as the instance owner
+ * it sets up. Creating credentials and workflows and publishing them here
+ * takes milliseconds; each `n8n import:*` or `publish:workflow` CLI call
+ * boots n8n again and takes seconds.
+ */
+export async function n8nRest(baseUrl) {
+  let cookie = '';
+  const call = async (method, path, body) => {
+    const res = await fetch(`${baseUrl}/rest${path}`, {
+      method,
+      headers: {
+        'content-type': 'application/json',
+        ...(cookie ? { cookie } : {}),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const text = await res.text();
+    if (!res.ok) {
+      throw new Error(
+        `n8n ${method} /rest${path} -> ${res.status}: ${text.slice(0, 500)}`,
+      );
+    }
+    const setCookie = res.headers.getSetCookie?.() ?? [];
+    const auth = setCookie.find((c) => c.startsWith('n8n-auth='));
+    if (auth) cookie = auth.split(';')[0];
+    return text ? JSON.parse(text).data : undefined;
+  };
+  await call('POST', '/owner/setup', {
+    email: 'e2e-owner@example.invalid',
+    firstName: 'E2E',
+    lastName: 'Runner',
+    password: 'E2e-runner-only-locally-1',
+  });
+  return {
+    createCredential: (credential) => call('POST', '/credentials', credential),
+    createWorkflow: (workflow) => call('POST', '/workflows', workflow),
+    activateWorkflow: (id, versionId) =>
+      call('POST', `/workflows/${id}/activate`, { versionId }),
+  };
+}

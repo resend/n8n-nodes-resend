@@ -1,0 +1,146 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { loadCases } from '../../e2e/runner/cases.mjs';
+import { Resend } from '../../nodes/Resend/Resend.node';
+
+const description = new Resend().description;
+
+const caseSource = (body) => `export default ${JSON.stringify(body)};\n`;
+
+const valid = {
+  name: 'valid',
+  steps: [
+    {
+      name: 'Create topic',
+      resource: 'topics',
+      operation: 'create',
+      params: { topicName: 'x' },
+    },
+  ],
+  expect: { steps: { 'Create topic': { items: 1 } } },
+};
+
+let dir;
+beforeAll(() => {
+  dir = mkdtempSync(join(tmpdir(), 'e2e-cases-'));
+  mkdirSync(join(dir, 'topics'));
+  writeFileSync(join(dir, 'topics', 'broken.mjs'), 'export default {\n');
+  writeFileSync(
+    join(dir, 'topics', 'missing-step.mjs'),
+    caseSource({
+      ...valid,
+      name: 'missing step',
+      expect: { steps: { 'Get topic': { items: 1 } } },
+    }),
+  );
+  writeFileSync(
+    join(dir, 'typo.mjs'),
+    caseSource({
+      name: 'typo',
+      steps: [{ name: 'List', resource: 'contactz', operation: 'list' }],
+    }),
+  );
+  writeFileSync(join(dir, 'topics', 'valid.mjs'), caseSource(valid));
+  writeFileSync(join(dir, '_helpers.mjs'), 'export const x = 1;\n');
+});
+
+afterAll(() => {
+  rmSync(dir, { recursive: true, force: true });
+});
+
+describe('loadCases', () => {
+  it('invalid case is reported, others run', async () => {
+    const results = await loadCases(dir, { description });
+    const errors = results.filter((r) => r.error);
+    const cases = results.filter((r) => r.case);
+    expect(cases.map((r) => r.file)).toEqual(['topics/valid.mjs']);
+    expect(cases[0].case.name).toBe('valid');
+    expect(errors.map((r) => r.file).sort()).toEqual([
+      'topics/broken.mjs',
+      'topics/missing-step.mjs',
+      'typo.mjs',
+    ]);
+    const errorOf = (file) => errors.find((r) => r.file === file).error;
+    expect(errorOf('topics/broken.mjs')).toMatch(/syntax|unexpected|end of/i);
+    expect(errorOf('topics/missing-step.mjs')).toContain('Get topic');
+    expect(errorOf('typo.mjs')).toContain('contactz');
+  });
+
+  it('filters by --only on the file path', async () => {
+    const results = await loadCases(dir, { description, only: ['typo'] });
+    expect(results.map((r) => r.file)).toEqual(['typo.mjs']);
+  });
+
+  it('checks operations against the node version', async () => {
+    const sub = mkdtempSync(join(tmpdir(), 'e2e-cases-op-'));
+    try {
+      writeFileSync(
+        join(sub, 'op.mjs'),
+        caseSource({
+          name: 'bad op',
+          steps: [{ name: 'X', resource: 'topics', operation: 'explode' }],
+        }),
+      );
+      const [result] = await loadCases(sub, { description });
+      expect(result.error).toContain('explode');
+    } finally {
+      rmSync(sub, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects duplicate step names and steps without an operation', async () => {
+    const sub = mkdtempSync(join(tmpdir(), 'e2e-cases-dup-'));
+    try {
+      writeFileSync(
+        join(sub, 'dup.mjs'),
+        caseSource({
+          name: 'dup',
+          steps: [
+            { name: 'A', resource: 'topics', operation: 'list' },
+            { name: 'A', resource: 'topics', operation: 'list' },
+          ],
+        }),
+      );
+      writeFileSync(
+        join(sub, 'noop.mjs'),
+        caseSource({ name: 'noop', steps: [{ name: 'A' }] }),
+      );
+      const results = await loadCases(sub, { description });
+      expect(results.find((r) => r.file === 'dup.mjs').error).toMatch(
+        /duplicate.*"A"/i,
+      );
+      expect(results.find((r) => r.file === 'noop.mjs').error).toMatch(
+        /resource|clock/,
+      );
+    } finally {
+      rmSync(sub, { recursive: true, force: true });
+    }
+  });
+
+  it('loads server cases', async () => {
+    const sub = mkdtempSync(join(tmpdir(), 'e2e-cases-srv-'));
+    try {
+      writeFileSync(
+        join(sub, 'srv.mjs'),
+        "export default { name: 'srv', kind: 'server', run: async () => {} };\n",
+      );
+      const [result] = await loadCases(sub, { description });
+      expect(result.case.kind).toBe('server');
+    } finally {
+      rmSync(sub, { recursive: true, force: true });
+    }
+  });
+
+  it('loads the real cases without errors', async () => {
+    const results = await loadCases(
+      join(import.meta.dirname, '../../e2e/cases'),
+      {
+        description,
+      },
+    );
+    expect(results.filter((r) => r.error)).toEqual([]);
+    expect(results.map((r) => r.file)).toContain('topics/crud.mjs');
+  });
+});

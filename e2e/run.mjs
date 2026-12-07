@@ -1,1075 +1,577 @@
 #!/usr/bin/env node
-// End-to-end tests for n8n-nodes-resend against a real, local n8n and the real Resend API.
-// See e2e/README.md. Usage: pnpm test:e2e [--only <name>[,<name>]] [--skip-build] [--no-trigger]
-import { spawn, spawnSync } from 'node:child_process';
-import { createHmac, randomBytes } from 'node:crypto';
+// End-to-end tests: the built node runs in a real, local n8n against a fake
+// Resend API built from Resend's OpenAPI spec. Nothing leaves the machine.
+// See e2e/README.md.
+//
+// pnpm test:e2e [--only a,b] [--rerun-failed] [--json] [--keep] [--skip-build]
+//               [--concurrency N]
+import { randomBytes } from 'node:crypto';
 import {
-  closeSync,
-  cpSync,
   existsSync,
   mkdirSync,
-  openSync,
   readdirSync,
   readFileSync,
   rmSync,
-  unlinkSync,
-  writeFileSync,
 } from 'node:fs';
-import { createServer as createHttpServer } from 'node:http';
-import { createServer } from 'node:net';
-import { homedir } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { availableParallelism } from 'node:os';
+import { join } from 'node:path';
+import { createFake } from './fake/engine.mjs';
+import { listen } from './fake/server.mjs';
+import { failingBlocked, summarizeBlocked } from './runner/blocked.mjs';
+import { loadCases } from './runner/cases.mjs';
+import { readExecution } from './runner/executions.mjs';
+import { checkCase } from './runner/expect.mjs';
+import {
+  build,
+  ensureN8n,
+  freePort,
+  installPackage,
+  N8N_VERSION,
+  n8nDir,
+  n8nRest,
+  nodeBin,
+  ROOT,
+  startN8n,
+} from './runner/n8n.mjs';
+import {
+  latestVersion,
+  loadNodeDescription,
+} from './runner/node-description.mjs';
+import {
+  formatReport,
+  summaryLine,
+  toJson,
+  writeReport,
+} from './runner/report.mjs';
+import {
+  buildCaseWorkflow,
+  buildDispatcher,
+  DISPATCH_PATH,
+} from './runner/workflow.mjs';
 
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const E2E = join(ROOT, 'e2e');
-const CONFIG_DIR = join(homedir(), '.config', 'n8n-nodes-resend-e2e');
-const N8N_VERSION = process.env.E2E_N8N_VERSION ?? '2.50.8';
-const CRED_ID = 'e2eResendApi0001';
-const SIGNING_CRED_ID = 'e2eSigningSec001';
+const CASES_DIR = join(E2E, 'cases');
+const RUNS_DIR = join(E2E, '.runs');
+const DISPATCHER_ID = 'e2eDispatcher001';
+const CASE_TIMEOUT_MS = 120000;
 
-const args = process.argv.slice(2);
-const flag = (name) => args.includes(name);
-const option = (name) => {
-  const i = args.indexOf(name);
-  return i >= 0 ? args[i + 1] : undefined;
-};
-const only = option('--only')
-  ?.split(',')
-  .map((s) => s.trim())
-  .filter(Boolean);
+// ---------- arguments ----------
 
-function log(...parts) {
-  console.log(`[e2e] ${parts.join(' ')}`);
-}
-
-function loadEnv() {
-  const file = process.env.E2E_ENV_FILE ?? join(CONFIG_DIR, 'env');
-  const env = {};
-  if (existsSync(file)) {
-    for (const line of readFileSync(file, 'utf8').split('\n')) {
-      const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/);
-      if (m) env[m[1]] = m[2].replace(/^['"]|['"]$/g, '');
+function parseArgs(argv) {
+  const opts = {
+    only: undefined,
+    rerunFailed: false,
+    json: false,
+    keep: false,
+    skipBuild: false,
+    concurrency: availableParallelism(),
+    chaos: false,
+  };
+  const value = (i, name) => {
+    const v = argv[i + 1];
+    if (v === undefined || v.startsWith('--')) {
+      throw new Error(`${name} needs a value`);
+    }
+    return v;
+  };
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    switch (arg) {
+      case '--only':
+        opts.only = value(i++, arg)
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean);
+        break;
+      case '--rerun-failed':
+        opts.rerunFailed = true;
+        break;
+      case '--json':
+        opts.json = true;
+        break;
+      case '--keep':
+        opts.keep = true;
+        break;
+      case '--skip-build':
+        opts.skipBuild = true;
+        break;
+      case '--concurrency': {
+        const n = Number(value(i++, arg));
+        if (!Number.isInteger(n) || n < 1) {
+          throw new Error('--concurrency must be a positive integer');
+        }
+        opts.concurrency = n;
+        break;
+      }
+      case '--chaos':
+        opts.chaos = true;
+        break;
+      case '--seed':
+      case '--rounds':
+        value(i++, arg);
+        break;
+      default:
+        throw new Error(`unknown option ${arg}`);
     }
   }
-  const pick = (k) => process.env[k] ?? env[k];
-  const apiKey = pick('RESEND_API_KEY');
-  const from = pick('RESEND_E2E_FROM');
-  if (!apiKey || !from) {
-    throw new Error(
-      `RESEND_API_KEY and RESEND_E2E_FROM are required (env vars or ${file}). See e2e/README.md.`,
-    );
-  }
-  return { apiKey, from, domain: from.split('@')[1] };
+  return opts;
 }
 
-// One run at a time per machine: the tests share one Resend account and its rate limit.
-// Child processes that outlive a single call (the n8n server). They are
-// stopped when the runner exits for any reason, including Ctrl+C, so an
-// interrupted run doesn't leave n8n holding the port and the data folder.
-const children = new Set();
-process.on('exit', () => {
-  for (const child of children) child.kill('SIGTERM');
-});
-
-function acquireLock() {
-  mkdirSync(CONFIG_DIR, { recursive: true, mode: 0o700 });
-  const lock = join(CONFIG_DIR, 'run.lock');
-  const started = Date.now();
-  for (;;) {
-    try {
-      const fd = openSync(lock, 'wx');
-      writeFileSync(fd, String(process.pid));
-      closeSync(fd);
-      const release = () => {
-        try {
-          if (readFileSync(lock, 'utf8') === String(process.pid))
-            unlinkSync(lock);
-        } catch {}
-      };
-      process.on('exit', release);
-      for (const sig of ['SIGINT', 'SIGTERM']) {
-        process.on(sig, () => {
-          release();
-          process.exit(130);
-        });
-      }
-      return;
-    } catch {
-      let pid = 0;
-      try {
-        pid = Number(readFileSync(lock, 'utf8'));
-      } catch {}
-      let alive = false;
-      if (pid) {
-        try {
-          process.kill(pid, 0);
-          alive = true;
-        } catch {}
-      }
-      if (!alive) {
-        try {
-          unlinkSync(lock);
-        } catch {}
-        continue;
-      }
-      if (Date.now() - started > 60 * 60 * 1000)
-        throw new Error('Timed out waiting for the e2e lock');
-      if ((Date.now() - started) % 30000 < 1000)
-        log(`waiting for another e2e run (pid ${pid}) to finish...`);
-      // Block for a second without a shell command, so this works on Windows.
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000);
-    }
-  }
-}
-
-function nodeBin() {
-  const bin = process.env.E2E_NODE_BIN ?? process.execPath;
-  const major = Number(
-    spawnSync(bin, ['-p', 'process.versions.node.split(".")[0]'], {
-      encoding: 'utf8',
-    }).stdout.trim(),
-  );
-  if (major !== 24) {
-    throw new Error(
-      `n8n ${N8N_VERSION} needs Node 24 (found ${major} at ${bin}). Set E2E_NODE_BIN to a Node 24 binary. See e2e/README.md.`,
-    );
-  }
-  return bin;
-}
-
-function ensureN8n(node) {
-  const dir =
-    process.env.E2E_N8N_DIR ??
-    join(homedir(), '.cache', 'n8n-nodes-resend-e2e', `n8n-${N8N_VERSION}`);
-  const entry = join(dir, 'node_modules', 'n8n', 'bin', 'n8n');
-  if (existsSync(entry)) return entry;
-  log(
-    `installing n8n ${N8N_VERSION} into ${dir} (one time, takes a few minutes)`,
-  );
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, 'package.json'), '{"private":true}\n');
-  const res = spawnSync(
-    'npm',
-    [
-      'install',
-      `n8n@${N8N_VERSION}`,
-      '--no-audit',
-      '--no-fund',
-      '--loglevel=error',
-    ],
-    {
-      cwd: dir,
-      stdio: 'inherit',
-      env: { ...process.env, PATH: `${dirname(node)}:${process.env.PATH}` },
-    },
-  );
-  if (res.status !== 0 || !existsSync(entry))
-    throw new Error('n8n install failed');
-  return entry;
-}
-
-function build() {
-  log('building the node');
-  const tsdown = join(ROOT, 'node_modules', '.bin', 'tsdown');
-  const res = spawnSync(tsdown, [], {
-    cwd: ROOT,
-    stdio: ['ignore', 'ignore', 'inherit'],
-  });
-  if (res.status !== 0) throw new Error('build failed');
-}
-
-function installPackage(userFolder) {
-  const target = join(
-    userFolder,
-    '.n8n',
-    'nodes',
-    'node_modules',
-    'n8n-nodes-resend',
-  );
-  mkdirSync(target, { recursive: true });
-  cpSync(join(ROOT, 'dist'), join(target, 'dist'), { recursive: true });
-  cpSync(join(ROOT, 'package.json'), join(target, 'package.json'));
-  writeFileSync(
-    join(userFolder, '.n8n', 'nodes', 'package.json'),
-    JSON.stringify({
-      name: 'installed-nodes',
-      private: true,
-      dependencies: { 'n8n-nodes-resend': '*' },
-    }),
-  );
-}
-
-async function freePort() {
-  return new Promise((res) => {
-    const srv = createServer();
-    srv.listen(0, () => {
-      const { port } = srv.address();
-      srv.close(() => res(port));
-    });
-  });
-}
-
-function n8nEnv(userFolder, port) {
-  return {
-    ...process.env,
-    N8N_USER_FOLDER: userFolder,
-    N8N_PORT: String(port),
-    N8N_HOST: 'localhost',
-    WEBHOOK_URL: `http://localhost:${port}/`,
-    N8N_DIAGNOSTICS_ENABLED: 'false',
-    N8N_PERSONALIZATION_ENABLED: 'false',
-    N8N_VERSION_NOTIFICATIONS_ENABLED: 'false',
-    N8N_HIRING_BANNER_ENABLED: 'false',
-    N8N_TEMPLATES_ENABLED: 'false',
-    N8N_SECURE_COOKIE: 'false',
-    N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS: 'false',
-    N8N_LOG_LEVEL: process.env.E2E_N8N_LOG_LEVEL ?? 'warn',
-    N8N_COMMUNITY_PACKAGES_ENABLED: 'true',
-    N8N_BLOCK_ENV_ACCESS_IN_NODE: 'false',
-    NODE_ENV: 'production',
-  };
-}
-
-function n8nSync(ctx, cliArgs, { timeoutMs = 120000 } = {}) {
-  return spawnSync(ctx.node, [ctx.n8n, ...cliArgs], {
-    env: n8nEnv(ctx.userFolder, ctx.port),
-    encoding: 'utf8',
-    timeout: timeoutMs,
-    maxBuffer: 64 * 1024 * 1024,
-  });
-}
-
-function substitute(text, vars) {
-  return text.replace(/__E2E_([A-Z_]+)__/g, (m, key) =>
-    key in vars ? vars[key] : m,
-  );
-}
-
-function loadWorkflows(vars) {
-  const dir = join(E2E, 'workflows');
-  return readdirSync(dir)
-    .filter((f) => f.endsWith('.json'))
-    .sort()
-    .map((file) => {
-      const wf = JSON.parse(
-        substitute(readFileSync(join(dir, file), 'utf8'), vars),
-      );
-      return { file, name: basename(file, '.json'), wf };
-    })
-    .filter((w) => !only || only.some((o) => w.name.includes(o)));
-}
-
-function importAll(ctx, workflows, extraWorkflows) {
-  const credsFile = join(ctx.runDir, 'credentials.json');
-  writeFileSync(
-    credsFile,
-    JSON.stringify([
-      {
-        id: CRED_ID,
-        name: 'Resend e2e',
-        type: 'resendApi',
-        data: { apiKey: ctx.env.apiKey },
-      },
-      {
-        id: SIGNING_CRED_ID,
-        name: 'Resend e2e signing secret',
-        type: 'resendWebhookSigningSecretApi',
-        data: { webhookSigningSecret: ctx.signingSecret },
-      },
-    ]),
-    { mode: 0o600 },
-  );
-  let res = n8nSync(ctx, ['import:credentials', `--input=${credsFile}`]);
-  rmSync(credsFile, { force: true });
-  if (res.status !== 0)
-    throw new Error(`import:credentials failed:\n${res.stderr}${res.stdout}`);
-
-  const wfDir = join(ctx.runDir, 'workflows');
-  mkdirSync(wfDir, { recursive: true });
-  for (const w of [...workflows, ...extraWorkflows]) {
-    writeFileSync(join(wfDir, `${w.wf.id}.json`), JSON.stringify(w.wf));
-  }
-  res = n8nSync(ctx, ['import:workflow', '--separate', `--input=${wfDir}`]);
-  if (res.status !== 0)
-    throw new Error(`import:workflow failed:\n${res.stderr}${res.stdout}`);
-}
-
-function lastError(text) {
-  const lines = text
-    .split('\n')
-    .map((l) => l.trim())
-    .filter(Boolean);
-  const idx = lines.findIndex((l) => /error/i.test(l));
-  return (idx >= 0 ? lines.slice(idx, idx + 6) : lines.slice(-6))
-    .join(' | ')
-    .slice(0, 1200);
-}
-
-function runWorkflow(ctx, w) {
-  const started = Date.now();
-  const res = n8nSync(ctx, ['execute', `--id=${w.wf.id}`, '--rawOutput'], {
-    timeoutMs: 300000,
-  });
-  const ms = Date.now() - started;
-  const out = `${res.stdout ?? ''}\n${res.stderr ?? ''}`;
-  writeFileSync(join(ctx.runDir, `${w.name}.log`), out);
-  if (res.status === 0) return { name: w.name, ok: true, ms };
-  return {
-    name: w.name,
-    ok: false,
-    ms,
-    error: res.error?.message ?? lastError(out),
-  };
-}
-
-// ---------- Trigger: real webhook calls against a running n8n ----------
-
-const sec = (s) => `whsec_${Buffer.from(s).toString('base64')}`;
-
-function triggerWorkflow(
-  id,
-  name,
-  typeVersion,
-  parameters,
-  credentials,
-  staticData,
-) {
-  return {
-    file: `${id}.json`,
-    name,
-    wf: {
-      id,
-      name: `e2e trigger: ${name}`,
-      active: false,
-      nodes: [
-        {
-          id: `${id}-t`,
-          name: 'Resend Trigger',
-          type: 'n8n-nodes-resend.resendTrigger',
-          typeVersion,
-          position: [0, 0],
-          webhookId: `${id}-wh`,
-          parameters,
-          credentials,
-        },
-        {
-          id: `${id}-n`,
-          name: 'NoOp',
-          type: 'n8n-nodes-base.noOp',
-          typeVersion: 1,
-          position: [220, 0],
-          parameters: {},
-        },
-      ],
-      connections: {
-        'Resend Trigger': {
-          main: [[{ node: 'NoOp', type: 'main', index: 0 }]],
-        },
-      },
-      settings: { executionOrder: 'v1' },
-      staticData: staticData ? { 'node:Resend Trigger': staticData } : null,
-      pinData: {},
-    },
-  };
-}
-
-function triggerCases(ctx) {
-  const signing = {
-    resendWebhookSigningSecretApi: {
-      id: SIGNING_CRED_ID,
-      name: 'Resend e2e signing secret',
-    },
-  };
-  const api = { resendApi: { id: CRED_ID, name: 'Resend e2e' } };
-  const stored = sec(`stored-${ctx.runId}`);
-  const p = (s) => `${ctx.prefix}-${s}`;
-  const events = ['email.sent'];
-  return [
-    {
-      workflow: triggerWorkflow(
-        'e2eTrigA00000001',
-        'v1 manual with signing secret credential',
-        1,
-        { path: p('a'), events },
-        signing,
-      ),
-      path: p('a'),
-      calls: [
-        { what: 'valid signature', secret: ctx.signingSecret, expect: 200 },
-        { what: 'wrong signature', secret: sec('wrong'), expect: 401 },
-        {
-          what: 'unsubscribed event is acknowledged',
-          secret: ctx.signingSecret,
-          type: 'email.bounced',
-          expect: 200,
-        },
-      ],
-    },
-    {
-      workflow: triggerWorkflow(
-        'e2eTrigB00000001',
-        'v1 api key only, registered earlier',
-        1,
-        { path: p('b'), events },
-        api,
-        {
-          webhookId: 'wh_e2e_legacy',
-          webhookSigningSecret: stored,
-        },
-      ),
-      path: p('b'),
-      calls: [
-        { what: 'stored secret still verifies', secret: stored, expect: 200 },
-        { what: 'wrong signature', secret: sec('wrong'), expect: 401 },
-      ],
-    },
-    {
-      workflow: triggerWorkflow(
-        'e2eTrigC00000001',
-        'v1 both credentials, registered earlier',
-        1,
-        { path: p('c'), events },
-        { ...signing, ...api },
-        {
-          webhookId: 'wh_e2e_legacy_c',
-          webhookSigningSecret: stored,
-        },
-      ),
-      path: p('c'),
-      calls: [
-        {
-          what: 'credential secret verifies',
-          secret: ctx.signingSecret,
-          expect: 200,
-        },
-        { what: 'stored secret verifies', secret: stored, expect: 200 },
-      ],
-    },
-    {
-      workflow: triggerWorkflow(
-        'e2eTrigD00000001',
-        'v1.1 manual',
-        1.1,
-        { webhookSetup: 'manual', path: p('d'), events },
-        signing,
-      ),
-      path: p('d'),
-      calls: [
-        { what: 'valid signature', secret: ctx.signingSecret, expect: 200 },
-      ],
-    },
-    {
-      workflow: triggerWorkflow(
-        'e2eTrigE00000001',
-        'v1 with no secret anywhere',
-        1,
-        { path: p('e'), events },
-        {},
-      ),
-      path: p('e'),
-      calls: [
-        {
-          what: 'rejected as not configured',
-          secret: ctx.signingSecret,
-          expect: 401,
-        },
-      ],
-    },
-  ];
-}
-
-async function postSigned(url, secret, type = 'email.sent') {
-  const body = JSON.stringify({
-    type,
-    created_at: new Date().toISOString(),
-    data: { email_id: 'e2e' },
-  });
-  const id = `msg_${randomBytes(6).toString('hex')}`;
-  const ts = String(Math.floor(Date.now() / 1000));
-  const sig = createHmac(
-    'sha256',
-    Buffer.from(secret.replace(/^whsec_/, ''), 'base64'),
-  )
-    .update(`${id}.${ts}.${body}`)
-    .digest('base64');
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      'svix-id': id,
-      'svix-timestamp': ts,
-      'svix-signature': `v1,${sig}`,
-    },
-    body,
-  });
-  return res.status;
-}
-
-// ---------- Send and Wait: real email, real approval link, real resume ----------
-
-function sendAndWaitWorkflow(
-  ctx,
-  id,
-  name,
-  path,
-  responseType,
-  listenerPort,
-  inputItems = 1,
-) {
-  const cred = { resendApi: { id: CRED_ID, name: 'Resend e2e' } };
-  const wf = {
-    file: `${id}.json`,
-    name,
-    wf: {
-      id,
-      name: `e2e send and wait: ${name}`,
-      active: false,
-      nodes: [
-        {
-          id: `${id}-w`,
-          name: 'Webhook',
-          type: 'n8n-nodes-base.webhook',
-          typeVersion: 2,
-          position: [0, 0],
-          webhookId: `${id}-start`,
-          parameters: {
-            httpMethod: 'POST',
-            path,
-            responseMode: 'onReceived',
-            options: {},
-          },
-        },
-        {
-          id: `${id}-s`,
-          name: 'Send and Wait',
-          type: 'n8n-nodes-resend.resend',
-          typeVersion: 2,
-          position: [220, 0],
-          webhookId: `${id}-resume`,
-          parameters: {
-            authentication: 'apiKey',
-            resource: 'email',
-            operation: 'sendAndWait',
-            sendFrom: ctx.env.from,
-            sendTo: 'delivered@resend.dev',
-            subject: `${ctx.prefix} ${name}`,
-            message: 'Sent by the n8n-nodes-resend e2e tests.',
-            responseType,
-            options: {
-              limitWaitTime: {
-                values: {
-                  limitType: 'afterTimeInterval',
-                  resumeAmount: 10,
-                  resumeUnit: 'minutes',
-                },
-              },
-            },
-          },
-          credentials: cred,
-        },
-        {
-          id: `${id}-r`,
-          name: 'Report',
-          type: 'n8n-nodes-base.httpRequest',
-          typeVersion: 4.2,
-          position: [440, 0],
-          parameters: {
-            method: 'POST',
-            url: `http://localhost:${listenerPort}/${id}`,
-            sendBody: true,
-            specifyBody: 'json',
-            jsonBody: '={{ JSON.stringify($json) }}',
-            options: {},
-          },
-        },
-      ],
-      connections: {
-        Webhook: {
-          main: [[{ node: 'Send and Wait', type: 'main', index: 0 }]],
-        },
-        'Send and Wait': {
-          main: [[{ node: 'Report', type: 'main', index: 0 }]],
-        },
-      },
-      settings: { executionOrder: 'v1' },
-      pinData: {},
-    },
-  };
-  if (inputItems > 1) {
-    wf.wf.nodes.push({
-      id: `${id}-i`,
-      name: 'Items',
-      type: 'n8n-nodes-base.code',
-      typeVersion: 2,
-      position: [110, 160],
-      parameters: {
-        jsCode: `return Array.from({ length: ${inputItems} }, (_, i) => ({ json: { i } }));`,
-      },
-    });
-    wf.wf.connections.Webhook = {
-      main: [[{ node: 'Items', type: 'main', index: 0 }]],
-    };
-    wf.wf.connections.Items = {
-      main: [[{ node: 'Send and Wait', type: 'main', index: 0 }]],
-    };
-  }
-  return wf;
-}
-
-function startListener() {
-  const received = new Map();
-  const server = createHttpServer((req, res) => {
-    let body = '';
-    req.on('data', (c) => {
-      body += c;
-    });
-    req.on('end', () => {
-      try {
-        received.set(req.url.slice(1), JSON.parse(body || '{}'));
-      } catch {
-        received.set(req.url.slice(1), { raw: body });
-      }
-      res.end('ok');
-    });
-  });
-  return new Promise((res) => {
-    server.listen(0, () =>
-      res({ server, port: server.address().port, received }),
-    );
-  });
-}
-
-async function resendGet(ctx, path) {
-  const r = await fetch(`https://api.resend.com${path}`, {
-    headers: {
-      Authorization: `Bearer ${ctx.env.apiKey}`,
-      'User-Agent': 'n8n-nodes-resend-e2e',
-    },
-  });
-  if (!r.ok) throw new Error(`GET ${path} -> ${r.status}`);
-  return r.json();
-}
-
-async function resendRequest(ctx, method, path) {
-  const r = await fetch(`https://api.resend.com${path}`, {
-    method,
-    headers: {
-      Authorization: `Bearer ${ctx.env.apiKey}`,
-      'User-Agent': 'n8n-nodes-resend-e2e',
-    },
-  });
-  return { ok: r.ok, status: r.status, body: await r.json().catch(() => ({})) };
-}
+// ---------- helpers ----------
 
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// Resources each workflow creates carry the run prefix: in a name, email,
-// key, endpoint or address. Workflows delete what they create, but one that
-// fails part-way stops before its cleanup. This sweep runs after every run and
-// removes whatever still carries this run's prefix, so failures don't pile up
-// resources or hit the account's limits. It never touches anything else.
-const SWEEP = [
-  {
-    list: '/emails',
-    del: (id) => ['POST', `/emails/${id}/cancel`],
-    match: (i) => i.last_event === 'scheduled',
-  },
-  { list: '/broadcasts', del: (id) => ['DELETE', `/broadcasts/${id}`] },
-  { list: '/automations', del: (id) => ['DELETE', `/automations/${id}`] },
-  { list: '/events', del: (id) => ['DELETE', `/events/${id}`] },
-  { list: '/templates', del: (id) => ['DELETE', `/templates/${id}`] },
-  { list: '/contacts', del: (id) => ['DELETE', `/contacts/${id}`] },
-  { list: '/segments', del: (id) => ['DELETE', `/segments/${id}`] },
-  { list: '/topics', del: (id) => ['DELETE', `/topics/${id}`] },
-  {
-    list: '/contact-properties',
-    del: (id) => ['DELETE', `/contact-properties/${id}`],
-  },
-  { list: '/webhooks', del: (id) => ['DELETE', `/webhooks/${id}`] },
-  { list: '/inboxes', del: (id) => ['DELETE', `/inboxes/${id}`] },
-  { list: '/domains', del: (id) => ['DELETE', `/domains/${id}`] },
-];
-
-async function sweepLeftovers(ctx) {
-  const marks = [ctx.prefix, ctx.prefix.replace(/-/g, '_')];
-  const carriesPrefix = (item) =>
-    ['name', 'email', 'key', 'endpoint', 'address', 'subject'].some(
-      (field) =>
-        typeof item[field] === 'string' &&
-        marks.some((mark) => item[field].includes(mark)),
-    );
-  const removed = [];
-  const failed = [];
-  for (const kind of SWEEP) {
-    let after;
-    for (let page = 0; page < 20; page++) {
-      const qs = `?limit=100${after ? `&after=${after}` : ''}`;
-      const res = await resendRequest(ctx, 'GET', `${kind.list}${qs}`);
-      await pause(300);
-      if (!res.ok) {
-        // Without the list, leftovers of this type can't be found. Report
-        // it, so the run doesn't look cleaned up when it may not be.
-        failed.push(`listing ${kind.list} (${res.status})`);
-        break;
-      }
-      const items = res.body.data ?? [];
-      for (const item of items) {
-        if (!carriesPrefix(item) || (kind.match && !kind.match(item))) continue;
-        const [method, path] = kind.del(item.id);
-        const del = await resendRequest(ctx, method, path);
-        await pause(300);
-        (del.ok ? removed : failed).push(
-          `${kind.list} ${item.id} (${del.status})`,
-        );
-      }
-      if (!res.body.has_more || !items.length) break;
-      after = items[items.length - 1].id;
-    }
-  }
-  return { removed, failed };
+function newRunId() {
+  const stamp = new Date()
+    .toISOString()
+    .replace(/[-:T.Z]/g, '')
+    .slice(0, 14);
+  return `${stamp}${randomBytes(2).toString('hex')}`;
 }
 
-async function findSentEmail(ctx, subject) {
-  const deadline = Date.now() + 90000;
-  while (Date.now() < deadline) {
-    const list = await resendGet(ctx, '/emails?limit=50');
-    const hit = (list.data ?? []).find((e) => e.subject === subject);
-    if (hit) return resendGet(ctx, `/emails/${hit.id}`);
-    await new Promise((r) => setTimeout(r, 3000));
-  }
-  throw new Error(`no sent email with subject "${subject}" within 90s`);
-}
-
-async function countSentEmails(ctx, subject) {
-  const list = await resendGet(ctx, '/emails?limit=100');
-  return (list.data ?? []).filter((e) => e.subject === subject).length;
-}
-
-async function waitFor(fn, ms) {
-  const deadline = Date.now() + ms;
-  while (Date.now() < deadline) {
-    const v = fn();
-    if (v) return v;
-    await new Promise((r) => setTimeout(r, 1000));
-  }
-  return undefined;
-}
-
-const decodeHtml = (s) =>
-  s
-    .replace(/&amp;/g, '&')
-    .replace(/&#x3D;/g, '=')
-    .replace(/&#61;/g, '=');
-
-async function runSendAndWaitCase(ctx, c, listener) {
-  const start = await fetch(`http://localhost:${ctx.port}/webhook/${c.path}`, {
-    method: 'POST',
-  });
-  if (start.status !== 200)
-    throw new Error(`starting the workflow returned ${start.status}`);
-  const email = await findSentEmail(
-    ctx,
-    c.workflow.wf.nodes[1].parameters.subject,
+/** Case files to rerun from the newest earlier report. */
+function failedFromLastRun() {
+  if (!existsSync(RUNS_DIR)) throw new Error('no earlier run to rerun');
+  const runs = readdirSync(RUNS_DIR)
+    .filter((d) => existsSync(join(RUNS_DIR, d, 'report.json')))
+    .sort();
+  const last = runs.at(-1);
+  if (!last) throw new Error('no earlier report.json to rerun');
+  const report = JSON.parse(
+    readFileSync(join(RUNS_DIR, last, 'report.json'), 'utf8'),
   );
-  const links = [...(email.html ?? '').matchAll(/href="([^"]+)"/g)].map((m) =>
-    decodeHtml(m[1]),
-  );
-  const resume = links.find((l) => l.includes(`localhost:${ctx.port}`));
-  if (!resume)
-    throw new Error(`no resume link in the email (links: ${links.join(', ')})`);
-  if (c.responseType === 'approval') {
-    if (!resume.includes('approved=true'))
-      throw new Error(`first resume link is not the approve link: ${resume}`);
-    if (c.scannerUserAgent) {
-      // A likely link scanner gets a confirmation page and must not resume
-      // the workflow. Posting that page's form records the response.
-      const page = await fetch(resume, {
-        headers: { 'user-agent': c.scannerUserAgent },
-        redirect: 'manual',
-      });
-      const html = await page.text();
-      if (page.status !== 200)
-        throw new Error(`approve link (scanner) returned ${page.status}`);
-      if (!/<form method="POST">/.test(html))
-        throw new Error('a scanner got no confirmation form');
-      await new Promise((r) => setTimeout(r, 3000));
-      if (listener.received.get(c.workflow.wf.id))
-        throw new Error('a GET from a link scanner resumed the workflow');
-      const r = await fetch(resume, {
-        method: 'POST',
-        headers: { 'user-agent': c.scannerUserAgent },
-        redirect: 'manual',
-      });
-      if (r.status !== 200) throw new Error(`confirming returned ${r.status}`);
-    } else {
-      const r = await fetch(resume, { redirect: 'manual' });
-      if (r.status !== 200)
-        throw new Error(`approve link returned ${r.status}`);
-    }
-  } else {
-    const page = await fetch(resume);
-    const html = await page.text();
-    if (page.status !== 200)
-      throw new Error(`form link returned ${page.status}`);
-    // Submit like a browser: to the form's action, or to the page's own URL when there is none.
-    const rawAction = html.match(/<form[^>]*\saction="([^"]*)"/i)?.[1];
-    const action = rawAction
-      ? new URL(decodeHtml(rawAction), resume).href
-      : resume;
-    const r = await fetch(action, {
-      method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ response: 'looks good' }),
-      redirect: 'manual',
-    });
-    if (r.status !== 200)
-      throw new Error(
-        `submitting the form to ${action} returned ${r.status}: ${(await r.text()).slice(0, 200)}`,
-      );
-  }
-  const got = await waitFor(
-    () => listener.received.get(c.workflow.wf.id),
-    30000,
-  );
-  if (!got) throw new Error('the workflow did not resume within 30s');
-  if (c.responseType === 'approval' && got?.data?.approved !== true)
-    throw new Error(`resumed with ${JSON.stringify(got)}`);
-  if (c.responseType === 'freeText' && got?.data?.text !== 'looks good')
-    throw new Error(`resumed with ${JSON.stringify(got)}`);
-  if (c.inputItems > 1) {
-    await new Promise((r) => setTimeout(r, 5000));
-    const sent = await countSentEmails(
-      ctx,
-      c.workflow.wf.nodes[1].parameters.subject,
-    );
-    if (sent !== 1)
-      throw new Error(
-        `${c.inputItems} input items sent ${sent} emails, expected 1`,
-      );
-  }
+  return report.cases
+    .filter((c) => !['passed', 'known-issue'].includes(c.status))
+    .map((c) => c.file);
 }
 
-async function startN8n(ctx) {
-  const logFile = join(ctx.runDir, 'n8n-server.log');
-  const child = spawn(ctx.node, [ctx.n8n, 'start'], {
-    env: n8nEnv(ctx.userFolder, ctx.port),
-    stdio: ['ignore', openSync(logFile, 'a'), openSync(logFile, 'a')],
-  });
-  children.add(child);
-  child.on('exit', () => children.delete(child));
-  const deadline = Date.now() + 180000;
-  while (Date.now() < deadline) {
-    if (child.exitCode !== null)
-      throw new Error(`n8n exited early, see ${logFile}`);
-    try {
-      const r = await fetch(`http://localhost:${ctx.port}/healthz/readiness`);
-      if (r.ok) return child;
-    } catch {}
-    await new Promise((r) => setTimeout(r, 1000));
-  }
-  child.kill('SIGTERM');
-  throw new Error(`n8n did not become ready, see ${logFile}`);
+/** At most `limit` of `fn(item)` at a time, in order. */
+async function pool(items, limit, fn) {
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const item = items[next++];
+      await fn(item);
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, worker),
+  );
 }
 
-async function runServerTests(ctx, cases, sawCases, listener) {
-  for (const w of [
-    ...cases.map((c) => c.workflow),
-    ...sawCases.map((c) => c.workflow),
-  ]) {
-    const res = n8nSync(ctx, ['publish:workflow', `--id=${w.wf.id}`]);
-    if (res.status !== 0) {
-      return [
-        {
-          name: `publish ${w.name}`,
-          ok: false,
-          error: `publish failed: ${lastError(res.stderr + res.stdout)}`,
-        },
-      ];
-    }
+function statusOf(c, failures) {
+  if (failures.some((f) => f.kind === 'case-error')) return 'case-error';
+  if (c.knownIssue)
+    return failures.length ? 'known-issue' : 'fixed-known-issue';
+  return failures.length ? 'failed' : 'passed';
+}
+
+/** Step results trimmed for the report. */
+const stepsForReport = (execution) =>
+  Object.fromEntries(
+    Object.entries(execution?.steps ?? {}).map(([name, s]) => [
+      name,
+      { items: s.items.slice(0, 3), itemCount: s.items.length, error: s.error },
+    ]),
+  );
+
+/**
+ * The case's result skeleton and, unless it can't run, its fake account
+ * and keys: `{ result, runnable? }`.
+ */
+function prepareCase(fake, entry, ci) {
+  const result = {
+    file: entry.file,
+    name: entry.case?.name ?? entry.file,
+    status: 'not-run',
+    ms: 0,
+    failures: [],
+    requests: [],
+  };
+  if (entry.case?.knownIssue) result.knownIssue = entry.case.knownIssue;
+  const caseError = (message) => {
+    result.status = 'case-error';
+    result.failures.push({ kind: 'case-error', message });
+    return { result };
+  };
+  if (entry.error) return caseError(entry.error);
+  const c = entry.case;
+  if (c.kind === 'server') return caseError('server cases arrive in Task 14');
+  if (c.credential === 'oAuth2') {
+    return caseError('OAuth2 credentials are not supported by the runner yet');
   }
-  const server = await startN8n(ctx);
-  const results = [];
+  let account;
   try {
-    await new Promise((r) => setTimeout(r, 3000));
-    for (const c of cases) {
-      const failures = [];
-      for (const call of c.calls) {
-        let status;
-        try {
-          status = await postSigned(
-            `http://localhost:${ctx.port}/webhook/${c.path}`,
-            call.secret,
-            call.type,
-          );
-        } catch (e) {
-          status = `error ${e.message}`;
-        }
-        if (status !== call.expect)
-          failures.push(`${call.what}: expected ${call.expect}, got ${status}`);
-      }
-      results.push({
-        name: `trigger: ${c.workflow.name}`,
-        ok: failures.length === 0,
-        error: failures.join('; ') || undefined,
-      });
-    }
-    for (const c of sawCases) {
-      try {
-        await runSendAndWaitCase(ctx, c, listener);
-        results.push({ name: `send and wait: ${c.workflow.name}`, ok: true });
-      } catch (e) {
-        results.push({
-          name: `send and wait: ${c.workflow.name}`,
-          ok: false,
-          error: e.message,
-        });
-      }
-    }
-  } finally {
-    server.kill('SIGTERM');
-    await new Promise((r) => setTimeout(r, 2000));
+    account = fake.createAccount({
+      ...(c.setup ?? {}),
+      rateLimit: c.rateLimit,
+      quota: c.quota,
+      faults: c.faults,
+    });
+  } catch (error) {
+    return caseError(`the fake rejected the case setup: ${error.message}`);
   }
-  return results;
+  const keys = new Map();
+  c.steps.forEach((step, si) => {
+    const key = `re_e2e_${ci}_${si}_${randomBytes(6).toString('hex')}`;
+    fake.registerKey(key, { account, step: step.name });
+    keys.set(step.name, key);
+  });
+  return {
+    result,
+    runnable: {
+      ci,
+      c,
+      result,
+      account,
+      keys,
+      workflowId: `e2eCase${String(ci).padStart(9, '0')}`,
+    },
+  };
 }
 
 // ---------- main ----------
 
 async function main() {
-  const env = loadEnv();
-  acquireLock();
-  const runId = `${new Date()
-    .toISOString()
-    .replace(/[-:T.Z]/g, '')
-    .slice(0, 14)}${randomBytes(2).toString('hex')}`;
-  const prefix = `n8n-e2e-${runId}`;
-  const runDir = join(E2E, '.runs', runId);
-  mkdirSync(runDir, { recursive: true });
+  const opts = parseArgs(process.argv.slice(2));
+  const out = opts.json ? process.stderr : process.stdout;
+  const log = (...parts) => out.write(`[e2e] ${parts.join(' ')}\n`);
+  if (opts.chaos) throw new Error('chaos mode (--chaos) arrives in Task 19');
+
+  const startedAt = new Date();
+  const runId = newRunId();
+  const runDir = join(RUNS_DIR, runId);
+
   const node = nodeBin();
   const n8n = ensureN8n(node);
-  if (!flag('--skip-build')) build();
+  if (!opts.skipBuild) build();
+  const description = loadNodeDescription();
+  const nodeLatest = latestVersion(description);
+
+  let only = opts.only;
+  let rerunFiles;
+  if (opts.rerunFailed) {
+    rerunFiles = failedFromLastRun();
+    if (rerunFiles.length === 0) {
+      log('the last run had no failed cases; nothing to rerun');
+      return 0;
+    }
+    only = rerunFiles;
+  }
+  let loaded = await loadCases(CASES_DIR, { only, description });
+  if (rerunFiles) loaded = loaded.filter((l) => rerunFiles.includes(l.file));
+  if (loaded.length === 0) {
+    throw new Error(`no cases match ${only ? only.join(', ') : 'anything'}`);
+  }
+
+  mkdirSync(runDir, { recursive: true });
+  const fake = createFake();
+  const server = await listen(fake);
+
+  // One account per case, one key per step.
+  const results = [];
+  const runnable = [];
+  loaded.forEach((entry, ci) => {
+    const prepared = prepareCase(fake, entry, ci);
+    results.push(prepared.result);
+    if (prepared.runnable) runnable.push(prepared.runnable);
+  });
+
+  log(
+    `run ${runId}: ${loaded.length} case(s), n8n ${N8N_VERSION}, concurrency ${opts.concurrency}`,
+  );
 
   const userFolder = join(runDir, 'n8n');
-  mkdirSync(userFolder, { recursive: true });
-  installPackage(userFolder);
-
-  const ctx = {
-    env,
-    node,
-    n8n,
-    runId,
-    prefix,
-    runDir,
-    userFolder,
-    port: await freePort(),
-    signingSecret: sec(`cred-${runId}`),
+  const run = {
+    aborted: false,
+    reason: undefined,
+    stopping: false,
+    child: undefined,
+    controller: new AbortController(),
+    /** Resolves when n8n has exited; `markExited` resolves it. */
+    exited: undefined,
+    markExited: undefined,
+    /**
+     * After a failed call to n8n: whether that was n8n going away. A
+     * refused connection can come before the child's `exit` event.
+     */
+    async gone() {
+      if (!run.aborted) await Promise.race([run.exited, pause(1000)]);
+      return run.aborted;
+    },
   };
-  const vars = {
-    PREFIX: prefix,
-    RUN: runId,
-    FROM: env.from,
-    DOMAIN: env.domain,
-    TEST_DOMAIN: `${prefix}.${env.domain}`,
+  run.exited = new Promise((resolve) => {
+    run.markExited = resolve;
+  });
+  const killN8n = (signal) => {
+    const { child } = run;
+    if (child && child.exitCode === null && child.signalCode === null) {
+      child.kill(signal);
+    }
   };
+  const abort = (reason) => {
+    if (run.aborted) return;
+    run.aborted = true;
+    run.reason = reason;
+    log(`stopping: ${reason}`);
+    run.controller.abort(new Error(reason));
+    killN8n('SIGTERM');
+  };
+  const onSignal = (signal) => () => {
+    if (run.aborted) {
+      killN8n('SIGKILL');
+      process.exit(1);
+    }
+    abort(`interrupted (${signal})`);
+  };
+  process.on('SIGINT', onSignal('SIGINT'));
+  process.on('SIGTERM', onSignal('SIGTERM'));
+  process.on('exit', () => killN8n('SIGKILL'));
 
-  const workflows = loadWorkflows(vars);
-  const wants = (name) => !only || only.some((o) => name.includes(o));
-  const withServer = !flag('--no-trigger');
-  const cases = withServer && wants('trigger') ? triggerCases(ctx) : [];
-  const listener = await startListener();
-  const sawCases =
-    withServer && wants('send-and-wait')
-      ? [
-          {
-            name: 'approval',
-            responseType: 'approval',
-            path: `${prefix}-saw-approval`,
-          },
-          {
-            name: 'free text',
-            responseType: 'freeText',
-            path: `${prefix}-saw-free-text`,
-          },
-          {
-            name: 'approval opened by a link scanner, then confirmed',
-            responseType: 'approval',
-            path: `${prefix}-saw-scanner`,
-            scannerUserAgent:
-              'Mozilla/5.0 (Windows NT 10.0) AppleWebKit/537.36 Teams/1.6',
-          },
-          {
-            name: 'three input items, one email',
-            responseType: 'approval',
-            path: `${prefix}-saw-items`,
-            inputItems: 3,
-          },
-        ].map((c, i) => ({
-          ...c,
-          workflow: sendAndWaitWorkflow(
-            ctx,
-            `e2eSendWait0000${i}`,
-            c.name,
-            c.path,
-            c.responseType,
-            listener.port,
-            c.inputItems,
-          ),
-        }))
-      : [];
-  log(
-    `run ${runId}: ${workflows.length} workflow(s), ${cases.length} trigger case(s), ${sawCases.length} send-and-wait case(s), n8n ${N8N_VERSION}`,
-  );
-  importAll(ctx, workflows, [
-    ...cases.map((c) => c.workflow),
-    ...sawCases.map((c) => c.workflow),
-  ]);
-
-  const results = [];
-  for (const w of workflows) {
-    log(`running ${w.name}...`);
-    const r = runWorkflow(ctx, w);
-    log(
-      `${r.ok ? 'PASS' : 'FAIL'} ${w.name} (${(r.ms / 1000).toFixed(1)}s)${r.ok ? '' : `\n       ${r.error}`}`,
-    );
-    results.push(r);
+  let runError;
+  try {
+    if (runnable.length > 0) {
+      await runCases({
+        opts,
+        run,
+        abort,
+        log,
+        fake,
+        server,
+        runnable,
+        userFolder,
+        node,
+        n8n,
+        runDir,
+        nodeLatest,
+      });
+    }
+  } catch (error) {
+    runError = run.aborted ? run.reason : error.message;
+    if (!run.aborted) log(`error: ${error.message}`);
+  } finally {
+    run.stopping = true;
+    await stopN8n(run);
+    // Let blocked-request reports still in flight reach the fake.
+    await pause(200);
+    await server.close().catch(() => {});
   }
-  if (cases.length || sawCases.length) {
-    log('running trigger and send-and-wait cases against a live n8n...');
-    for (const r of await runServerTests(ctx, cases, sawCases, listener)) {
-      log(
-        `${r.ok ? 'PASS' : 'FAIL'} ${r.name}${r.ok ? '' : `\n       ${r.error}`}`,
-      );
-      results.push(r);
+
+  for (const result of results) {
+    if (result.status === 'not-run' && (run.reason || runError)) {
+      result.reason = run.reason ?? runError;
     }
   }
-  listener.server.close();
+  const blocked = summarizeBlocked(fake.blocked, {
+    strict: process.env.E2E_STRICT_HOSTS === '1',
+  });
+  const count = (status) => results.filter((r) => r.status === status).length;
+  const report = {
+    runId,
+    n8n: N8N_VERSION,
+    startedAt: startedAt.toISOString(),
+    durationMs: Date.now() - startedAt.getTime(),
+    readExecutionVia: 'sqlite',
+    summary: {
+      passed: count('passed'),
+      failed: count('failed'),
+      knownIssue: count('known-issue'),
+      fixedKnownIssue: count('fixed-known-issue'),
+      caseError: count('case-error'),
+      notRun: count('not-run'),
+      blocked: failingBlocked(blocked),
+    },
+    cases: results,
+    blockedHosts: blocked,
+    fakeViolations: fake.violations,
+  };
+  if (run.reason ?? runError) report.error = run.reason ?? runError;
+  writeReport(runDir, report);
+  if (!opts.keep) rmSync(userFolder, { recursive: true, force: true });
 
-  const sweep = await sweepLeftovers(ctx).catch((e) => ({
-    removed: [],
-    failed: [`sweep: ${e.message}`],
-  }));
-  if (sweep.removed.length)
-    log(
-      `cleaned up ${sweep.removed.length} resource(s) a workflow left behind: ${sweep.removed.join(', ')}`,
-    );
-  if (sweep.failed.length)
-    log(
-      `could not clean up: ${sweep.failed.join(', ')}. Delete them by hand; they carry the prefix ${prefix}.`,
-    );
-
-  writeFileSync(
-    join(runDir, 'report.json'),
-    JSON.stringify({ runId, n8n: N8N_VERSION, results, sweep }, null, 2),
-  );
-  const failed = results.filter((r) => !r.ok);
-  log(
-    `${results.length - failed.length}/${results.length} passed. Logs: ${runDir}`,
-  );
-  if (!flag('--keep')) rmSync(userFolder, { recursive: true, force: true });
-  process.exit(failed.length ? 1 : 0);
+  if (opts.json) {
+    process.stdout.write(`${toJson(report)}\n`);
+  } else {
+    const failing = results.some((r) => r.status !== 'passed');
+    if (failing || report.summary.blocked) {
+      out.write(`\n${formatReport(report, { caseList: false })}\n`);
+    }
+  }
+  log(summaryLine(report));
+  log(`report: ${join(runDir, 'report.md')}`);
+  const ok =
+    results.every((r) => ['passed', 'known-issue'].includes(r.status)) &&
+    report.summary.blocked === 0 &&
+    !report.error;
+  return ok ? 0 : 1;
 }
 
-main().catch((e) => {
-  console.error(`[e2e] ${e.message}`);
-  process.exit(2);
-});
+async function stopN8n(run) {
+  const { child } = run;
+  if (!child || child.exitCode !== null || child.signalCode !== null) return;
+  const exited = new Promise((r) => child.once('exit', r));
+  child.kill('SIGTERM');
+  const timer = setTimeout(() => child.kill('SIGKILL'), 10000);
+  await exited;
+  clearTimeout(timer);
+}
+
+async function runCases(ctx) {
+  const { opts, run, abort, log, server, runnable, userFolder, runDir } = ctx;
+  if (run.aborted) throw new Error(run.reason);
+  installPackage(userFolder);
+  const port = await freePort();
+  const n8nCtx = {
+    node: ctx.node,
+    n8n: ctx.n8n,
+    runDir,
+    userFolder,
+    port,
+    fakeUrl: server.url,
+  };
+  const base = `http://127.0.0.1:${port}`;
+  const t0 = Date.now();
+  await startN8n(n8nCtx, {
+    onSpawn: (child) => {
+      run.child = child;
+      child.on('exit', (code, signal) => {
+        run.markExited();
+        if (!run.stopping)
+          abort(`n8n exited unexpectedly (${signal ?? `code ${code}`})`);
+      });
+      const killAfter = Number(process.env.E2E_TEST_KILL_N8N_AFTER_MS);
+      if (killAfter > 0) {
+        // Test hook: n8n crashes this long after it was started.
+        setTimeout(() => child.kill('SIGKILL'), killAfter).unref();
+      }
+    },
+  });
+  if (run.aborted) throw new Error(run.reason);
+  log(`n8n ready in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+
+  // Credentials, workflows and publishing through n8n's REST API.
+  const t1 = Date.now();
+  let rest;
+  try {
+    rest = await n8nRest(base);
+    const dispatcher = await rest.createWorkflow(
+      buildDispatcher({ id: DISPATCHER_ID }),
+    );
+    await rest.activateWorkflow(dispatcher.id, dispatcher.versionId);
+  } catch (error) {
+    if (await run.gone()) throw new Error(run.reason);
+    throw error;
+  }
+  const ready = [];
+  await pool(runnable, 8, async (entry) => {
+    if (run.aborted) return;
+    const { c, ci, result } = entry;
+    try {
+      const credentials = await Promise.all(
+        c.steps.map((step, si) =>
+          rest.createCredential({
+            name: `e2e ${ci}.${si} ${step.name}`,
+            type: 'resendApi',
+            data: { apiKey: entry.keys.get(step.name) },
+          }),
+        ),
+      );
+      const credentialIds = new Map(
+        c.steps.map((step, si) => [step.name, credentials[si].id]),
+      );
+      const workflow = buildCaseWorkflow(c, {
+        id: entry.workflowId,
+        credentialIdFor: (name) => credentialIds.get(name),
+        latestVersion: ctx.nodeLatest,
+      });
+      const created = await rest.createWorkflow(workflow);
+      await rest.activateWorkflow(created.id, created.versionId);
+      ready.push(entry);
+    } catch (error) {
+      if (await run.gone()) return;
+      result.status = 'case-error';
+      result.failures.push({
+        kind: 'case-error',
+        message: `n8n rejected the case workflow: ${error.message}`,
+      });
+    }
+  });
+  if (run.aborted) throw new Error(run.reason);
+  ready.sort((a, b) => a.ci - b.ci);
+  log(
+    `published ${ready.length} case workflow(s) in ${((Date.now() - t1) / 1000).toFixed(1)} s`,
+  );
+
+  await pool(ready, opts.concurrency, async (entry) => {
+    if (run.aborted) return;
+    await runOne(ctx, base, entry);
+  });
+  if (run.aborted) throw new Error(run.reason);
+}
+
+async function runOne(ctx, base, entry) {
+  const { run, fake, log, userFolder } = ctx;
+  const { c, result, account, workflowId } = entry;
+  const started = Date.now();
+  const blockedFrom = fake.blocked.length;
+  let dispatched;
+  try {
+    const res = await fetch(`${base}/webhook/${DISPATCH_PATH}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ workflowId }),
+      signal: AbortSignal.any([
+        run.controller.signal,
+        AbortSignal.timeout(CASE_TIMEOUT_MS),
+      ]),
+    });
+    dispatched = `${res.status} ${(await res.text()).slice(0, 300)}`;
+  } catch (error) {
+    if (await run.gone()) return;
+    dispatched = `failed: ${error.message}`;
+  }
+  let execution;
+  try {
+    execution = await readExecution({
+      userFolder,
+      n8nDir: n8nDir(),
+      workflowId,
+      timeoutMs: 10000,
+      signal: run.controller.signal,
+    });
+  } catch (error) {
+    if (run.aborted) return;
+    dispatched += `; reading the execution failed: ${error.message}`;
+  }
+  if (run.aborted) return;
+  result.ms = Date.now() - started;
+  const records = fake.records.filter((r) => r.accountId === account.id);
+  result.requests = records;
+  if (!execution) {
+    result.status = 'case-error';
+    result.failures.push({
+      kind: 'case-error',
+      message: `no finished execution of ${workflowId} (dispatcher: ${dispatched})`,
+    });
+  } else {
+    result.executionId = execution.id;
+    result.failures = checkCase(c, {
+      execution,
+      records,
+      blocked: fake.blocked.slice(blockedFrom),
+      account,
+    });
+    result.status = statusOf(c, result.failures);
+    if (result.status !== 'passed') result.steps = stepsForReport(execution);
+  }
+  const mark =
+    result.status === 'passed' ? 'PASS' : result.status.toUpperCase();
+  log(`${mark} ${result.file} (${(result.ms / 1000).toFixed(1)} s)`);
+}
+
+main()
+  .then((code) => process.exit(code))
+  .catch((error) => {
+    console.error(`[e2e] ${error.message}`);
+    process.exit(2);
+  });
