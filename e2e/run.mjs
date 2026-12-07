@@ -693,8 +693,32 @@ async function runSendAndWaitCase(ctx, c, listener) {
   if (c.responseType === 'approval') {
     if (!resume.includes('approved=true'))
       throw new Error(`first resume link is not the approve link: ${resume}`);
-    const r = await fetch(resume, { redirect: 'manual' });
-    if (r.status !== 200) throw new Error(`approve link returned ${r.status}`);
+    if (c.scannerUserAgent) {
+      // A likely link scanner gets a confirmation page and must not resume
+      // the workflow. Posting that page's form records the response.
+      const page = await fetch(resume, {
+        headers: { 'user-agent': c.scannerUserAgent },
+        redirect: 'manual',
+      });
+      const html = await page.text();
+      if (page.status !== 200)
+        throw new Error(`approve link (scanner) returned ${page.status}`);
+      if (!/<form method="POST">/.test(html))
+        throw new Error('a scanner got no confirmation form');
+      await new Promise((r) => setTimeout(r, 3000));
+      if (listener.received.get(c.workflow.wf.id))
+        throw new Error('a GET from a link scanner resumed the workflow');
+      const r = await fetch(resume, {
+        method: 'POST',
+        headers: { 'user-agent': c.scannerUserAgent },
+        redirect: 'manual',
+      });
+      if (r.status !== 200) throw new Error(`confirming returned ${r.status}`);
+    } else {
+      const r = await fetch(resume, { redirect: 'manual' });
+      if (r.status !== 200)
+        throw new Error(`approve link returned ${r.status}`);
+    }
   } else {
     const page = await fetch(resume);
     const html = await page.text();
@@ -875,6 +899,13 @@ async function main() {
             name: 'free text',
             responseType: 'freeText',
             path: `${prefix}-saw-free-text`,
+          },
+          {
+            name: 'approval opened by a link scanner, then confirmed',
+            responseType: 'approval',
+            path: `${prefix}-saw-scanner`,
+            scannerUserAgent:
+              'Mozilla/5.0 (Windows NT 10.0) AppleWebKit/537.36 Teams/1.6',
           },
           {
             name: 'three input items, one email',
