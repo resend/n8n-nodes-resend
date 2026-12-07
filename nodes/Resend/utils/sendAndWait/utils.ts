@@ -321,10 +321,11 @@ const getFormResponseCustomizations = (context: IWebhookFunctions) => {
   };
 };
 
-function createFreeTextFormPage(
-  formTitle: string,
-  formDescription: string,
-  buttonLabel: string,
+function createResponsePage(
+  pageTitle: string,
+  heading: string,
+  description: string,
+  formContent: string,
 ): string {
   return `
 <!DOCTYPE html>
@@ -332,7 +333,7 @@ function createFreeTextFormPage(
 <head>
 	<meta charset="UTF-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1.0">
-	<title>${formTitle || 'Submit Response'}</title>
+	<title>${escapeHtml(pageTitle)}</title>
 	<style>
 		*, ::after, ::before { box-sizing: border-box; margin: 0; padding: 0; }
 		body {
@@ -410,11 +411,10 @@ function createFreeTextFormPage(
 <body>
 	<div class="container">
 		<div class="card">
-			${formTitle ? `<h1>${escapeHtml(formTitle)}</h1>` : ''}
-			${formDescription ? `<div class="description">${escapeHtml(formDescription)}</div>` : ''}
+			${heading ? `<h1>${escapeHtml(heading)}</h1>` : ''}
+			${description ? `<div class="description">${escapeHtml(description)}</div>` : ''}
 			<form method="POST">
-				<textarea name="response" placeholder="Enter your response..." required></textarea>
-				<button type="submit">${escapeHtml(buttonLabel)}</button>
+				${formContent}
 			</form>
 		</div>
 		<div class="n8n-link">
@@ -426,6 +426,31 @@ function createFreeTextFormPage(
 </body>
 </html>
 	`;
+}
+
+// Both forms have no action, so they post back to the signed URL they were
+// opened from, query string included.
+function createFreeTextFormPage(
+  formTitle: string,
+  formDescription: string,
+  buttonLabel: string,
+): string {
+  return createResponsePage(
+    formTitle || 'Submit Response',
+    formTitle,
+    formDescription,
+    `<textarea name="response" placeholder="Enter your response..." required></textarea>
+				<button type="submit">${escapeHtml(buttonLabel)}</button>`,
+  );
+}
+
+function createConfirmApprovalPage(buttonLabel: string): string {
+  return createResponsePage(
+    'Confirm your response',
+    'Confirm your response',
+    'Select the button below to record your response.',
+    `<button type="submit">${escapeHtml(buttonLabel)}</button>`,
+  );
 }
 
 // Link scanners and chat previews open the approval link before the
@@ -451,11 +476,27 @@ export async function sendAndWaitWebhook(this: IWebhookFunctions) {
     | 'approval'
     | 'freeText';
 
+  // A link scanner or chat preview may open the approval link before the
+  // recipient does. When the user agent looks like one, don't record
+  // anything on GET. Show a page whose button posts back to the same signed
+  // URL instead. Scanners don't submit forms, and a person whose browser was
+  // misidentified can still respond with one more click.
   if (
     responseType === 'approval' &&
+    method === 'GET' &&
     isLinkScanner(req.headers?.['user-agent'])
   ) {
-    res.status(200).send('');
+    const query = req.query as { approved?: 'false' | 'true' };
+    const approvalOptions = this.getNodeParameter(
+      'approvalOptions.values',
+      {},
+    ) as { approveLabel?: string; disapproveLabel?: string };
+    const buttonLabel =
+      query.approved === 'true'
+        ? approvalOptions.approveLabel || 'Approve'
+        : approvalOptions.disapproveLabel || 'Disapprove';
+    res.setHeader('Content-Type', 'text/html');
+    res.status(200).send(createConfirmApprovalPage(buttonLabel));
     return { noWebhookResponse: true };
   }
 

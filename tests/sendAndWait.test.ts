@@ -556,21 +556,84 @@ describe('sendAndWaitWebhook', () => {
     'python-requests/2.31.0',
     '',
     undefined,
-  ])('ignores an approval link opened by a link scanner (%s)', async (ua) => {
-    const { context, response } = createWebhookMock({
+  ])(
+    'asks for confirmation instead of recording a GET from a likely scanner (%s)',
+    async (ua) => {
+      const { context, response } = createWebhookMock({
+        parameters: { responseType: 'approval' },
+        request: {
+          method: 'GET',
+          query: { approved: 'true' },
+          headers: ua === undefined ? {} : { 'user-agent': ua },
+        },
+      });
+
+      const result = await sendAndWaitWebhook.call(context);
+
+      expect(result).toEqual({ noWebhookResponse: true });
+      expect(result).not.toHaveProperty('workflowData');
+      expect(response.statusCode).toBe(200);
+      expect(response.headers['Content-Type']).toBe('text/html');
+      expect(response.body).toContain('<form method="POST">');
+      expect(response.body).toContain('<button type="submit">Approve</button>');
+    },
+  );
+
+  it('records the response when the confirmation form is posted, whatever the user agent', async () => {
+    const { context } = createWebhookMock({
       parameters: { responseType: 'approval' },
       request: {
-        method: 'GET',
-        query: { approved: 'true' },
-        headers: ua === undefined ? {} : { 'user-agent': ua },
+        method: 'POST',
+        query: { approved: 'false' },
+        headers: {
+          'user-agent':
+            'Mozilla/5.0 (Windows NT 10.0) AppleWebKit/537.36 Teams/1.6',
+        },
       },
     });
 
     const result = await sendAndWaitWebhook.call(context);
 
-    expect(result).toEqual({ noWebhookResponse: true });
-    expect(response.statusCode).toBe(200);
-    expect(response.body).toBe('');
+    expect(result.workflowData).toEqual([
+      [{ json: { data: { approved: false, respondedAt } } }],
+    ]);
+  });
+
+  it('labels the confirmation button with the configured, escaped label', async () => {
+    const { context, response } = createWebhookMock({
+      parameters: {
+        responseType: 'approval',
+        approvalOptions: {
+          values: {
+            approveLabel: 'Ship <it>',
+            disapproveLabel: 'Hold',
+          },
+        },
+      },
+      request: {
+        method: 'GET',
+        query: { approved: 'false' },
+        headers: {},
+      },
+    });
+
+    await sendAndWaitWebhook.call(context);
+
+    expect(response.body).toContain('<button type="submit">Hold</button>');
+
+    const approve = createWebhookMock({
+      parameters: {
+        responseType: 'approval',
+        approvalOptions: { values: { approveLabel: 'Ship <it>' } },
+      },
+      request: { method: 'GET', query: { approved: 'true' }, headers: {} },
+    });
+
+    await sendAndWaitWebhook.call(approve.context);
+
+    expect(approve.response.body).toContain(
+      '<button type="submit">Ship &lt;it&gt;</button>',
+    );
   });
 
   it.each([
