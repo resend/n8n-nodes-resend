@@ -62,4 +62,4 @@ jobs:
             echo "Waiting for n8n-nodes-resend@${version} on npm (attempt ${attempt})"
             sleep 20
           done
-          pnpm exec scan-community-package "n8n-nodes-resend@${version}"
+          pnpm dlx @n8n/scan-community-package@1.5.0 "n8n-nodes-resend@${version}"
