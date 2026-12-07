@@ -1,33 +1,38 @@
-import net from 'node:net';
+import dns from 'node:dns';
 
 /**
- * Test backstop, imported with `--import` before the preload so the preload's
- * transport guard wraps it. Every connect that gets past the guard lands here:
- * unix sockets and loopback go on, anything else is recorded in
- * `globalThis.__leaks` and refused, so a broken guard can't reach a network.
+ * Test backstop, imported with `--import` before the preload. It sits below
+ * every JavaScript layer: each TCP connect to a non-loopback address and
+ * each DNS lookup of a non-loopback name is recorded in `globalThis.__leaks`
+ * and refused, so a broken preload can't reach a network and the test sees
+ * what got through.
  */
 globalThis.__leaks = [];
-const connect = net.Socket.prototype.connect;
-const LOOPBACK = /^(localhost|127\.\d+\.\d+\.\d+|::1|\[::1\])$/i;
+const isLoopback = (value) => {
+  const host = String(value).toLowerCase().replace(/\.$/, '');
+  return host === 'localhost' || host === '::1' || /^127\./.test(host);
+};
 
-net.Socket.prototype.connect = function backstop(...args) {
-  const first = Array.isArray(args[0]) ? args[0][0] : args[0];
-  const options =
-    first !== null && typeof first === 'object'
-      ? first
-      : { port: first, host: args[1] };
-  if (options.path) return connect.apply(this, args);
-  const host = String(options.host || 'localhost');
-  if (LOOPBACK.test(host)) {
-    // A custom `lookup` may resolve a loopback name elsewhere.
-    this.on('lookup', (error, address) => {
-      if (error || this.destroyed || LOOPBACK.test(String(address))) return;
-      globalThis.__leaks.push(`${host}->${address}:${options.port}`);
-      this.destroy(new Error('BACKSTOP_REFUSED'));
-    });
-    return connect.apply(this, args);
-  }
-  globalThis.__leaks.push(`${host}:${options.port}`);
-  process.nextTick(() => this.destroy(new Error('BACKSTOP_REFUSED')));
-  return this;
+const { TCP } = process.binding('tcp_wrap');
+for (const method of ['connect', 'connect6']) {
+  const connect = TCP.prototype[method];
+  TCP.prototype[method] = function backstop(req, address, port, ...rest) {
+    if (isLoopback(address)) {
+      return connect.call(this, req, address, port, ...rest);
+    }
+    globalThis.__leaks.push(`tcp ${address}:${port}`);
+    return -111; // ECONNREFUSED
+  };
+}
+
+const lookup = dns.lookup;
+dns.lookup = function backstop(...args) {
+  const [host, options, callback] = args;
+  const cb = typeof options === 'function' ? options : callback;
+  if (isLoopback(host)) return lookup.apply(this, args);
+  globalThis.__leaks.push(`dns ${host}`);
+  const error = Object.assign(new Error(`backstop refused ${host}`), {
+    code: 'ENOTFOUND',
+  });
+  process.nextTick(cb, error);
 };

@@ -555,3 +555,105 @@ out([
     expect(result).toEqual([401, 401]);
   });
 });
+
+describe('preload: review round 2', () => {
+  it('reads connect arguments the way Node does', async () => {
+    const { fake } = await start();
+    const result = await run(
+      `import net from 'node:net';
+const code = (socket) => new Promise((ok) => {
+  socket.on('error', (e) => ok(e.code));
+  socket.on('connect', () => ok('CONNECTED'));
+});
+const unmarked = [{ path: '/tmp/e2e-preload-no.sock' }];
+unmarked.host = 'leakf.invalid';
+unmarked.port = 80;
+out([
+  await code(new net.Socket().connect('8e1', 'leakc.invalid')),
+  await code(new net.Socket().connect('0x50', 'leaka.invalid')),
+  await code(new net.Socket().connect('+80', 'leakg.invalid')),
+  await code(net.connect('80.0', 'leakb.invalid')),
+  await code(new net.Socket().connect(unmarked)),
+]);`,
+      { env: fakeEnv() },
+    );
+    expect(result).toEqual(Array(5).fill('E2E_BLOCKED'));
+    expect(blockedHosts(fake)).toEqual([
+      'leaka.invalid',
+      'leakb.invalid',
+      'leakc.invalid',
+      'leakf.invalid',
+      'leakg.invalid',
+    ]);
+  });
+
+  it('keeps the callback of (url, undefined | null, cb) like Node', async () => {
+    await start();
+    const result = await run(
+      `import http from 'node:http';
+import https from 'node:https';
+const called = (make) => new Promise((ok) => {
+  let viaCallback = false;
+  const req = make(() => { viaCallback = true; });
+  req.on('response', (res) => { res.resume(); setImmediate(() => ok(viaCallback)); });
+  req.on('error', (e) => ok(e.code));
+});
+const fake = process.env.E2E_FAKE_URL + '/topics';
+out([
+  await called((cb) => http.get(fake, undefined, cb)),
+  await called((cb) => http.get(fake, null, cb)),
+  await called((cb) => { const r = http.request(fake, undefined, cb); r.end(); return r; }),
+  // Node's https.request drops this callback; the preload does the same.
+  await called((cb) => https.get('https://api.resend.com/topics', undefined, cb)),
+  await called((cb) => https.get('https://api.resend.com/topics', { headers: {} }, cb)),
+]);`,
+      { env: fakeEnv() },
+    );
+    expect(result).toEqual([true, true, true, false, true]);
+  });
+
+  it("warns about the env proxy only when it's on", async () => {
+    await start();
+    const warnings = [];
+    for (const value of ['0', '', '1', 'true']) {
+      const { stderr } = await run('out(1);', {
+        env: { ...fakeEnv(), NODE_USE_ENV_PROXY: value },
+        withStderr: true,
+      });
+      warnings.push(/env proxy is on/.test(stderr));
+    }
+    expect(warnings).toEqual([false, false, true, true]);
+  });
+
+  it('lets fetch read data: and blob: URLs', async () => {
+    const result = await run(
+      `const blob = URL.createObjectURL(new Blob(['from blob']));
+out([
+  await (await fetch('data:text/plain,from%20data')).text(),
+  await (await fetch(blob)).text(),
+]);`,
+    );
+    expect(result).toEqual(['from data', 'from blob']);
+  });
+
+  it('keeps the prototype of a ClientRequest subclass', async () => {
+    const result = await run(
+      `import http from 'node:http';
+class Tagged extends http.ClientRequest {
+  tag() { return 'tagged'; }
+}
+const server = http.createServer((q, s) => s.end('ok'));
+await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+const req = new Tagged('http://127.0.0.1:' + server.address().port + '/');
+const status = await new Promise((ok) => {
+  req.on('response', (res) => { res.resume(); ok(res.statusCode); });
+  req.end();
+});
+const blocked = new Tagged('http://leakh.invalid/');
+const code = await new Promise((ok) => blocked.on('error', (e) => ok(e.code)).end());
+server.close();
+out([req instanceof Tagged, req.tag(), status, blocked instanceof Tagged, code]);`,
+    );
+    expect(result).toEqual([true, 'tagged', 200, true, 'E2E_BLOCKED']);
+  });
+});

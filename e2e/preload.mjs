@@ -90,7 +90,7 @@ const FAKE = readFakeUrl();
 function warnAboutEnvProxy() {
   const flag = '--use-env-proxy';
   const on =
-    Boolean(process.env.NODE_USE_ENV_PROXY) ||
+    ['1', 'true'].includes(process.env.NODE_USE_ENV_PROXY) ||
     process.execArgv.includes(flag) ||
     (process.env.NODE_OPTIONS ?? '').split(/\s+/).includes(flag);
   if (!on) return;
@@ -185,29 +185,57 @@ const isUrlLike = (value) =>
       value.path === undefined,
   );
 
+/** A string or URL-like first argument as `{ href, options }`. */
+function fromUrl(input) {
+  const url = new URL(typeof input === 'string' ? input : String(input.href));
+  return { href: url.href, options: urlToHttpOptions(url) };
+}
+
+/**
+ * `https.request`'s own step before `ClientRequest`: the URL and an options
+ * object fold into one object. It drops the callback of `(url, undefined,
+ * cb)` just as Node does.
+ */
+function httpsArgs(args) {
+  const rest = [...args];
+  let options = {};
+  let href;
+  if (typeof rest[0] === 'string' || isUrlLike(rest[0])) {
+    ({ href, options } = fromUrl(rest.shift()));
+  }
+  if (rest[0] && typeof rest[0] !== 'function') {
+    Object.assign(options, rest.shift());
+  }
+  return { href, args: [options, ...rest] };
+}
+
 /**
  * Node's `request(url?, options?, cb?)` arguments as one plain options
- * object, merged the way `ClientRequest` merges them. A URL-like argument is
- * read through its `href` only. Throws on input Node would reject.
+ * object and callback, merged the way `ClientRequest` merges them (and
+ * `https.request` before it). A URL-like argument is read through its `href`
+ * only. Throws on input Node would reject.
  */
-function parseArgs(args, defaultProtocol) {
-  let index = 0;
-  let fromUrl = {};
+function parseArgs(rawArgs, defaultProtocol) {
   let href;
-  const first = args[0];
-  if (typeof first === 'string' || isUrlLike(first)) {
-    const url = new URL(typeof first === 'string' ? first : String(first.href));
+  let args = rawArgs;
+  if (defaultProtocol === 'https:') ({ href, args } = httpsArgs(rawArgs));
+  let [input, options, callback] = args;
+  if (typeof input === 'string' || isUrlLike(input)) {
+    const url = fromUrl(input);
     href = url.href;
-    fromUrl = urlToHttpOptions(url);
-    index = 1;
+    input = url.options;
+  } else {
+    callback = options;
+    options = input;
+    input = null;
   }
-  let options = {};
-  if (args[index] && typeof args[index] === 'object') {
-    options = args[index];
-    index += 1;
+  let merged;
+  if (typeof options === 'function') {
+    callback = options;
+    merged = { ...input };
+  } else {
+    merged = Object.assign(input || {}, options);
   }
-  const callback = typeof args[index] === 'function' ? args[index] : undefined;
-  const merged = Object.assign(fromUrl, options);
   // Same precedence as Node: an empty or missing hostname falls back.
   const host = normalizeHost(merged.hostname || merged.host || 'localhost');
   const protocol = merged.protocol || defaultProtocol;
@@ -366,16 +394,26 @@ function patchedGet(request) {
   };
 }
 
-/** `new http.ClientRequest(...)` goes through the same classification. */
+/**
+ * `new http.ClientRequest(...)` goes through the same classification. A
+ * subclass (`class X extends http.ClientRequest`) keeps its prototype.
+ */
 function ClientRequest(...args) {
-  return route(
+  const req = route(
     args,
     'http:',
     (options, callback) => new original.ClientRequest(options, callback),
   );
+  if (new.target && new.target !== ClientRequest) {
+    Object.setPrototypeOf(req, new.target.prototype);
+  }
+  return req;
 }
 ClientRequest.prototype = original.ClientRequest.prototype;
 Object.setPrototypeOf(ClientRequest, original.ClientRequest);
+
+/** Schemes `fetch` answers without a network. */
+const LOCAL_SCHEMES = new Set(['data:', 'blob:']);
 
 function patchedFetch(input, init) {
   let url;
@@ -384,8 +422,11 @@ function patchedFetch(input, init) {
   } catch (error) {
     return Promise.reject(error);
   }
-  const host = normalizeHost(url.hostname);
   const isRequest = input instanceof Request;
+  if (LOCAL_SCHEMES.has(url.protocol)) {
+    return original.fetch(isRequest ? input : url.href, init);
+  }
+  const host = normalizeHost(url.hostname);
   if (isLoopback(host)) {
     return original.fetch(isRequest ? input : url.href, init);
   }
@@ -406,19 +447,62 @@ function patchedFetch(input, init) {
   return Promise.reject(blockedError(host));
 }
 
-/** `{ path?, host?, port? }` from `Socket#connect`'s argument forms. */
-function connectTarget(args) {
-  const first = Array.isArray(args[0]) ? args[0][0] : args[0];
-  if (first !== null && typeof first === 'object') {
-    return { path: first.path, host: first.host, port: first.port };
+/**
+ * Node's internal marker on `connect` arguments it already normalized
+ * (`net.connect`, `tls.connect`), captured once by letting `net.connect`
+ * call a stub. `undefined` if this Node does it differently.
+ */
+function captureNormalizedMarker() {
+  const proto = net.Socket.prototype;
+  const connect = proto.connect;
+  let marker;
+  proto.connect = function capture(...args) {
+    const [first] = args;
+    if (Array.isArray(first)) {
+      marker = Object.getOwnPropertySymbols(first).find(
+        (symbol) => first[symbol] === true,
+      );
+    }
+    return this;
+  };
+  try {
+    net.connect({ path: '/e2e-preload-marker-probe' });
+  } catch {
+  } finally {
+    proto.connect = connect;
   }
-  if (typeof first === 'string' && !/^\d+$/.test(first.trim())) {
-    return { path: first };
-  }
+  return marker;
+}
+
+const NORMALIZED = captureNormalizedMarker();
+
+/** Node's `isPipeName`: a string that isn't a number >= 0 is a path. */
+const isPipeName = (value) =>
+  typeof value === 'string' && !(Number(value) >= 0);
+
+/** Node's `normalizeArgs`, for the fields the guard reads. */
+function normalizeConnectArgs(args) {
+  const [first] = args;
+  if (args.length === 0) return {};
+  if (first !== null && typeof first === 'object') return first;
+  if (isPipeName(first)) return { path: first };
   return {
     port: first,
-    host: typeof args[1] === 'string' ? args[1] : undefined,
+    host: args.length > 1 && typeof args[1] === 'string' ? args[1] : undefined,
   };
+}
+
+/**
+ * The options `Socket#connect` will use, as Node reads its arguments. A
+ * pre-normalized array counts only with Node's marker; any other array is
+ * an options object. If the marker couldn't be captured, both readings of an
+ * array are returned and both must pass.
+ */
+function connectOptions(args) {
+  const [first] = args;
+  if (!Array.isArray(first)) return [normalizeConnectArgs(args)];
+  if (NORMALIZED === undefined) return [first[0] ?? {}, first];
+  return [first[NORMALIZED] ? (first[0] ?? {}) : first];
 }
 
 const GUARDED = Symbol('e2eLookupGuard');
@@ -438,19 +522,19 @@ function guardLookup(socket) {
 
 /** The transport guard: see the module comment. */
 function connect(...args) {
-  const target = connectTarget(args);
-  if (target.path) return original.connect.apply(this, args);
-  const host = normalizeHost(target.host || 'localhost');
-  if (isLoopback(host)) {
-    guardLookup(this);
-    return original.connect.apply(this, args);
+  for (const options of connectOptions(args)) {
+    if (options.path) continue;
+    const host = normalizeHost(options.host || 'localhost');
+    if (isLoopback(host)) continue;
+    const shown = host.includes(':') ? `[${host}]` : host;
+    report(host, `tcp://${shown}:${options.port}`, detectSource());
+    // Queue writes like a connecting socket until the error lands.
+    this.connecting = true;
+    process.nextTick(() => this.destroy(blockedError(host)));
+    return this;
   }
-  const shown = host.includes(':') ? `[${host}]` : host;
-  report(host, `tcp://${shown}:${target.port}`, detectSource());
-  // Queue writes like a connecting socket until the error lands.
-  this.connecting = true;
-  process.nextTick(() => this.destroy(blockedError(host)));
-  return this;
+  guardLookup(this);
+  return original.connect.apply(this, args);
 }
 
 net.Socket.prototype.connect = connect;
