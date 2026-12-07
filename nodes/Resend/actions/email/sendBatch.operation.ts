@@ -492,6 +492,7 @@ export async function execute(
 
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
+    'User-Agent': 'n8n-nodes-resend',
   };
   if (batchOptions.validation_mode) {
     headers['x-batch-validation'] = batchOptions.validation_mode;

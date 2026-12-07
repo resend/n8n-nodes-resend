@@ -51,6 +51,7 @@ export const description: INodeProperties[] = [
     options: [
       { name: 'Any', value: '' },
       { name: 'Disabled', value: 'disabled' },
+      { name: 'Draining', value: 'draining' },
       { name: 'Enabled', value: 'enabled' },
     ],
     description: 'Only return automations with this status',

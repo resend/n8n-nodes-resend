@@ -708,6 +708,7 @@ export async function execute(
 
   const requestHeaders: Record<string, string> = {
     'Content-Type': 'application/json',
+    'User-Agent': 'n8n-nodes-resend',
   };
   if (additionalOptions.idempotencyKey) {
     requestHeaders['Idempotency-Key'] = additionalOptions.idempotencyKey;

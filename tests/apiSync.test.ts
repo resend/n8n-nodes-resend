@@ -123,6 +123,18 @@ const cases: RequestCase[] = [
     body: { preview_text: '' },
   },
   {
+    name: 'broadcast update clearing text',
+    execute: broadcasts.execute,
+    operation: 'update',
+    parameters: {
+      broadcastId: locator('bc_1'),
+      broadcastUpdateFields: { text: '' },
+    },
+    method: 'PATCH',
+    endpoint: '/broadcasts/bc_1',
+    body: { text: '' },
+  },
+  {
     name: 'segment update',
     execute: segments.execute,
     operation: 'update',

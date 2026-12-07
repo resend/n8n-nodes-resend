@@ -160,7 +160,9 @@ export async function execute(
     body.reply_to = replyTo.length === 1 ? replyTo[0] : replyTo;
   if (updateFields.subject) body.subject = updateFields.subject;
   if (updateFields.segmentId) body.segment_id = updateFields.segmentId;
-  if (updateFields.text) body.text = updateFields.text;
+  // Sent even when empty: an empty text stops Resend from generating a plain
+  // text version from the HTML.
+  if (updateFields.text !== undefined) body.text = updateFields.text;
   if (updateFields.topicId) body.topic_id = updateFields.topicId;
 
   const response = await apiRequest.call(

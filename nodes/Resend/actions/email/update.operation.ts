@@ -39,7 +39,7 @@ export const description: INodeProperties[] = [
       },
     },
     description:
-      'New scheduled delivery time for the email. Must be in ISO 8601 format (e.g., 2024-08-05T11:52:01.858Z). Only works for emails that have not yet been sent.',
+      'New scheduled delivery time for the email. Accepts natural language like "in 1 hour" or ISO 8601 format "2024-12-25T09:00:00Z". Only works for emails that have not yet been sent.',
   },
 ];
 

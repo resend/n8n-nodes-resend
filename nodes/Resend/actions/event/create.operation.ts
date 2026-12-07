@@ -5,6 +5,7 @@ import type {
   INodeProperties,
 } from 'n8n-workflow';
 import { apiRequest } from '../../transport';
+import { parseJsonField } from '../../utils/json';
 
 export const description: INodeProperties[] = [
   {
@@ -53,7 +54,7 @@ export async function execute(
   if (schemaRaw) {
     body.schema =
       typeof schemaRaw === 'string' && schemaRaw.trim()
-        ? JSON.parse(schemaRaw)
+        ? parseJsonField.call(this, schemaRaw, 'Schema', index)
         : schemaRaw;
   }
 

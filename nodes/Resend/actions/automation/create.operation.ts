@@ -5,6 +5,7 @@ import type {
   INodeProperties,
 } from 'n8n-workflow';
 import { apiRequest } from '../../transport';
+import { parseJsonField } from '../../utils/json';
 
 export const description: INodeProperties[] = [
   {
@@ -102,9 +103,8 @@ export async function execute(
 
   const body: IDataObject = {
     name,
-    steps: typeof steps === 'string' ? JSON.parse(steps) : steps,
-    connections:
-      typeof connections === 'string' ? JSON.parse(connections) : connections,
+    steps: parseJsonField.call(this, steps, 'Steps', index),
+    connections: parseJsonField.call(this, connections, 'Connections', index),
   };
 
   if (additionalOptions.status) {
