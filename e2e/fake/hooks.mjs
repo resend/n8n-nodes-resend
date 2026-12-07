@@ -9,8 +9,11 @@ import { fakeError } from './errors.mjs';
  */
 
 const WINDOW_MS = 1000;
-/** Resend's default of 10 requests per second; only reported, never enforced. */
-const DEFAULT_PER_SECOND = 10;
+/**
+ * The limit reported without a configured `rateLimit`: generous, never
+ * enforced, and never shown as used up.
+ */
+const DEFAULT_PER_SECOND = 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_IDEMPOTENCY_KEY = 256;
 
@@ -48,9 +51,10 @@ export function takeRate(record, window, rateLimit, now) {
   }
   window.count++;
   const limit = rateLimit?.perSecond ?? DEFAULT_PER_SECOND;
+  const floor = rateLimit === undefined ? 1 : 0;
   const rate = {
     limit,
-    remaining: Math.max(0, limit - window.count),
+    remaining: Math.max(floor, limit - window.count),
     reset: Math.max(1, Math.ceil((window.start + WINDOW_MS - now) / 1000)),
     blocked: rateLimit !== undefined && window.count > limit,
   };
@@ -64,16 +68,45 @@ export const rateHeaders = (rate) => ({
   'ratelimit-reset': String(rate.reset),
 });
 
-/** How many matching requests each fault has seen. */
-const seen = new WeakMap();
+const isCount = (value) =>
+  value === undefined ||
+  value === Number.POSITIVE_INFINITY ||
+  (Number.isInteger(value) && value > 0);
+
+/**
+ * Throws, naming the fault, unless its `match` is a RegExp or the key of a
+ * route in `routes`, and `nth`/`times` are positive counts.
+ */
+export function checkFault(fault, routes) {
+  const name = (() => {
+    try {
+      return JSON.stringify(fault, (_, v) =>
+        v instanceof RegExp ? String(v) : v,
+      );
+    } catch {
+      return String(fault);
+    }
+  })();
+  const fail = (why) => {
+    throw new Error(`Invalid fault ${name}: ${why}`);
+  };
+  if (typeof fault !== 'object' || fault === null) fail('not an object');
+  const { match } = fault;
+  if (typeof match === 'string') {
+    if (!routes.some((route) => route.key === match)) {
+      fail(`"${match}" is not an operation in the spec (use "METHOD /path")`);
+    }
+  } else if (!(match instanceof RegExp)) {
+    fail('match must be a string or RegExp');
+  }
+  if (!isCount(fault.nth)) fail('nth must be a positive integer');
+  if (!isCount(fault.times)) fail('times must be a positive integer');
+}
 
 function faultMatches(fault, ctx) {
   if (typeof fault.match === 'string') return fault.match === ctx.route.key;
-  if (fault.match instanceof RegExp) {
-    fault.match.lastIndex = 0;
-    return fault.match.test(`${ctx.record.method} ${ctx.record.path}`);
-  }
-  throw new Error(`Fault match must be a string or RegExp: ${fault.match}`);
+  fault.match.lastIndex = 0;
+  return fault.match.test(`${ctx.record.method} ${ctx.record.path}`);
 }
 
 const answers = (fault) =>
@@ -94,11 +127,18 @@ function describeFault(fault) {
  * one with only `delayMs` and `headers` lets the request through.
  */
 export async function faults(ctx, next) {
+  // Per account, keyed by fault object: shared setups don't share counts,
+  // and faults pushed after setup are checked the first time they're seen.
+  const counts = ctx.account.faultCounts;
   let active;
   for (const fault of ctx.account.config.faults) {
+    if (!counts.has(fault)) {
+      checkFault(fault, ctx.fake.routes);
+      counts.set(fault, 0);
+    }
     if (!faultMatches(fault, ctx)) continue;
-    const count = (seen.get(fault) ?? 0) + 1;
-    seen.set(fault, count);
+    const count = counts.get(fault) + 1;
+    counts.set(fault, count);
     const nth = fault.nth ?? 1;
     const times = fault.times ?? 1;
     if (!active && count >= nth && count < nth + times) active = fault;
@@ -209,19 +249,18 @@ export async function idempotency(ctx, next) {
   const forget = () => {
     if (store.get(storeKey) === pending) store.delete(storeKey);
   };
-  let response;
   try {
-    response = await next();
+    const response = await next();
+    if (response?.status >= 200 && response.status < 300) {
+      pending.response = structuredClone(response);
+    } else {
+      forget();
+    }
+    return response;
   } catch (error) {
     forget();
     throw error;
   }
-  if (response?.status >= 200 && response.status < 300) {
-    pending.response = structuredClone(response);
-  } else {
-    forget();
-  }
-  return response;
 }
 
 export const defaultHooks = () => [faults, rateLimit, idempotency];

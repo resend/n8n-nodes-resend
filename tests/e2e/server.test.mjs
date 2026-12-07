@@ -58,7 +58,7 @@ describe('listen', () => {
     });
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toMatch(/^application\/json/);
-    expect(res.headers.get('ratelimit-limit')).toBe('10');
+    expect(res.headers.get('ratelimit-limit')).toBe('1000');
     expect(await res.json()).toEqual({
       object: 'list',
       has_more: false,

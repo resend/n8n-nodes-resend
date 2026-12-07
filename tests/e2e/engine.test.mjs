@@ -511,7 +511,7 @@ describe('review follow-ups', () => {
     expect(responses.map((r) => r.status)).toEqual([401, 403, 404, 422, 200]);
     for (const res of responses) {
       expect(res.headers).toMatchObject({
-        'ratelimit-limit': '10',
+        'ratelimit-limit': '1000',
         'ratelimit-remaining': expect.stringMatching(/^\d+$/),
         'ratelimit-reset': expect.stringMatching(/^\d+$/),
       });
@@ -527,7 +527,7 @@ describe('review follow-ups', () => {
       statuses.push(last.status);
     }
     expect(new Set(statuses)).toEqual(new Set([200]));
-    expect(last.headers['ratelimit-remaining']).toBe('0');
+    expect(last.headers['ratelimit-remaining']).toBe('985');
   });
 
   it('refuses to register a key twice', () => {

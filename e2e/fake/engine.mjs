@@ -5,6 +5,7 @@ import { createClock } from './clock.mjs';
 import { fakeError, notFound, validationError } from './errors.mjs';
 import { fill } from './fill.mjs';
 import {
+  checkFault,
   createRateWindow,
   defaultHooks,
   rateHeaders,
@@ -270,6 +271,7 @@ export function createFake({
     ) {
       throw new Error('rateLimit.perSecond must be a positive integer');
     }
+    for (const fault of setup.faults ?? []) checkFault(fault, routes);
     const account = {
       id: newId(),
       clock: createClock(),
@@ -283,6 +285,8 @@ export function createFake({
       outbox: [],
       events: [],
       rateWindow: createRateWindow(),
+      /** Matching requests seen per fault object (hooks.mjs). */
+      faultCounts: new WeakMap(),
       /** Idempotency entries by `key method path` (hooks.mjs). */
       idempotency: new Map(),
     };

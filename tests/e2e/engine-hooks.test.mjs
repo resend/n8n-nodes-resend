@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createFake } from '../../e2e/fake/engine.mjs';
+import { createRateWindow, takeRate } from '../../e2e/fake/hooks.mjs';
 import { loadSpec } from '../../e2e/spec/load.mjs';
 
 const { spec } = loadSpec();
@@ -257,7 +258,7 @@ describe('faults', () => {
     const limited = await call('GET', '/topics');
     expectError(limited, 429, 'rate_limit_exceeded');
     expect(limited.headers['retry-after']).toBe('1');
-    expect(limited.headers['ratelimit-limit']).toBe('10');
+    expect(limited.headers['ratelimit-limit']).toBe('1000');
     expect((await call('GET', '/topics')).status).toBe(200);
   });
 
@@ -311,5 +312,73 @@ describe('faults', () => {
     wall.now += 1000;
     const replayed = await call('POST', '/emails', email(), k1);
     expect(replayed.headers['idempotent-replayed']).toBe('true');
+  });
+});
+
+describe('review fixes', () => {
+  it('counts faults per account, even from one shared setup', async () => {
+    const shared = { faults: [{ match: 'GET /contacts', status: 500 }] };
+    const get = (fake, key) =>
+      fake.handle({
+        method: 'GET',
+        url: '/contacts',
+        headers: { authorization: `Bearer ${key}` },
+      });
+    const fake = createFake({ spec });
+    fake.registerKey('re_a_0001', { account: fake.createAccount(shared) });
+    fake.registerKey('re_b_0002', { account: fake.createAccount(shared) });
+    const other = createFake({ spec });
+    other.registerKey('re_c_0003', { account: other.createAccount(shared) });
+    expect((await get(fake, 're_a_0001')).status).toBe(500);
+    expect((await get(fake, 're_b_0002')).status).toBe(500);
+    expect((await get(other, 're_c_0003')).status).toBe(500);
+    expect((await get(fake, 're_a_0001')).status).toBe(200);
+    expect(shared.faults[0]).toEqual({ match: 'GET /contacts', status: 500 });
+  });
+
+  it('rejects bad fault specs when the account is created', () => {
+    const fake = createFake({ spec });
+    expect(() =>
+      fake.createAccount({ faults: [{ match: 'GET /nope', status: 500 }] }),
+    ).toThrow(/GET \/nope/);
+    expect(() => fake.createAccount({ faults: [{ match: 42 }] })).toThrow(
+      /string or RegExp/,
+    );
+  });
+
+  it('turns a bad fault pushed later into a handlerError naming it', async () => {
+    const { fake, account, call } = setup();
+    account.config.faults.push({ match: 'GET /nope', status: 500 });
+    expectError(await call('GET', '/topics'), 500, 'internal_server_error');
+    expect(fake.violations.at(-1)).toMatchObject({ rule: 'handlerError' });
+    expect(fake.violations.at(-1).message).toContain('GET /nope');
+  });
+
+  it('forgets an idempotency key when keeping the response fails', async () => {
+    let broken = true;
+    const { call } = setup({
+      overrides: {
+        'POST /emails': async (ctx) => {
+          const res = await ctx.generic();
+          return broken ? { ...res, headers: { 'x-fn': () => {} } } : res;
+        },
+      },
+    });
+    const key = { 'idempotency-key': 'clone-fails' };
+    expectError(
+      await call('POST', '/emails', email(), key),
+      500,
+      'internal_server_error',
+    );
+    broken = false;
+    const retried = await call('POST', '/emails', email(), key);
+    expect(retried.status).toBe(200);
+  });
+
+  it('reports a generous default limit that is never used up', () => {
+    const window = createRateWindow();
+    let rate;
+    for (let i = 0; i < 1500; i++) rate = takeRate({}, window, undefined, 5);
+    expect(rate).toMatchObject({ limit: 1000, remaining: 1, blocked: false });
   });
 });
