@@ -1,0 +1,64 @@
+{
+  "entries": [
+    {
+      "op": "add",
+      "path": "/paths/~1oauth~1revoke",
+      "value": {
+        "post": {
+          "operationId": "revoke-oauth-token",
+          "summary": "Revoke an OAuth token",
+          "tags": ["OAuth"],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevokeOAuthTokenRequest"
+                }
+              },
+              "application/x-www-form-urlencoded": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevokeOAuthTokenRequest"
+                }
+              }
+            }
+          },
+          "responses": {
+            "200": {
+              "description": "Token revoked",
+              "content": {
+                "application/json": {
+                  "schema": { "type": "object" }
+                }
+              }
+            }
+          }
+        }
+      },
+      "reason": "The Disconnect operation calls POST /oauth/revoke, which the pinned spec does not document yet."
+    },
+    {
+      "op": "add",
+      "path": "/components/schemas/RevokeOAuthTokenRequest",
+      "value": {
+        "type": "object",
+        "properties": {
+          "client_id": { "type": "string" },
+          "token": { "type": "string" },
+          "token_type_hint": {
+            "type": "string",
+            "enum": ["refresh_token", "access_token"]
+          }
+        },
+        "required": ["token"]
+      },
+      "reason": "Request body for POST /oauth/revoke, as sent by the Disconnect operation (JSON with client_id, token and token_type_hint)."
+    },
+    {
+      "op": "replace",
+      "path": "/components/schemas/SendEmailRequest/required",
+      "value": ["to"],
+      "reason": "When template is set, Resend fills from and subject from the template. The email override enforces them otherwise. Batch items use the same schema."
+    }
+  ]
+}
