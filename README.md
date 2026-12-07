@@ -154,7 +154,7 @@ For a full list of supported event types, see the [Resend Webhooks documentation
 
 ## Development
 
-Requires [Node.js 22.13+](https://nodejs.org/) and [pnpm 11](https://pnpm.io/) (`corepack enable` recommended).
+Requires [Node.js 22.13+](https://nodejs.org/) and [pnpm 12](https://pnpm.io/) (`corepack enable` recommended).
 
 ```bash
 git clone https://github.com/resend/n8n-nodes-resend.git
