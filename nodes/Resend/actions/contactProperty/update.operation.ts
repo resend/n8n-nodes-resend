@@ -46,7 +46,7 @@ export const description: INodeProperties[] = [
         default: '',
         placeholder: 'Acme Corp',
         description:
-          'New default value used in email templates when the property is not set on a contact',
+          'New default value used in email templates when the property is not set on a contact. For number properties, enter a number.',
       },
     ],
   },
@@ -69,16 +69,26 @@ export async function execute(
     fallbackValue?: string;
   };
 
+  const endpoint = `/contact-properties/${encodeURIComponent(contactPropertyId)}`;
   const body: IDataObject = {};
-  if (updateFields.fallbackValue !== undefined)
-    body.fallback_value = updateFields.fallbackValue;
+  const { fallbackValue } = updateFields;
+  if (fallbackValue !== undefined) {
+    body.fallback_value = fallbackValue;
 
-  const response = await apiRequest.call(
-    this,
-    'PATCH',
-    `/contact-properties/${encodeURIComponent(contactPropertyId)}`,
-    body,
-  );
+    // Number properties need a number fallback; Resend rejects "42" with a 422.
+    // The field is a string, so look up the property's type when the value
+    // could be a number. Other values are sent as they are.
+    const numericFallback = Number(fallbackValue);
+    if (
+      String(fallbackValue).trim() !== '' &&
+      Number.isFinite(numericFallback)
+    ) {
+      const property = await apiRequest.call(this, 'GET', endpoint);
+      if (property.type === 'number') body.fallback_value = numericFallback;
+    }
+  }
+
+  const response = await apiRequest.call(this, 'PATCH', endpoint, body);
 
   return [{ json: response, pairedItem: { item: index } }];
 }
