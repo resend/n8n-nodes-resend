@@ -678,7 +678,10 @@ export const idempotencyKeyField = (description: string): INodeProperties => ({
 export function idempotencyHeaders(
   options: IDataObject,
 ): Record<string, string> | undefined {
-  const key = options.idempotencyKey;
+  const key =
+    typeof options.idempotencyKey === 'number'
+      ? String(options.idempotencyKey)
+      : options.idempotencyKey;
   return typeof key === 'string' && key
     ? { 'Idempotency-Key': key }
     : undefined;
