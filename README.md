@@ -1,7 +1,8 @@
 <h1 align="center">
-  <br>
-  <a href="/"><img src=".github/media/resend-header.png" alt="n8n-nodes-resend" width="900"></a>
-  <br>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/media/header-dark.png">
+    <img src=".github/media/header-light.png" alt="n8n + Resend" width="100%">
+  </picture>
 </h1>
 
 <p align="center">

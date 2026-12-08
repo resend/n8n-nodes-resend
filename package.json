@@ -43,6 +43,7 @@
     "spec:update": "node scripts/spec-update.mjs",
     "test:e2e": "node e2e/run.mjs",
     "coverage:map": "node scripts/coverage-map.mjs",
+    "readme:header": "node scripts/readme-header.mjs",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit"
   },
@@ -67,6 +68,7 @@
   "devDependencies": {
     "@biomejs/biome": "~2.6.10",
     "@n8n/node-cli": "^1.4.4",
+    "@resvg/resvg-js": "^2.6.2",
     "@types/node": "^26.6.11",
     "ajv": "^8.20.0",
     "ajv-formats": "^3.0.1",
