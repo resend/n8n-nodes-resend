@@ -1,23 +1,25 @@
 import { randomBytes } from 'node:crypto';
 import { notFound, validationError } from '../errors.mjs';
-import { settleBroadcasts } from './broadcasts-store.mjs';
 import { listReply, reply } from './contacts-store.mjs';
 import { emailMetrics } from './email-metrics.mjs';
 import {
   addToOutbox,
   attachmentView,
   DAY_MS,
+  DURATION_NOTE,
   emitEmailEvents,
   findEmail,
   invalidAddress,
   parseAddress,
   parseScheduledAt,
   quotaError,
+  readDuration,
   recipients,
   senderError,
   settleEmails,
 } from './outbox.mjs';
 import { seedReceived } from './receiving.mjs';
+import { settleContacts } from './settle.mjs';
 import { templateSend } from './templates.mjs';
 
 /**
@@ -144,24 +146,6 @@ const notScheduled = (action) =>
     `The email is not scheduled, so it cannot be ${action}. Only scheduled emails can be ${action}.`,
   );
 
-// unverified: the units Resend's share endpoint reads.
-const SHARE_UNITS = {
-  s: 1000,
-  m: 60_000,
-  h: 3_600_000,
-  d: DAY_MS,
-};
-
-/** `10m`, `2 hours`, `1 day` as milliseconds, or undefined. */
-function readDuration(text) {
-  const match =
-    /^(\d+(?:\.\d+)?)\s*(s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|d|days?)$/i.exec(
-      String(text).trim(),
-    );
-  if (!match) return undefined;
-  return Number(match[1]) * SHARE_UNITS[match[2][0].toLowerCase()];
-}
-
 // ---------- overrides ----------
 
 const handlers = {
@@ -251,10 +235,14 @@ const handlers = {
     if (error) return error;
     const value = ctx.body?.expires_in ?? '48h';
     const ms = readDuration(value);
-    if (ms === undefined || ms <= 0) {
+    if (ms === undefined) {
       return validationError(
-        'Invalid `expires_in` field. Use a duration such as 10m, 2 hours or 1 day.',
+        `Invalid \`expires_in\` field: the fake can't read ${JSON.stringify(value)} as a duration. ${DURATION_NOTE}`,
       );
+    }
+    // unverified: Resend's answer to a link that expires at once.
+    if (ms <= 0) {
+      return validationError('The `expires_in` must be longer than zero.');
     }
     if (ms > MAX_SHARE_MS) {
       return validationError('The `expires_in` must not exceed 48 hours.');
@@ -298,14 +286,15 @@ const handlers = {
 };
 
 /**
- * Every override first sends the queued and scheduled broadcasts and the
- * scheduled emails that are due, so reads see their emails.
+ * Every override first sends the queued and scheduled broadcasts
+ * (`settleContacts`) and the scheduled emails that are due, so reads see
+ * their emails.
  */
 export const overrides = Object.fromEntries(
   Object.entries(handlers).map(([key, handler]) => [
     key,
     (ctx) => {
-      settleBroadcasts(ctx.account, ctx);
+      settleContacts(ctx.account, ctx);
       settleEmails(ctx.account, ctx);
       return handler(ctx);
     },

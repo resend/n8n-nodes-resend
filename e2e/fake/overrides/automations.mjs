@@ -13,12 +13,19 @@ import {
   runsPath,
   runView,
   STATUSES,
-  settleAutomationRuns,
   shapeError,
   stopAutomation,
+  topicError,
 } from './automations-store.mjs';
-import { isObject, listReply, reply } from './contacts-store.mjs';
+import {
+  isObject,
+  listReply,
+  reply,
+  UUID,
+  unknownKey,
+} from './contacts-store.mjs';
 import { listOf } from './outbox.mjs';
+import { settleContacts } from './settle.mjs';
 
 /**
  * The automations area: automations and their runs. The runs themselves
@@ -52,7 +59,7 @@ function runAt(ctx) {
 const handlers = {
   'POST /automations'(ctx) {
     const { steps, connections } = ctx.body;
-    const bad = graphError(steps, connections);
+    const bad = graphError(steps, connections) ?? topicError(ctx.store, steps);
     if (bad) return validationError(bad);
     const automation = newAutomation(ctx.body, ctx.clock.iso());
     ctx.store.collection(AUTOMATIONS).set(automation.id, automation);
@@ -97,7 +104,8 @@ const handlers = {
           "The graph of an enabled Automation can't be updated. Disable it first, or duplicate it and edit the copy.",
         );
       }
-      const bad = graphError(steps, connections);
+      const bad =
+        graphError(steps, connections) ?? topicError(ctx.store, steps);
       if (bad) return validationError(bad);
       // Runs in progress keep the graph they started with.
       Object.assign(automation, graphOf({ steps, connections }));
@@ -196,15 +204,16 @@ const handlers = {
 };
 
 /**
- * Every override first plays the runs up to the clock
- * (`settleAutomationRuns`), so a change made now (a status, a deletion)
- * doesn't change what a run did earlier.
+ * Every override first brings the runs up to the clock, in time order with
+ * the imports and broadcasts (`settleContacts`), so a change made now (a
+ * status, a deletion) doesn't change what a run did earlier, and a run
+ * read now saw every import that ended before its steps.
  */
 export const overrides = Object.fromEntries(
   Object.entries(handlers).map(([key, handler]) => [
     key,
     (ctx) => {
-      settleAutomationRuns(ctx.account, ctx);
+      settleContacts(ctx.account, ctx);
       return handler(ctx);
     },
   ]),
@@ -216,15 +225,6 @@ export const overrides = Object.fromEntries(
 export const setupKeys = ['automations'];
 
 const ENTRY_KEYS = ['id', 'name', 'status', 'steps', 'connections'];
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-/** The first key of `entry` not in `keys`, as a complaint. */
-function unknownKey(entry, keys) {
-  const key = Object.keys(entry).find((k) => !keys.includes(k));
-  return key === undefined
-    ? undefined
-    : `unknown key "${key}" (known: ${keys.join(', ')})`;
-}
 
 /**
  * Adds one `setup.automations` entry to the account; answers why not, if
@@ -253,7 +253,8 @@ function addSeeded(account, entry) {
   const fields = { ...entry, connections: entry.connections ?? [] };
   const why =
     shapeError(fields.steps, fields.connections) ??
-    graphError(fields.steps, fields.connections);
+    graphError(fields.steps, fields.connections) ??
+    topicError(store, fields.steps);
   if (why) return why;
   const automation = newAutomation(fields, clock.iso(), entry.id);
   store.collection(AUTOMATIONS).set(automation.id, automation);

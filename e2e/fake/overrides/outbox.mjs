@@ -91,26 +91,58 @@ export function senderError(account, from) {
   );
 }
 
+// ---------- durations ----------
+
+/** The ms of each unit, by its first letter. */
+const UNIT_MS = {
+  s: SECOND_MS,
+  m: MINUTE_MS,
+  h: HOUR_MS,
+  d: DAY_MS,
+  w: 7 * DAY_MS,
+};
+/**
+ * One amount: a count (a number, or `a`, `an` or `one` and a space), then
+ * a unit, spelled out (`minutes`), cut short (`mins`) or as its letter
+ * (`m`), and not running on into a word (`1 month` is no amount).
+ */
+const AMOUNT =
+  '(?:(\\d+(?:\\.\\d+)?) ?|(an?|one) )' +
+  '(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d|weeks?|wks?|w)' +
+  '(?![a-z])';
+/** Amounts one after the other, apart by a space, a comma, `and`, or not. */
+const DURATION = new RegExp(`^${AMOUNT}(?:,? ?(?:and )?${AMOUNT})*$`);
+
+/**
+ * A length of time as ms, or undefined when the fake can't read it: one
+ * amount or a sum of them, as in `30 minutes`, `1 hour`, `a day`,
+ * `2 weeks`, `10m`, `48h`, `2 days 3 hours`, `1 hour and 30 minutes` or
+ * `1h30m`; case and spacing don't matter. Delays, waits' timeouts, the
+ * share links' `expires_in` and `scheduled_at`'s `in …` all read it.
+ * unverified: the grammar. Resend's docs only give examples (`30 minutes`,
+ * `1 hour`, `12 hours`, `1 day`, `3 days`, `1 week` for a delay; `10m`,
+ * `2 hours`, `1 day` and `48h` for a share link); the rest is the fake's.
+ */
+export function readDuration(value) {
+  if (typeof value !== 'string') return undefined;
+  const text = value.trim().toLowerCase().replace(/\s+/g, ' ');
+  if (!DURATION.test(text)) return undefined;
+  let ms = 0;
+  for (const [, number, , unit] of text.matchAll(new RegExp(AMOUNT, 'g'))) {
+    ms += (number === undefined ? 1 : Number(number)) * UNIT_MS[unit[0]];
+  }
+  return ms;
+}
+
+/**
+ * Ends the 422 message for a value `readDuration` can't read: its grammar
+ * is the fake's own, and the message says so plainly.
+ */
+export const DURATION_NOTE =
+  'The fake reads amounts such as "10m", "30 minutes", "2 hours" or "1 day", and sums such as "1 hour and 30 minutes". This is the fake\'s own parsing limit, not a documented Resend rule.';
+
 // ---------- scheduling ----------
 
-const UNIT_MS = {
-  second: SECOND_MS,
-  sec: SECOND_MS,
-  minute: MINUTE_MS,
-  min: MINUTE_MS,
-  hour: HOUR_MS,
-  hr: HOUR_MS,
-  day: DAY_MS,
-  week: 7 * DAY_MS,
-};
-/** A count (a number, `a`, `an` or `one`) and a unit of `UNIT_MS`. */
-const COUNT_AND_UNIT =
-  '(\\d+(?:\\.\\d+)?|an?|one) (second|sec|minute|min|hour|hr|day|week)s?';
-const AMOUNT = new RegExp(`^${COUNT_AND_UNIT}$`);
-const IN_AMOUNT = new RegExp(`^in ${COUNT_AND_UNIT}$`);
-/** The ms of an `AMOUNT` or `IN_AMOUNT` match. */
-const amountMs = (match) =>
-  (/^\d/.test(match[1]) ? Number(match[1]) : 1) * UNIT_MS[match[2]];
 const WEEKDAYS = [
   'sunday',
   'monday',
@@ -213,21 +245,12 @@ function readScheduledAt(value, now) {
     return Number.isNaN(ms) ? undefined : ms;
   }
   const text = raw.toLowerCase().replace(/\s+/g, ' ');
-  const relative = IN_AMOUNT.exec(text);
-  if (relative) return now + amountMs(relative);
+  const ahead = text.startsWith('in ')
+    ? readDuration(text.slice(3))
+    : undefined;
+  if (ahead !== undefined) return now + ahead;
   const dayAt = DAY_AT.exec(text);
   return dayAt ? readDayAt(dayAt, now) : undefined;
-}
-
-/**
- * A length of time in natural language (`30 minutes`, `1 hour`, `a day`,
- * `2 weeks`) as ms, or undefined when unreadable.
- * unverified: the spellings Resend reads beyond its docs' examples.
- */
-export function readDuration(value) {
-  if (typeof value !== 'string') return undefined;
-  const match = AMOUNT.exec(value.trim().toLowerCase().replace(/\s+/g, ' '));
-  return match ? amountMs(match) : undefined;
 }
 
 /**
@@ -238,8 +261,9 @@ export function readDuration(value) {
  * most `maxDays` days: 30 for emails (Resend's scheduling docs); broadcasts
  * pass `Infinity`, as their docs give no maximum.
  */
-// unverified: Resend's parser takes more phrasings than these; times
-// without a zone are UTC, and ET, CT, MT and PT are the US zones.
+// unverified: Resend's parser takes more phrasings than these, and `in`
+// takes any duration `readDuration` reads here; times without a zone are
+// UTC, and ET, CT, MT and PT are the US zones.
 export function parseScheduledAt(
   value,
   now,

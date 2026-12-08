@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { absent, fromStep, ref } from '../_helpers.mjs';
+import { absent, exactly, fromStep, ref } from '../_helpers.mjs';
 import {
   automationStep,
   delay,
@@ -8,7 +8,7 @@ import {
   onAutomation,
   trigger,
 } from '../automations/_common.mjs';
-import { eventStep, exactly, sendEvent } from './_common.mjs';
+import { eventStep, sendEvent } from './_common.mjs';
 
 const EVENT = 'checkout.completed';
 const UNKNOWN = 'checkout.abandoned';

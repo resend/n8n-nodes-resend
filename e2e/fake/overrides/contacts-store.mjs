@@ -31,6 +31,18 @@ export const newId = () => randomUUID();
 export const isObject = (value) =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
+/** Any UUID, as the spec gives ids in paths; a seeded id must be one. */
+export const UUID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The first key of `entry` not in `keys`, as a complaint for seeding. */
+export function unknownKey(entry, keys) {
+  const key = Object.keys(entry).find((k) => !keys.includes(k));
+  return key === undefined
+    ? undefined
+    : `unknown key "${key}" (known: ${keys.join(', ')})`;
+}
+
 /** A response with a body the override built itself. */
 export const reply = (status, body) => ({ status, headers: {}, body });
 
@@ -223,6 +235,26 @@ export function dropTopic(store, topicId) {
   }
 }
 
+/**
+ * Whether an email on topic `topicId` (null or undefined: no topic)
+ * reaches `contact`. Broadcasts and automations' Send Email steps both ask
+ * this. Resend's docs: a contact who unsubscribed gets neither, even when
+ * opted in to the topic ("Global unsubscribe always wins"); without a
+ * topic, every other contact does; with one, the contact's own choice
+ * decides, else the topic's default subscription.
+ * unverified: a topic that no longer exists reaches nobody. (For a Send
+ * Email step the docs say more: the step fails, which automations-store.mjs
+ * checks before asking.)
+ */
+export function subscribedTo(store, contact, topicId) {
+  if (contact.unsubscribed) return false;
+  if (topicId === undefined || topicId === null) return true;
+  const topic = store.collection(TOPICS).get(topicId);
+  if (!topic) return false;
+  const choice = store.collection(choicesPath(contact.id)).get(topicId);
+  return (choice?.subscription ?? topic.default_subscription) === 'opt_in';
+}
+
 // ---------- contacts ----------
 
 /** A contact as list endpoints show it. */
@@ -268,9 +300,11 @@ export function checkContactFields(store, fields, { except } = {}) {
 /**
  * Creates a contact from `{ email, first_name?, last_name?, unsubscribed?,
  * properties?, segments?: [{ id }], topics?: [{ id, subscription }], id? }`:
- * `{ contact }` or `{ error }`.
+ * `{ contact }` or `{ error }`. It is created now on `clock`, or at
+ * `createdAt` (ISO) when given: an import creates its contacts when it
+ * ends, however late that is settled.
  */
-export function insertContact(store, clock, fields) {
+export function insertContact(store, clock, fields, { createdAt } = {}) {
   const error = checkContactFields(store, fields);
   if (error) return { error };
   const contact = {
@@ -280,7 +314,7 @@ export function insertContact(store, clock, fields) {
     first_name: fields.first_name ?? null,
     last_name: fields.last_name ?? null,
     unsubscribed: fields.unsubscribed ?? false,
-    created_at: clock.iso(),
+    created_at: createdAt ?? clock.iso(),
     properties: {},
   };
   applyProperties(contact, fields.properties);

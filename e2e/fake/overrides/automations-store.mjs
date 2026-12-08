@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { CONTACTS, choicesPath, isObject, TOPICS } from './contacts-store.mjs';
-import { DAY_MS, readDuration } from './outbox.mjs';
+import { CONTACTS, isObject, subscribedTo, TOPICS } from './contacts-store.mjs';
+import { DAY_MS, DURATION_NOTE, readDuration } from './outbox.mjs';
 
 /**
  * Automations and their runs, shared by the automations area (overrides
  * and seeding), the events area (an event starts runs and resumes waiting
- * ones) and the contacts area (it settles runs before changing a contact).
+ * ones) and `settleContacts` (settle.mjs), which plays the runs.
  *
  * Layout in the account store:
  * - `/automations`: automations by id, as `{ object, id, name, status,
@@ -17,10 +17,11 @@ import { DAY_MS, readDuration } from './outbox.mjs';
  * A run is for one contact and follows one path through the graph it
  * started with, a step at a time: `current` is the step in progress and
  * when it ends. Runs settle lazily, as scheduled emails do:
- * `settleAutomationRuns` plays every run up to the account's clock, and
- * each step keeps the time it happened. Every override that changes what a
- * run reads (an automation's status, a contact, its topic choices) settles
- * the runs first, so a step sees the state of its own time.
+ * `settleAutomationRuns` plays every run up to a time, and each step keeps
+ * the time it happened. `settleContacts` (settle.mjs) runs it before every
+ * override that reads or changes what a run reads (an automation's status,
+ * a contact, its topic choices), in time order with the imports that
+ * change contacts, so a step sees the state of its own time.
  *
  * A known gap: steps have no effects here. Send Email sends nothing, and
  * Update Contact, Delete Contact and Add to Segment change nothing.
@@ -109,8 +110,12 @@ const isVar = (value) => isObject(value) && typeof value.var === 'string';
 /** Why a delay's or a wait's length isn't one Resend takes. */
 function durationError(value, field) {
   const ms = readDuration(value);
-  if (ms === undefined || ms <= 0) {
-    return `has an invalid \`${field}\` ${JSON.stringify(value)}. Use a duration such as "30 minutes", "1 hour" or "3 days".`;
+  if (ms === undefined) {
+    return `has a \`${field}\` the fake can't read as a duration: ${JSON.stringify(value)}. ${DURATION_NOTE}`;
+  }
+  // unverified: Resend's answer to a length of zero.
+  if (ms <= 0) {
+    return `has a \`${field}\` of ${JSON.stringify(value)}: it must be longer than zero.`;
   }
   if (ms > MAX_WAIT_MS) {
     return `has a \`${field}\` of ${JSON.stringify(value)}, over the 30 days it can be at most.`;
@@ -257,6 +262,22 @@ export function graphError(steps, connections) {
   }
   if (hasCycle(steps, connections)) {
     return 'The connections form a cycle: a step leads back to itself.';
+  }
+  return undefined;
+}
+
+/**
+ * Why a graph's Send Email step names a topic `store` doesn't have, as a
+ * 422 message; undefined when none does. Resend's docs: the topic "must
+ * exist in your team. If it doesn't, the API rejects the request with a
+ * `422` error." unverified: the message.
+ */
+export function topicError(store, steps) {
+  for (const step of steps) {
+    const topicId = step.type === 'send_email' && step.config.topic_id;
+    if (topicId && !store.collection(TOPICS).has(topicId)) {
+      return `The send_email step "${step.key}" names a topic that doesn't exist: "${topicId}". Create the topic first, or leave out \`config.topic_id\`.`;
+    }
   }
   return undefined;
 }
@@ -495,18 +516,6 @@ function nextStep(run, key, outcome) {
   return link && stepOf(run, link.to);
 }
 
-/** Whether Send Email reaches `contact`, on the step's topic if any. */
-function subscribed(store, contact, topicId) {
-  if (contact.unsubscribed) return false;
-  if (topicId === undefined) return true;
-  const choice = store.collection(choicesPath(contact.id)).get(topicId);
-  // unverified: a topic that is gone counts as not subscribed.
-  const subscription =
-    choice?.subscription ??
-    store.collection(TOPICS).get(topicId)?.default_subscription;
-  return subscription === 'opt_in';
-}
-
 /** Ends the run at `at`; a step still in progress shows as skipped. */
 function endRun(run, status, at, reason) {
   run.status = status;
@@ -558,9 +567,23 @@ function enter(account, run, step, at) {
       endRun(run, 'skipped', at, 'contact_deleted');
       return;
     }
+    const topicId = next.type === 'send_email' && next.config.topic_id;
+    if (topicId && !store.collection(TOPICS).has(topicId)) {
+      // Resend's docs: a step whose topic was deleted "keeps the deleted
+      // Topic's ID and fails every time it runs", and a failed run's
+      // status_reason is the step's error code.
+      // unverified: the code, and the error's shape and message.
+      const error = {
+        code: 'topic_not_found',
+        message: `The topic "${topicId}" this step sends on doesn't exist.`,
+      };
+      Object.assign(entry, { status: 'failed', completed_at: iso(at), error });
+      endRun(run, 'failed', at, error.code);
+      return;
+    }
     if (
       next.type === 'send_email' &&
-      !subscribed(store, contact, next.config.topic_id)
+      !subscribedTo(store, contact, next.config.topic_id)
     ) {
       // Resend's run docs: Send Email is skipped for a contact who
       // unsubscribed or isn't subscribed to its topic, and the run goes on.
@@ -614,14 +637,28 @@ function* allRuns(account) {
 }
 
 /**
- * Plays every run up to the account's clock, each step stamped at the time
- * it happened. Call it before reading runs, and before changing what a run
- * reads (an automation's status, a contact, its topic choices). `ctx` goes
- * unused: runs emit no webhook events (the spec has none for them).
+ * Plays every run up to `until` (ms, the account's clock by default), each
+ * step stamped at the time it happened. `settleContacts` (settle.mjs)
+ * calls it, in time order with what changes contacts. `ctx` goes unused:
+ * runs emit no webhook events (the spec has none for them).
  */
-export function settleAutomationRuns(account, _ctx) {
-  const now = account.clock.now();
-  for (const run of allRuns(account)) playRun(account, run, now);
+export function settleAutomationRuns(
+  account,
+  _ctx,
+  until = account.clock.now(),
+) {
+  for (const run of allRuns(account)) playRun(account, run, until);
+}
+
+/** When the next step of a running run ends (ms); Infinity if none will. */
+export function nextRunAt(account) {
+  let next = Number.POSITIVE_INFINITY;
+  for (const run of allRuns(account)) {
+    if (run.status === 'running' && run.current) {
+      next = Math.min(next, run.current.endsAt);
+    }
+  }
+  return next;
 }
 
 /**

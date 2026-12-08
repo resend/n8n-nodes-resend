@@ -1,11 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { notFound, validationError } from '../errors.mjs';
-import {
-  resumeWaiting,
-  settleAutomationRuns,
-  startRun,
-  triggeredBy,
-} from './automations-store.mjs';
+import { resumeWaiting, startRun, triggeredBy } from './automations-store.mjs';
 import {
   CONTACTS,
   findContact,
@@ -13,7 +8,10 @@ import {
   isObject,
   listReply,
   reply,
+  UUID,
+  unknownKey,
 } from './contacts-store.mjs';
+import { settleContacts } from './settle.mjs';
 
 /**
  * The events area: the events automations trigger on, and sending one for
@@ -189,6 +187,9 @@ const handlers = {
         'Either `contact_id` or `email` must be provided, but not both.',
       );
     }
+    // unverified: that sending refuses the prefix too. Resend's docs say
+    // event names can't start with it (on creating an event and on a
+    // trigger), but none says so of sending one.
     if (isReserved(name)) return reservedName();
     const known = byName(ctx.store, name);
     const coerced = coercePayload(known?.schema, payload);
@@ -222,15 +223,16 @@ const handlers = {
 };
 
 /**
- * Every override first plays the runs up to the clock
- * (`settleAutomationRuns`): an event sent now resumes only the runs
- * waiting for it now.
+ * Every override first plays the imports, the broadcasts and the runs up
+ * to the clock, in time order (`settleContacts`): an event sent now finds
+ * the contacts the imports that ended by now made, and resumes only the
+ * runs waiting for it now.
  */
 export const overrides = Object.fromEntries(
   Object.entries(handlers).map(([key, handler]) => [
     key,
     (ctx) => {
-      settleAutomationRuns(ctx.account, ctx);
+      settleContacts(ctx.account, ctx);
       return handler(ctx);
     },
   ]),
@@ -242,7 +244,6 @@ export const overrides = Object.fromEntries(
 export const setupKeys = ['events'];
 
 const ENTRY_KEYS = ['id', 'name', 'schema'];
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * Seeds `setup.events` (see `Setup` in store.mjs) into a new account.
@@ -258,10 +259,8 @@ export function seed(account, setup) {
       throw new Error(`setup.events[${i}]: ${why}`);
     };
     if (!isObject(entry)) fail('not an object');
-    const unknown = Object.keys(entry).find((k) => !ENTRY_KEYS.includes(k));
-    if (unknown !== undefined) {
-      fail(`unknown key "${unknown}" (known: ${ENTRY_KEYS.join(', ')})`);
-    }
+    const unknown = unknownKey(entry, ENTRY_KEYS);
+    if (unknown) fail(unknown);
     if (entry.id !== undefined) {
       if (typeof entry.id !== 'string' || !UUID.test(entry.id)) {
         fail('id must be a UUID');

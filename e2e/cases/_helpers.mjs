@@ -1,7 +1,12 @@
 /**
  * Helpers for writing cases. Files starting with `_` are not cases.
  */
+import { isDeepStrictEqual } from 'node:util';
+
 export { absent, any, fromStep } from '../runner/expect.mjs';
+
+/** Matches a value deeply equal to `value`, with no extra keys. */
+export const exactly = (value) => (actual) => isDeepStrictEqual(actual, value);
 
 /** A UUID nothing in a fake account has. */
 export const MISSING_ID = '00000000-0000-4000-8000-000000000000';

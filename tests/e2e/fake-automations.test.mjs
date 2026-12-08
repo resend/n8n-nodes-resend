@@ -104,6 +104,24 @@ function setup(accountSetup = PEOPLE) {
       s.status,
       s.completed_at,
     ]);
+  /** `POST /contacts/imports` with `csv` as the file and `fields` as text. */
+  const importCsv = async (csv, fields = {}) => {
+    const form = new FormData();
+    form.append('file', new Blob([csv], { type: 'text/csv' }), 'c.csv');
+    for (const [key, value] of Object.entries(fields)) form.append(key, value);
+    const request = new Request('http://x/', { method: 'POST', body: form });
+    const res = await fake.handle({
+      method: 'POST',
+      url: '/contacts/imports',
+      headers: {
+        authorization: 'Bearer re_full_0001',
+        'content-type': request.headers.get('content-type'),
+      },
+      body: Buffer.from(await request.arrayBuffer()),
+    });
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    return res.body.id;
+  };
   return {
     fake,
     account,
@@ -116,6 +134,7 @@ function setup(accountSetup = PEOPLE) {
     getRun,
     onlyRun,
     trace,
+    importCsv,
   };
 }
 
@@ -202,10 +221,26 @@ describe('POST /automations', () => {
       422,
       /"nowhere"/,
     );
+    // The fake's duration grammar is its own, and its message says so.
     expectError(
       await post([trigger(), delay('soon')], [link('start', 'hold')]),
       422,
-      /duration/,
+      /`config\.duration`.*"soon".*the fake's own parsing limit, not a documented Resend rule/,
+    );
+    expectError(
+      await post([trigger(), delay('0 minutes')], [link('start', 'hold')]),
+      422,
+      /^(?!.*parsing limit).*`config\.duration`.*"0 minutes"/,
+    );
+    // Resend's docs: a Send Email step's topic "must exist in your team",
+    // or the API rejects the request with a 422.
+    expectError(
+      await post(
+        [trigger(), sendEmail('news', { topic_id: MISSING })],
+        [link('start', 'news')],
+      ),
+      422,
+      new RegExp(`"news".*topic.*${MISSING}`),
     );
     // Resend's docs: a delay or a wait lasts 30 days at most.
     expectError(
@@ -385,6 +420,26 @@ describe('PATCH /automations/{automation_id}', () => {
       await call('PATCH', `/automations/${MISSING}`, { name: 'x' }),
       404,
     );
+  });
+
+  it("refuses a new graph with a Send Email step on a topic that doesn't exist", async () => {
+    const { call, create, get } = setup();
+    const id = await create();
+    // Resend's docs: the topic "must exist in your team", else a 422.
+    expectError(
+      await call('PATCH', `/automations/${id}`, {
+        steps: [trigger(), sendEmail('news', { topic_id: MISSING })],
+        connections: [link('start', 'news')],
+      }),
+      422,
+      /"news".*topic/,
+    );
+    const ok = await call('PATCH', `/automations/${id}`, {
+      steps: [trigger(), sendEmail('news', { topic_id: NEWS })],
+      connections: [link('start', 'news')],
+    });
+    expect(ok.status).toBe(200);
+    expect((await get(id)).steps[1].config.topic_id).toBe(NEWS);
   });
 
   it('disabling cancels a run in progress when it reaches its next step', async () => {
@@ -819,6 +874,213 @@ describe('automation runs', () => {
       completed_at: at(held),
     });
   });
+
+  it('fails a Send Email step whose topic was deleted, and the run with it', async () => {
+    const { account, call, create, sendFor, onlyRun } = setup();
+    const id = await create({
+      status: 'enabled',
+      steps: [
+        trigger(),
+        delay('1 hour'),
+        sendEmail('news', { topic_id: NEWS }),
+        sendEmail('welcome'),
+      ],
+      connections: [
+        link('start', 'hold'),
+        link('hold', 'news'),
+        link('news', 'welcome'),
+      ],
+    });
+    await sendFor();
+    account.clock.advance(MINUTE);
+    expect((await call('DELETE', `/topics/${NEWS}`)).status).toBe(200);
+    account.clock.advance(2 * HOUR);
+    const held = SECOND + HOUR;
+    const run = await onlyRun(id);
+    // Resend's docs: the step "keeps the deleted Topic's ID and fails every
+    // time it runs"; a failed run's status_reason is the step's error code.
+    expect(run).toMatchObject({
+      status: 'failed',
+      status_reason: 'topic_not_found',
+      completed_at: at(held),
+    });
+    expect(run.steps).toEqual([
+      runStep('start', 'trigger', 'completed', 0, SECOND),
+      runStep('hold', 'delay', 'completed', SECOND, held),
+      {
+        ...runStep('news', 'send_email', 'failed', held, held),
+        error: {
+          code: 'topic_not_found',
+          message: expect.stringContaining(NEWS),
+        },
+      },
+      runStep('welcome', 'send_email', 'skipped', null, null, held),
+    ]);
+    const failed = await call('GET', `/automations/${id}/runs?status=failed`);
+    expect(failed.body.data).toEqual([
+      expect.objectContaining({
+        status: 'failed',
+        status_reason: 'topic_not_found',
+      }),
+    ]);
+  });
+
+  it("isn't changed by a contact change made after the step, before anything read the runs", async () => {
+    const changes = {
+      'unsubscribe Ada': ['PATCH', `/contacts/${ADA}`, { unsubscribed: true }],
+      'delete Ada': ['DELETE', `/contacts/${ADA}`],
+      'opt Ada out of News': [
+        'PATCH',
+        `/contacts/${ADA}/topics`,
+        { topics: [{ id: NEWS, subscription: 'opt_out' }] },
+      ],
+      'delete the News topic': ['DELETE', `/topics/${NEWS}`],
+    };
+    const held = SECOND + HOUR;
+    for (const [change, [method, url, body]] of Object.entries(changes)) {
+      const { account, call, create, sendFor, onlyRun } = setup();
+      const id = await create({
+        status: 'enabled',
+        steps: [
+          trigger(),
+          delay('1 hour'),
+          sendEmail('news', { topic_id: NEWS }),
+        ],
+        connections: [link('start', 'hold'), link('hold', 'news')],
+      });
+      await sendFor();
+      // The step ran at 11:00:01; nothing read the runs since.
+      account.clock.advance(2 * HOUR);
+      const res = await call(method, url, body);
+      expect(res.status, change).toBeLessThan(300);
+      const run = await onlyRun(id);
+      expect(run, change).toMatchObject({
+        status: 'completed',
+        completed_at: at(held + SECOND),
+      });
+      expect(run.steps, change).toEqual([
+        runStep('start', 'trigger', 'completed', 0, SECOND),
+        runStep('hold', 'delay', 'completed', SECOND, held),
+        runStep('news', 'send_email', 'completed', held, held + SECOND),
+      ]);
+    }
+  });
+
+  it('waits the sum of a compound delay', async () => {
+    const { account, create, sendFor, onlyRun } = setup();
+    const id = await create({
+      status: 'enabled',
+      steps: [trigger(), delay('1 hour and 30 minutes')],
+      connections: [link('start', 'hold')],
+    });
+    await sendFor();
+    account.clock.advance(2 * HOUR);
+    expect((await onlyRun(id)).steps).toEqual([
+      runStep('start', 'trigger', 'completed', 0, SECOND),
+      runStep('hold', 'delay', 'completed', SECOND, SECOND + 90 * MINUTE),
+    ]);
+  });
+});
+
+/**
+ * One request of each area that settles: whichever comes first after an
+ * import, runs and event sends see the contacts as of their own time.
+ */
+const FIRST_REQUESTS = {
+  'the runs': (id) => ['GET', `/automations/${id}/runs`],
+  'the automations': () => ['GET', '/automations'],
+  'an event send': () => [
+    'POST',
+    '/events/send',
+    { event: 'user.ignored', contact_id: BOB },
+  ],
+  'the contacts': () => ['GET', '/contacts'],
+  'the broadcasts': () => ['GET', '/broadcasts'],
+  'the emails': () => ['GET', '/emails'],
+  'the domains': () => ['GET', '/domains'],
+  'the usage': () => ['GET', '/usage'],
+};
+const UNSUBSCRIBE_ADA = 'email,unsubscribed\ndelivered+ada@resend.dev,true\n';
+
+describe('imports, as runs and event sends see them', () => {
+  it('an event sent by email finds the contact an import created before it', async () => {
+    const { account, call, create, send, runs, importCsv } = setup();
+    const id = await create({ status: 'enabled' });
+    const NEW = 'delivered+new@resend.dev';
+    const job = await importCsv(`email\n${NEW}\n`);
+    // The import ended at 10:00:20; nothing read the contacts since.
+    account.clock.advance(MINUTE);
+    const res = await send({ event: 'user.created', email: NEW });
+    expect(res.status).toBe(202);
+    const contacts = (await call('GET', '/contacts')).body.data;
+    expect(contacts.filter((c) => c.email === NEW)).toEqual([
+      expect.objectContaining({ email: NEW, created_at: at(20 * SECOND) }),
+    ]);
+    expect((await call('GET', `/contacts/imports/${job}`)).body).toMatchObject({
+      status: 'completed',
+      completed_at: at(20 * SECOND),
+      counts: { total: 1, created: 1, updated: 0, skipped: 0, failed: 0 },
+    });
+    expect((await runs(id)).data).toHaveLength(1);
+  });
+
+  it.each(Object.keys(FIRST_REQUESTS))(
+    'a step sees an import that ended before it, %s read first',
+    async (first) => {
+      const { account, call, create, sendFor, runs, trace, importCsv } =
+        setup();
+      const id = await create({
+        status: 'enabled',
+        steps: [trigger(), delay('1 hour'), sendEmail()],
+        connections: [link('start', 'hold'), link('hold', 'welcome')],
+      });
+      await sendFor();
+      account.clock.advance(MINUTE);
+      // It ends at 10:01:20, long before the step at 11:00:01.
+      await importCsv(UNSUBSCRIBE_ADA, { on_conflict: 'upsert' });
+      account.clock.advance(2 * HOUR);
+      const [method, url, body] = FIRST_REQUESTS[first](id);
+      expect((await call(method, url, body)).status).toBeLessThan(300);
+      const held = SECOND + HOUR;
+      const [run] = (await runs(id)).data;
+      expect(await trace(id, run.id)).toEqual([
+        ['start', 'completed', at(SECOND)],
+        ['hold', 'completed', at(held)],
+        ['welcome', 'skipped', at(held)],
+      ]);
+    },
+  );
+
+  it.each(Object.keys(FIRST_REQUESTS))(
+    "a step doesn't see an import that ended after it, %s read first",
+    async (first) => {
+      const { account, call, create, sendFor, runs, trace, importCsv } =
+        setup();
+      const id = await create({
+        status: 'enabled',
+        steps: [trigger(), delay('1 hour'), sendEmail()],
+        connections: [link('start', 'hold'), link('hold', 'welcome')],
+      });
+      await sendFor();
+      // Started at 11:00:00, it ends at 11:00:20, after the step at
+      // 11:00:01.
+      account.clock.advance(HOUR);
+      await importCsv(UNSUBSCRIBE_ADA, { on_conflict: 'upsert' });
+      account.clock.advance(HOUR);
+      const [method, url, body] = FIRST_REQUESTS[first](id);
+      expect((await call(method, url, body)).status).toBeLessThan(300);
+      const held = SECOND + HOUR;
+      const [run] = (await runs(id)).data;
+      expect(await trace(id, run.id)).toEqual([
+        ['start', 'completed', at(SECOND)],
+        ['hold', 'completed', at(held)],
+        ['welcome', 'completed', at(held + SECOND)],
+      ]);
+      expect((await call('GET', `/contacts/${ADA}`)).body.unsubscribed).toBe(
+        true,
+      );
+    },
+  );
 });
 
 describe('POST /automations/{automation_id}/runs/{run_id}/cancel', () => {
@@ -948,6 +1210,13 @@ describe('setup.automations', () => {
     expect(seed({ name: 'x', status: 'paused', steps: [trigger()] })).toThrow(
       /status must be one of enabled, disabled, draining/,
     );
+    expect(
+      seed({
+        name: 'x',
+        steps: [trigger(), sendEmail('news', { topic_id: NEWS })],
+        connections: [link('start', 'news')],
+      }),
+    ).toThrow(/setup\.automations\[0\]: .*"news".*topic/);
     expect(seed({ steps: [trigger()] })).toThrow(/needs a name/);
     expect(() =>
       fake.createAccount({

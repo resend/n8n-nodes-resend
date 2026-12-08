@@ -1,4 +1,4 @@
-import { absent, ref, rl } from '../_helpers.mjs';
+import { absent, exactly, ref, rl } from '../_helpers.mjs';
 import {
   json,
   link,
@@ -6,7 +6,7 @@ import {
   sendEmail,
   trigger,
 } from '../automations/_common.mjs';
-import { exactly, sendEvent } from './_common.mjs';
+import { sendEvent } from './_common.mjs';
 
 const AUTOMATION = 'a0000000-0000-4000-8000-000000000001';
 const NEW = 'delivered+new@resend.dev';

@@ -9,6 +9,7 @@ import {
   isVerifiedSender,
   parseAddress,
   parseScheduledAt,
+  readDuration,
   settleEmails,
 } from '../../e2e/fake/overrides/outbox.mjs';
 import { loadSpec } from '../../e2e/spec/load.mjs';
@@ -412,6 +413,65 @@ describe('test addresses', () => {
   });
 });
 
+describe('readDuration', () => {
+  it("reads the docs' durations, short units and sums of them", () => {
+    const MINUTE = 60_000;
+    const DAY = 24 * HOUR;
+    const cases = {
+      // Resend's delay, timeout and share examples.
+      '30 minutes': 30 * MINUTE,
+      '1 hour': HOUR,
+      '12 hours': 12 * HOUR,
+      '1 day': DAY,
+      '3 days': 3 * DAY,
+      '1 week': 7 * DAY,
+      '10m': 10 * MINUTE,
+      '2 hours': 2 * HOUR,
+      '48h': 48 * HOUR,
+      // Other spellings.
+      '45s': 45_000,
+      '3 secs': 3000,
+      '1 min': MINUTE,
+      '2 hrs': 2 * HOUR,
+      '1d': DAY,
+      '2 wks': 14 * DAY,
+      '1.5 hours': 90 * MINUTE,
+      'a day': DAY,
+      'An Hour': HOUR,
+      'one week': 7 * DAY,
+      ' 2  days ': 2 * DAY,
+      // Sums.
+      '2 days 3 hours': 2 * DAY + 3 * HOUR,
+      '1 hour and 30 minutes': 90 * MINUTE,
+      '1 hour, 30 minutes': 90 * MINUTE,
+      '1 day, 2 hours and 3 minutes': DAY + 2 * HOUR + 3 * MINUTE,
+      '1h30m': 90 * MINUTE,
+      '0 minutes': 0,
+    };
+    for (const [text, ms] of Object.entries(cases)) {
+      expect(readDuration(text), text).toBe(ms);
+    }
+    for (const bad of [
+      'soon',
+      'a while',
+      '3 fortnights',
+      '1 month',
+      'am',
+      'an',
+      '1 hour and',
+      'and 1 hour',
+      '1 hour 30',
+      'hour',
+      '-1 hour',
+      '',
+      5,
+      undefined,
+    ]) {
+      expect(readDuration(bad), String(bad)).toBeUndefined();
+    }
+  });
+});
+
 describe('scheduling', () => {
   it('parses ISO and the natural language forms Resend documents', () => {
     const at = (value) => parseScheduledAt(value, START).at;
@@ -422,6 +482,8 @@ describe('scheduling', () => {
     expect(at('in 1 min')).toBe('2026-01-15T10:01:00.000Z');
     expect(at('in 2 days')).toBe('2026-01-17T10:00:00.000Z');
     expect(at('In An Hour')).toBe('2026-01-15T11:00:00.000Z');
+    expect(at('in 1 hour and 30 minutes')).toBe('2026-01-15T11:30:00.000Z');
+    expect(at('in 90m')).toBe('2026-01-15T11:30:00.000Z');
     expect(at('tomorrow at 9am')).toBe('2026-01-16T09:00:00.000Z');
     expect(at('today at 5:30pm')).toBe('2026-01-15T17:30:00.000Z');
     expect(at('tomorrow')).toBe('2026-01-16T10:00:00.000Z');
@@ -830,23 +892,47 @@ describe('POST /emails/{email_id}/share', () => {
     const fallback = await call('POST', `/emails/${id}/share`);
     expect(fallback.status).toBe(200);
     expect(fallback.body.url).not.toBe(share.body.url);
-    for (const ok of ['2 hours', '1 day', '48h', '30 minutes']) {
+    for (const ok of [
+      '2 hours',
+      '1 day',
+      '48h',
+      '30 minutes',
+      'a day',
+      '1 hour and 30 minutes',
+      '1 day 12 hours',
+    ]) {
       expect(
         (await call('POST', `/emails/${id}/share`, { expires_in: ok })).status,
         ok,
       ).toBe(200);
     }
-    expectError(
-      await call('POST', `/emails/${id}/share`, { expires_in: '72h' }),
-      422,
-      'validation_error',
-      'The `expires_in` must not exceed 48 hours.',
-    );
+    for (const over of ['72h', '1 week', '2 days and 1 minute']) {
+      expectError(
+        await call('POST', `/emails/${id}/share`, { expires_in: over }),
+        422,
+        'validation_error',
+        'The `expires_in` must not exceed 48 hours.',
+      );
+    }
+    // The fake's duration grammar is its own, and its message says so.
     expectError(
       await call('POST', `/emails/${id}/share`, { expires_in: 'a while' }),
       422,
       'validation_error',
+      expect.stringMatching(
+        /`expires_in`.*"a while".*the fake's own parsing limit, not a documented Resend rule/,
+      ),
     );
+    const zero = await call('POST', `/emails/${id}/share`, {
+      expires_in: '0m',
+    });
+    expectError(
+      zero,
+      422,
+      'validation_error',
+      expect.stringMatching(/`expires_in`/),
+    );
+    expect(zero.body.message).not.toMatch(/parsing limit/);
     expectError(
       await call('POST', `/emails/${MISSING}/share`, {}),
       404,

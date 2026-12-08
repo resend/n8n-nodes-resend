@@ -1,17 +1,19 @@
 import { DEFAULT_PER_SECOND } from '../hooks.mjs';
-import { BROADCASTS, settleBroadcasts } from './broadcasts-store.mjs';
+import { BROADCASTS } from './broadcasts-store.mjs';
 import { CONTACTS, reply, SEGMENTS } from './contacts-store.mjs';
 import { DOMAINS } from './domains-store.mjs';
 import { createdBetween, DAY_MS } from './outbox.mjs';
 import { RECEIVED } from './receiving.mjs';
+import { settleContacts } from './settle.mjs';
 
 /**
  * `GET /usage`: the transactional emails the account sent and received
  * today and this month (UTC, on the account clock), against
  * `quota.daily`; the broadcasts it has sent (marketing email, counted
- * apart, after sending the queued and scheduled ones that are due); and
- * the contacts, segments and domains it stores. Limits without a setting
- * are fixed made-up plan limits.
+ * apart); and the contacts, segments and domains it stores. It first plays
+ * the imports, broadcasts and runs up to the clock (`settleContacts`), so
+ * the counts include the broadcasts that went out and the contacts the
+ * imports made. Limits without a setting are fixed made-up plan limits.
  */
 
 // unverified: plan limits; the fake has no plans.
@@ -22,7 +24,7 @@ const AUTOMATION_RUNS = 1000;
 export const overrides = {
   'GET /usage'(ctx) {
     const { account, store } = ctx;
-    settleBroadcasts(account, ctx);
+    settleContacts(account, ctx);
     const now = account.clock.now();
     const today = Math.floor(now / DAY_MS) * DAY_MS;
     const day = new Date(today);

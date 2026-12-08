@@ -15,7 +15,6 @@ import {
   RECIPIENT_TYPES,
   recipientRows,
   recipientView,
-  settleBroadcasts,
   startSend,
   unschedule,
 } from './broadcasts-store.mjs';
@@ -25,6 +24,7 @@ import {
   reply,
   SEGMENTS,
   TOPICS,
+  unknownKey,
 } from './contacts-store.mjs';
 import {
   isVerifiedSender,
@@ -33,6 +33,7 @@ import {
   recipients,
   senderError,
 } from './outbox.mjs';
+import { settleContacts } from './settle.mjs';
 
 /**
  * The broadcasts area: drafts, sending now (queued until the clock moves)
@@ -220,12 +221,15 @@ const handlers = {
   },
 };
 
-/** Every override first sends the queued and scheduled broadcasts due. */
+/**
+ * Every override first sends the queued and scheduled broadcasts due, in
+ * time order with the imports and runs (`settleContacts`).
+ */
 export const overrides = Object.fromEntries(
   Object.entries(handlers).map(([key, handler]) => [
     key,
     (ctx) => {
-      settleBroadcasts(ctx.account, ctx);
+      settleContacts(ctx.account, ctx);
       return handler(ctx);
     },
   ]),
@@ -265,14 +269,6 @@ const ROW_KEYS = [
 const LINK_KEYS = ['url', 'clicks', 'unique_clicks'];
 
 const isCount = (value) => Number.isInteger(value) && value >= 0;
-
-/** The first key of `entry` not in `keys`, as a complaint. */
-function unknownKey(entry, keys) {
-  const key = Object.keys(entry).find((k) => !keys.includes(k));
-  return key === undefined
-    ? undefined
-    : `unknown key "${key}" (known: ${keys.join(', ')})`;
-}
 
 /** The item at `path` with id or name `ref`. */
 const byIdOrName = (store, path, ref) =>

@@ -4,11 +4,10 @@ import { segmentMembers } from './contact-imports.mjs';
 import {
   checkSegments,
   checkTopics,
-  choicesPath,
   findContact,
   listReply,
   propertyByKey,
-  TOPICS,
+  subscribedTo,
 } from './contacts-store.mjs';
 import {
   addToOutbox,
@@ -24,8 +23,8 @@ import { fillPlaceholders } from './templates.mjs';
 
 /**
  * Broadcasts and their sends, shared by the broadcasts area's overrides and
- * seeding and by the areas that settle queued and scheduled broadcasts
- * before reading (`settleBroadcasts`).
+ * seeding and by `settleContacts` (settle.mjs), which sends the queued and
+ * scheduled broadcasts that are due (`settleBroadcasts`).
  *
  * A stored broadcast is `{ object, id, name, segment_id, topic_id, from,
  * subject, reply_to, preview_text, html, text, status, created_at,
@@ -190,32 +189,22 @@ export function broadcastListView(b) {
 
 /**
  * The contacts a send of `broadcast` at `at` (ISO) reaches: its segment's
- * contacts then (imports ended by then included) that haven't unsubscribed
- * and, with a topic, that the topic reaches — an `opt_in` topic everyone
- * who didn't opt out, an `opt_out` topic only who opted in (Resend's topic
- * docs). Without a topic, every subscribed contact in the segment
- * ("without checking topic preferences").
+ * contacts then (imports ended by then included) that its topic reaches
+ * (`subscribedTo`, as an automation's Send Email step asks it) — with an
+ * `opt_in` topic everyone who didn't opt out, with an `opt_out` topic only
+ * who opted in (Resend's topic docs); without a topic, every subscribed
+ * contact in the segment ("without checking topic preferences"). A topic
+ * deleted before then reaches nobody (unverified, in `subscribedTo`).
  */
-// unverified: a contact unsubscribed from everything gets no topic's
-// broadcast either, and a topic deleted since reaches everyone subscribed.
-// unverified: a broadcast to a segment deleted since (or without one) goes
-// out to nobody and still counts as sent, as with an empty segment.
+// unverified: a broadcast to a segment or a topic deleted since (or
+// without a segment) goes out to nobody and still counts as sent, as with
+// an empty segment.
 export function audienceOf(account, broadcast, at) {
   if (broadcast.segment_id === null) return [];
-  const { store } = account;
-  const topic =
-    broadcast.topic_id === null
-      ? undefined
-      : store.collection(TOPICS).get(broadcast.topic_id);
   const members = segmentMembers(account, broadcast.segment_id, Date.parse(at));
-  return members.filter((contact) => {
-    if (contact.unsubscribed) return false;
-    if (!topic) return true;
-    const choice = store
-      .collection(choicesPath(contact.id))
-      .get(topic.id)?.subscription;
-    return (choice ?? topic.default_subscription) === 'opt_in';
-  });
+  return members.filter((contact) =>
+    subscribedTo(account.store, contact, broadcast.topic_id),
+  );
 }
 
 // ---------- what each recipient gets ----------
@@ -384,29 +373,30 @@ export function cancelQueued(broadcast) {
   broadcast.deliverAt = null;
 }
 
+/** Whether `broadcast` waits to go out at its `deliverAt`. */
+const isWaiting = (b) =>
+  (b.status === 'queued' || b.status === 'scheduled') &&
+  typeof b.deliverAt === 'string';
+
 /**
- * Sends the account's queued and scheduled broadcasts whose time its clock
- * has passed, oldest first, as of that time: emails created and events
- * stamped then (so, as with `settleEmails`, `account.events` is not in
- * `created_at` order), and `sent_at` set to it. A broadcast whose sender's
- * domain was no longer verified at that time sends nothing and is
- * `canceled`. Every broadcasts, contacts, domains and emails override, and
- * `GET /usage`, call it first, so the recipients and the sender are as they
- * were at that time: a later change to them comes after it. An area that
- * reads `account.events` calls it before reading. `ctx` needs `account` and
+ * Sends the account's queued and scheduled broadcasts due by `until` (ms,
+ * the account's clock by default), oldest first, as of their own time:
+ * emails created and events stamped then (so, as with `settleEmails`,
+ * `account.events` is not in `created_at` order), and `sent_at` set to it.
+ * A broadcast whose sender's domain was no longer verified at that time
+ * sends nothing and is `canceled`. `settleContacts` (settle.mjs) calls it
+ * before every override that reads or changes broadcasts, contacts,
+ * domains or emails, and before `GET /usage`, in time order with the
+ * imports, so the recipients and the sender are as they were at that time:
+ * a later change to them comes after it. `ctx` needs `account` and
  * `emit(type, data, { at })`, as an override's has.
  */
 // unverified: what Resend does with a broadcast whose domain stopped being
 // verified before it went out; `canceled` is the documented status that
 // fits (the spec lists none).
-export function settleBroadcasts(account, ctx) {
-  const now = account.clock.now();
+export function settleBroadcasts(account, ctx, until = account.clock.now()) {
   const due = [...account.store.collection(BROADCASTS).values()]
-    .filter(
-      (b) =>
-        (b.status === 'queued' || b.status === 'scheduled') &&
-        Date.parse(b.deliverAt) <= now,
-    )
+    .filter((b) => isWaiting(b) && Date.parse(b.deliverAt) <= until)
     .sort((a, b) => Date.parse(a.deliverAt) - Date.parse(b.deliverAt));
   for (const broadcast of due) {
     const at = broadcast.deliverAt;
@@ -417,6 +407,17 @@ export function settleBroadcasts(account, ctx) {
     }
     deliver(account, ctx, broadcast, at);
   }
+}
+
+/** When the next queued or scheduled broadcast goes out (ms); else Infinity. */
+export function nextBroadcastAt(account) {
+  let next = Number.POSITIVE_INFINITY;
+  for (const broadcast of account.store.collection(BROADCASTS).values()) {
+    if (isWaiting(broadcast)) {
+      next = Math.min(next, Date.parse(broadcast.deliverAt));
+    }
+  }
+  return next;
 }
 
 // ---------- recipients and clicked links ----------

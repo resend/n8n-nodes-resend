@@ -1,7 +1,5 @@
 import { notFound, validationError } from '../errors.mjs';
-import { settleAutomationRuns } from './automations-store.mjs';
-import { settleBroadcasts } from './broadcasts-store.mjs';
-import { importOverrides, settleImports } from './contact-imports.mjs';
+import { importOverrides } from './contact-imports.mjs';
 import {
   byIdOrEmail,
   CONTACTS,
@@ -33,6 +31,7 @@ import {
   TOPICS,
   updateContact,
 } from './contacts-store.mjs';
+import { settleContacts } from './settle.mjs';
 
 /**
  * The contacts area: contacts, contact properties, segments, topics per
@@ -426,21 +425,17 @@ const handlers = {
 };
 
 /**
- * Every override first sends the broadcasts that are due
- * (`settleBroadcasts`), so a change made now to a contact, a segment's
- * members, a topic or a topic choice, a property or an import doesn't
- * change who got one that went out earlier, or what it said. Then it
- * brings the account's imports up to its clock, and plays the automation
- * runs up to it (`settleAutomationRuns`), so a step that happened earlier
- * saw the contact as it was then.
+ * Every override first plays the imports, the broadcasts and the
+ * automation runs up to the clock, in time order (`settleContacts`), so a
+ * change made now to a contact, a segment's members, a topic or a topic
+ * choice, a property or an import doesn't change who got a broadcast that
+ * went out earlier, or what it said, nor what a run's step saw earlier.
  */
 export const overrides = Object.fromEntries(
   Object.entries(handlers).map(([key, handler]) => [
     key,
     (ctx) => {
-      settleBroadcasts(ctx.account, ctx);
-      settleImports(ctx.account);
-      settleAutomationRuns(ctx.account, ctx);
+      settleContacts(ctx.account, ctx);
       return handler(ctx);
     },
   ]),

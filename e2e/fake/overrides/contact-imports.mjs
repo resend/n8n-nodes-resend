@@ -17,13 +17,16 @@ import {
  * Contact imports: `POST /contacts/imports` takes a CSV and queues it. On
  * the account's clock the import is `queued`, then `in_progress` from
  * 10 s, then `completed` (or `failed`) from 20 s, when its contacts are
- * created. `settleImports(account)` brings every import up to the clock;
- * the contacts area runs it before each of its operations. A broadcast
- * going out brings them up to its own time only (`segmentMembers`), so an
- * import that ended later doesn't add to its audience.
+ * created, stamped then. `settleImports(account, until)` brings every
+ * import up to a time; `settleContacts` (settle.mjs) runs it in time order
+ * with the broadcasts and automation runs that read contacts, so neither
+ * sees an import that ended after its own time, and both see every one
+ * that ended before.
  */
 
 const IMPORTS = '/contacts/imports';
+// unverified: how long an import takes, and that its contacts are created,
+// and stamped, when it ends.
 const STEP_MS = 10_000;
 const SUBSCRIPTIONS = ['opt_in', 'opt_out'];
 
@@ -37,6 +40,9 @@ const DEFAULT_COLUMNS = {
 
 /** Per account: the work left for each unfinished import, by import id. */
 const pending = new WeakMap();
+
+/** When the import `job` started (ms) ends. */
+const endOf = (job) => job.startedAt + 2 * STEP_MS;
 
 function jobsOf(account) {
   let jobs = pending.get(account);
@@ -138,9 +144,13 @@ function rowFields(row, readers) {
   return fields;
 }
 
-/** Imports the rows: the final `{ status, counts }`. */
+/**
+ * Imports the rows, creating contacts as of the import's end: the final
+ * `{ status, counts }`.
+ */
 function runImport(account, job) {
   const { store, clock } = account;
+  const createdAt = new Date(endOf(job)).toISOString();
   const parsed = parseCsv(job.text);
   const header = parsed.rows?.[0];
   const readers = header && {
@@ -180,7 +190,7 @@ function runImport(account, job) {
       const { email: _email, ...rest } = withLinks;
       if (updateContact(store, existing, rest)) counts.failed++;
       else counts.updated++;
-    } else if (insertContact(store, clock, withLinks).error) {
+    } else if (insertContact(store, clock, withLinks, { createdAt }).error) {
       counts.failed++;
     } else {
       counts.created++;
@@ -191,26 +201,35 @@ function runImport(account, job) {
 
 /**
  * Moves every import of `account` along to where its clock says, or only
- * as far as `now` (ms) when given: a broadcast going out reads its segment
- * as of its own time, which can be before the clock.
+ * as far as `until` (ms) when given: what reads contacts as of an earlier
+ * time (a broadcast going out, a run's step) sees only the imports that
+ * had ended by then.
  */
-export function settleImports(account, now = account.clock.now()) {
+export function settleImports(account, until = account.clock.now()) {
   const jobs = jobsOf(account);
   const imports = account.store.collection(IMPORTS);
   for (const [id, job] of jobs) {
     const item = imports.get(id);
-    const elapsed = now - job.startedAt;
     if (!item) {
       jobs.delete(id);
-    } else if (elapsed >= 2 * STEP_MS) {
+    } else if (endOf(job) <= until) {
       jobs.delete(id);
       Object.assign(item, runImport(account, job), {
-        completed_at: new Date(job.startedAt + 2 * STEP_MS).toISOString(),
+        completed_at: new Date(endOf(job)).toISOString(),
       });
-    } else if (elapsed >= STEP_MS) {
+    } else if (until - job.startedAt >= STEP_MS) {
       item.status = 'in_progress';
     }
   }
+}
+
+/** When the next unfinished import of `account` ends (ms); else Infinity. */
+export function nextImportAt(account) {
+  let next = Number.POSITIVE_INFINITY;
+  for (const job of jobsOf(account).values()) {
+    next = Math.min(next, endOf(job));
+  }
+  return next;
 }
 
 /**

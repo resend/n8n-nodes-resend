@@ -805,6 +805,18 @@ describe('the audience of a send', () => {
       expect(sentTo(account), change).toEqual([[ADA_EMAIL], [CY_EMAIL]]);
     }
   });
+
+  it('is nobody when its topic was deleted before it went out', async () => {
+    const { fake, account, call, create, get, send, settle } = setup();
+    const id = await create({ topic_id: NEWS });
+    await send(id, { scheduled_at: 'in 1 hour' });
+    expect((await call('DELETE', `/topics/${NEWS}`)).status).toBe(200);
+    await settle(2 * HOUR);
+    // As an automation's Send Email step on a deleted topic sends nothing.
+    expect(await get(id)).toMatchObject({ status: 'sent', sent_at: at(HOUR) });
+    expect(account.outbox).toEqual([]);
+    expect(fake.violations).toEqual([]);
+  });
 });
 
 describe('DELETE and duplicate', () => {

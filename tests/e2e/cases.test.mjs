@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { exactly } from '../../e2e/cases/_helpers.mjs';
 import { createFake } from '../../e2e/fake/engine.mjs';
 import {
   accountSetup,
@@ -374,6 +375,16 @@ describe('loadCases', () => {
     } finally {
       rmSync(sub, { recursive: true, force: true });
     }
+  });
+});
+
+describe('case helpers', () => {
+  it('exactly matches a deeply equal value, with no extra keys', () => {
+    const match = exactly({ a: 1, list: [{ b: 'x' }] });
+    expect(match({ a: 1, list: [{ b: 'x' }] })).toBe(true);
+    expect(match({ a: 1, list: [{ b: 'x' }], extra: true })).toBe(false);
+    expect(match({ a: 1, list: [{ b: 'x', c: 1 }] })).toBe(false);
+    expect(match({ a: '1', list: [{ b: 'x' }] })).toBe(false);
   });
 });
 

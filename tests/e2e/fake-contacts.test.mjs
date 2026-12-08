@@ -595,6 +595,14 @@ describe('imports', () => {
     ).toBe('Imp1');
   });
 
+  it('creates its contacts as of when it ended, however late they are read', async () => {
+    const { call, importCsv, account } = setup();
+    await importCsv('email\nlate@example.com\n');
+    account.clock.advance(3_600_000);
+    const contact = (await call('GET', '/contacts/late@example.com')).body;
+    expect(contact.created_at).toBe('2026-01-15T10:00:20.000Z');
+  });
+
   it('ends a bad CSV as failed with an error count', async () => {
     const { call, importCsv, account } = setup();
     const res = await importCsv('Name\nNo email column\nAnother\n');

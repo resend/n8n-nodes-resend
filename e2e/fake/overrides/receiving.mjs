@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { notFound, validationError } from '../errors.mjs';
-import { isObject, listReply, reply } from './contacts-store.mjs';
+import { isObject, listReply, reply, UUID } from './contacts-store.mjs';
 import {
   attachmentView,
   contentTypeOf,
@@ -17,8 +17,6 @@ import {
  */
 
 export const RECEIVED = '/emails/receiving';
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** A setup attachment as stored; `content` is base64 and becomes bytes. */
 function receivedAttachment(attachment) {

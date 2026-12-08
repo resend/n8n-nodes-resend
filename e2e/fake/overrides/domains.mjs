@@ -1,6 +1,5 @@
 import { fakeError, notFound, validationError } from '../errors.mjs';
-import { settleBroadcasts } from './broadcasts-store.mjs';
-import { isObject, listReply, reply } from './contacts-store.mjs';
+import { isObject, listReply, reply, unknownKey } from './contacts-store.mjs';
 import {
   CAPABILITY_VALUES,
   checkClaim,
@@ -24,6 +23,7 @@ import {
   updateDomain,
   verifyDomain,
 } from './domains-store.mjs';
+import { settleContacts } from './settle.mjs';
 
 /**
  * The domains area: create, list, get, update and delete; verify on the
@@ -152,15 +152,15 @@ const handlers = {
 
 /**
  * Every override first ends the checks and claims that are due, after
- * sending the broadcasts that are due, so a domain changed or deleted now
- * doesn't decide whether one sent earlier went out (`settleBroadcasts`
- * checks its sender as of its time).
+ * sending the broadcasts that are due (`settleContacts`), so a domain
+ * changed or deleted now doesn't decide whether one sent earlier went out
+ * (`settleBroadcasts` checks its sender as of its time).
  */
 export const overrides = Object.fromEntries(
   Object.entries(handlers).map(([key, handler]) => [
     key,
     (ctx) => {
-      settleBroadcasts(ctx.account, ctx);
+      settleContacts(ctx.account, ctx);
       settleDomains(ctx.account, ctx);
       return handler(ctx);
     },
@@ -192,10 +192,8 @@ const oneOf = (field, values) => `${field} must be one of ${values.join(', ')}`;
 /** Why `entry` can't be seeded into `store`, or undefined. */
 function seedProblem(store, entry) {
   if (!isObject(entry)) return 'not an object';
-  const unknown = Object.keys(entry).filter((k) => !SEED_KEYS.includes(k));
-  if (unknown.length > 0) {
-    return `unknown key ${unknown.join(', ')} (known: ${SEED_KEYS.join(', ')})`;
-  }
+  const unknown = unknownKey(entry, SEED_KEYS);
+  if (unknown) return unknown;
   if (entry.id !== undefined) {
     if (typeof entry.id !== 'string' || entry.id === '') {
       return 'the id must be a non-empty string';
