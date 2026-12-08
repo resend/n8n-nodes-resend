@@ -105,24 +105,14 @@ function n8nLayout({ version, waitTracker = waitTrackerModule() }) {
   return { bin: join(pkg, 'bin', 'n8n'), other };
 }
 
-/**
- * Runs `script` under the preload, after the `--import`s in `before`:
- * `{ delays, stderr }`.
- */
-async function runUnderPreload(script, { before = [] } = {}) {
-  const imports = before.flatMap((url) => ['--import', url]);
+/** Runs `script` under the preload: `{ delays, stderr }`. */
+async function runUnderPreload(script) {
   const { code, stdout, stderr } = await runNode(
-    [...imports, '--import', PRELOAD, script],
+    ['--import', PRELOAD, script],
     { ...process.env, E2E_FAKE_URL: server.url },
   );
   if (code !== 0) throw new Error(`child exited ${code}\n${stdout}\n${stderr}`);
   return { delays: JSON.parse(stdout.trim()), stderr };
-}
-
-/** `process.version` of the Node the children run on. */
-async function nodeVersion() {
-  const { stdout } = await runNode(['-p', 'process.version']);
-  return stdout.trim();
 }
 
 async function startFake() {
@@ -234,30 +224,6 @@ describe('the preload patches n8n as it loads dist/wait-tracker.js', () => {
     expect(delays).toEqual([60000, 60000]);
     const reason =
       'n8n is 2.51.0, and the e2e patch (e2e/wait-tracker-patch.mjs) is for n8n 2.50.8 only';
-    expect(stderr).toContain(
-      `[e2e preload] warning: n8n's WaitTracker still polls every 60 s: ${reason}`,
-    );
-    expect(fake.patches).toEqual([
-      {
-        pid: expect.any(Number),
-        name: 'waitTracker',
-        applied: false,
-        pollMs: null,
-        reason,
-      },
-    ]);
-  });
-
-  it('says so, and changes nothing, on a Node without module.registerHooks()', async () => {
-    const fake = await startFake();
-    const { bin } = n8nLayout({ version: '2.50.8' });
-    const { delays, stderr } = await runUnderPreload(bin, {
-      before: [
-        `data:text/javascript,${encodeURIComponent("import m from 'node:module'; delete m.registerHooks;")}`,
-      ],
-    });
-    expect(delays).toEqual([60000, 60000]);
-    const reason = `Node ${await nodeVersion()} has no module.registerHooks(), which the e2e patch needs`;
     expect(stderr).toContain(
       `[e2e preload] warning: n8n's WaitTracker still polls every 60 s: ${reason}`,
     );

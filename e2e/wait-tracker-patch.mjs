@@ -1,8 +1,5 @@
 import { readFileSync } from 'node:fs';
-// The default export, read as the patch installs: a Node without
-// registerHooks (before 22.15) can still import this file, as the runner
-// does for N8N_MAIN.
-import nodeModule from 'node:module';
+import { registerHooks } from 'node:module';
 
 /**
  * An e2e-only change to n8n, which the preload makes in n8n's own process
@@ -96,18 +93,10 @@ const asText = (source) =>
  * Hooks module loading so that n8n's `dist/wait-tracker.js` is patched
  * (`patchWaitTracker`) as it loads. `report(outcome)` hears what happened:
  * `{ applied: true, pollMs }` or `{ applied: false, reason }`. A failure
- * of the hook itself leaves the file as it is and is reported the same way,
- * and so is a Node without `module.registerHooks()`, at once.
+ * of the hook itself leaves the file as it is and is reported the same way.
  */
 export function installWaitTrackerPatch(report) {
-  if (typeof nodeModule.registerHooks !== 'function') {
-    report({
-      applied: false,
-      reason: `Node ${process.version} has no module.registerHooks(), which the e2e patch needs`,
-    });
-    return;
-  }
-  nodeModule.registerHooks({
+  registerHooks({
     load(url, context, nextLoad) {
       const result = nextLoad(url, context);
       if (!WAIT_TRACKER_URL.test(url)) return result;
