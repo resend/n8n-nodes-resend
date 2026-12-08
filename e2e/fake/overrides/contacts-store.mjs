@@ -236,6 +236,20 @@ export function dropTopic(store, topicId) {
 }
 
 /**
+ * A topic as its `topic.*` webhook events carry it (the spec's
+ * `TopicEventData`); a topic never changed was last updated when created.
+ */
+export const topicEventData = (topic, { deleted = false } = {}) => ({
+  id: topic.id,
+  name: topic.name,
+  description: topic.description ?? null,
+  default_subscription: topic.default_subscription,
+  deleted,
+  created_at: topic.created_at,
+  updated_at: topic.updated_at ?? topic.created_at,
+});
+
+/**
  * Whether an email on topic `topicId` (null or undefined: no topic)
  * reaches `contact`. Broadcasts and automations' Send Email steps both ask
  * this. Resend's docs: a contact who unsubscribed gets neither, even when

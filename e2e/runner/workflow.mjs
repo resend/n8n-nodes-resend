@@ -16,7 +16,7 @@ export const CASE_WORKFLOW_PREFIX = 'e2e: ';
 const SPACING = 220;
 
 /** Settings every e2e workflow gets: keep all run data, callable by anyone. */
-const SETTINGS = {
+export const WORKFLOW_SETTINGS = {
   executionOrder: 'v1',
   callerPolicy: 'any',
   saveDataSuccessExecution: 'all',
@@ -138,7 +138,7 @@ export function buildCaseWorkflow(c, { id, credentialIdFor, latestVersion }) {
     name: `${CASE_WORKFLOW_PREFIX}${c.name}`,
     nodes,
     connections,
-    settings: SETTINGS,
+    settings: WORKFLOW_SETTINGS,
     pinData: {},
     active: false,
   };
@@ -184,7 +184,7 @@ export function buildDispatcher({ id }) {
     name: 'e2e: dispatcher',
     nodes,
     connections: chain(nodes),
-    settings: SETTINGS,
+    settings: WORKFLOW_SETTINGS,
     pinData: {},
     active: false,
   };

@@ -1,6 +1,9 @@
+import { holdingDeliveries, settleDeliveries } from '../webhooks.mjs';
 import { nextRunAt, settleAutomationRuns } from './automations-store.mjs';
 import { nextBroadcastAt, settleBroadcasts } from './broadcasts-store.mjs';
 import { nextImportAt, settleImports } from './contact-imports.mjs';
+import { settleDomains } from './domains-store.mjs';
+import { settleEmails } from './outbox.mjs';
 
 /**
  * Plays what happens to an account's contacts on its own clock, up to now
@@ -34,4 +37,23 @@ export function settleContacts(account, ctx) {
   }
   // An import still running shows as in progress from 10 s.
   settleImports(account, now);
+}
+
+/**
+ * Settles everything the account's clock has passed, in every area:
+ * contacts, imports, broadcasts and runs (`settleContacts`), scheduled
+ * emails (`settleEmails`), domain checks (`settleDomains`) and webhook
+ * retries (`settleDeliveries`). The events this emits reach webhooks in
+ * time order across the areas. The fake calls it when its clock moves
+ * (`POST /__fake/clock`, `fake.settle`), the runner before it checks a
+ * case, and the webhooks area before every override. `ctx` needs
+ * `account` and `emit(type, data, { at })`, as an override's has.
+ */
+export function settleAccount(account, ctx) {
+  holdingDeliveries(account, () => {
+    settleContacts(account, ctx);
+    settleEmails(account, ctx);
+    settleDomains(account, ctx);
+    settleDeliveries(account);
+  });
 }

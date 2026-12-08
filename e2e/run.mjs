@@ -26,7 +26,11 @@ import {
   loadCases,
 } from './runner/cases.mjs';
 import { readExecution, waitForPublished } from './runner/executions.mjs';
-import { checkCase } from './runner/expect.mjs';
+import {
+  CASE_CALL_STEP,
+  checkCase,
+  checkServerCase,
+} from './runner/expect.mjs';
 import {
   build,
   ensureN8n,
@@ -50,6 +54,7 @@ import {
   toJson,
   writeReport,
 } from './runner/report.mjs';
+import { createServerTest, failureOf } from './runner/server.mjs';
 import {
   buildCaseWorkflow,
   buildDispatcher,
@@ -200,7 +205,6 @@ function prepareCase(fake, entry, ci) {
   };
   if (entry.error) return caseError(entry.error);
   const c = entry.case;
-  if (c.kind === 'server') return caseError('server cases arrive in Task 14');
   if (c.credential === 'oAuth2') {
     return caseError('OAuth2 credentials are not supported by the runner yet');
   }
@@ -210,9 +214,34 @@ function prepareCase(fake, entry, ci) {
   } catch (error) {
     return caseError(`the fake rejected the case setup: ${error.message}`);
   }
+  const newKey = (role) =>
+    `re_e2e_${ci}_${role}_${randomBytes(6).toString('hex')}`;
+  if (c.kind === 'server') {
+    // One key for the node (the n8n credentials the case makes) and one
+    // for the case's own calls (`t.call`), which the checks tell apart.
+    const nodeKey = newKey('node');
+    const callKey = newKey('case');
+    fake.registerKey(nodeKey, { account });
+    fake.registerKey(callKey, { account, step: CASE_CALL_STEP });
+    return {
+      result,
+      runnable: {
+        ci,
+        c,
+        result,
+        account,
+        server: true,
+        nodeKey,
+        callKey,
+        slug: `e2e-c${ci}`,
+        // 12 characters: ServerTest adds `w001` and so on (n8n ids are 16).
+        workflowIdBase: `e2eS${String(ci).padStart(8, '0')}`,
+      },
+    };
+  }
   const keys = new Map();
   c.steps.forEach((step, si) => {
-    const key = `re_e2e_${ci}_${si}_${randomBytes(6).toString('hex')}`;
+    const key = newKey(si);
     fake.registerKey(key, { account, step: step.name });
     keys.set(step.name, key);
   });
@@ -364,6 +393,8 @@ async function main() {
     if (!run.aborted) log(`error: ${error.message}`);
   } finally {
     run.stopping = true;
+    // Webhook deliveries still under way go to n8n: let them end first.
+    await Promise.race([fake.whenDelivered(), pause(10000)]);
     await stopN8n(run);
     // Let blocked-request reports still in flight reach the fake.
     await pause(200);
@@ -433,6 +464,10 @@ async function stopN8n(run) {
 
 async function runCases(ctx) {
   const { opts, run, abort, log, server, runnable, userFolder, runDir } = ctx;
+  // Workflow cases get their workflow made and published up front; server
+  // cases make their own as they run.
+  const workflowCases = runnable.filter((entry) => !entry.server);
+  const serverCases = runnable.filter((entry) => entry.server);
   if (run.aborted) throw new Error(run.reason);
   installPackage(userFolder);
   const port = await freePort();
@@ -478,7 +513,7 @@ async function runCases(ctx) {
     throw error;
   }
   const ready = [];
-  await pool(runnable, 8, async (entry) => {
+  await pool(workflowCases, 8, async (entry) => {
     if (run.aborted) return;
     const { c, ci, result } = entry;
     try {
@@ -540,9 +575,12 @@ async function runCases(ctx) {
   );
   const runnableNow = await checkPreload(ctx, published);
 
-  await pool(runnableNow, opts.concurrency, async (entry) => {
+  const n8n = { rest, url: `http://localhost:${port}` };
+  const toRun = [...runnableNow, ...serverCases].sort((a, b) => a.ci - b.ci);
+  await pool(toRun, opts.concurrency, async (entry) => {
     if (run.aborted) return;
-    await runOne(ctx, base, entry);
+    if (entry.server) await runServerOne(ctx, n8n, entry);
+    else await runOne(ctx, base, entry);
   });
   if (run.aborted) throw new Error(run.reason);
 }
@@ -617,6 +655,10 @@ async function runOne(ctx, base, entry) {
     dispatched += `; reading the execution failed: ${error.message}`;
   }
   if (run.aborted) return;
+  // The account as its clock has it, and the webhook deliveries the case
+  // set off done, before the checks read it.
+  fake.settle(account);
+  await fake.whenDelivered(account);
   result.ms = Date.now() - started;
   const records = fake.records.filter((r) => r.accountId === account.id);
   result.requests = records;
@@ -640,9 +682,85 @@ async function runOne(ctx, base, entry) {
     }
     if (result.status !== 'passed') result.steps = stepsForReport(execution);
   }
+  logResult(log, result);
+}
+
+const logResult = (log, result) => {
   const mark =
     result.status === 'passed' ? 'PASS' : result.status.toUpperCase();
   log(`${mark} ${result.file} (${(result.ms / 1000).toFixed(1)} s)`);
+};
+
+/**
+ * A server case: its `run(t)` drives n8n through a ServerTest
+ * (runner/server.mjs); then, with the account settled and its webhook
+ * deliveries done, the runner checks `expect` and what the fake saw.
+ * `n8n` is `{ rest, url }`: the REST client and n8n's webhook base URL.
+ */
+async function runServerOne(ctx, n8n, entry) {
+  const { run, fake, log, userFolder } = ctx;
+  const { c, result, account } = entry;
+  const started = Date.now();
+  const blockedFrom = fake.blocked.length;
+  const { test, finish } = createServerTest({
+    fake,
+    account,
+    n8nUrl: n8n.url,
+    rest: n8n.rest,
+    userFolder,
+    n8nDir: n8nDir(),
+    nodeKey: entry.nodeKey,
+    callKey: entry.callKey,
+    slug: entry.slug,
+    caseName: c.name,
+    workflowIdBase: entry.workflowIdBase,
+    signal: run.controller.signal,
+  });
+  const failures = [];
+  const timedOut = Symbol('timed out');
+  let timer;
+  try {
+    const outcome = await Promise.race([
+      c.run(test),
+      new Promise((resolve) => {
+        timer = setTimeout(() => resolve(timedOut), CASE_TIMEOUT_MS);
+      }),
+    ]);
+    if (outcome === timedOut) {
+      failures.push({
+        kind: 'case-error',
+        message: `run() did not finish within ${CASE_TIMEOUT_MS / 1000} s`,
+      });
+    }
+  } catch (error) {
+    const failure = failureOf(error);
+    // A broken call to n8n can be n8n going away: then the run reports it.
+    if (failure.kind === 'case-error' && (await run.gone())) return;
+    if (run.aborted) return;
+    failures.push(failure);
+  } finally {
+    clearTimeout(timer);
+  }
+  failures.push(...(await finish()));
+  if (run.aborted) return;
+  fake.settle(account);
+  await fake.whenDelivered(account);
+  result.ms = Date.now() - started;
+  const records = fake.records.filter((r) => r.accountId === account.id);
+  result.requests = records;
+  failures.push(
+    ...(await checkServerCase(c, {
+      records,
+      blocked: fake.blocked.slice(blockedFrom),
+      account,
+    })),
+  );
+  result.failures = failures;
+  result.status = caseStatus(c, failures);
+  for (const failure of failures) {
+    if (isKnownFailure(c, failure)) failure.known = true;
+  }
+  logResult(log, result);
 }
 
 main()

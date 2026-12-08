@@ -29,6 +29,7 @@ import {
   SUPPRESSIONS,
   segmentIdsOf,
   TOPICS,
+  topicEventData,
   updateContact,
 } from './contacts-store.mjs';
 import { settleContacts } from './settle.mjs';
@@ -269,9 +270,41 @@ const handlers = {
 
   // ---------- topics ----------
 
-  async 'DELETE /topics/{id}'(ctx) {
+  async 'POST /topics'(ctx) {
     const response = await ctx.generic();
-    if (response.status === 200) dropTopic(ctx.store, ctx.params.id);
+    if (response.status < 300) {
+      const topic = ctx.store.collection(TOPICS).get(response.body.id);
+      topic.updated_at = topic.created_at;
+      ctx.emit('topic.created', topicEventData(topic));
+    }
+    return response;
+  },
+
+  async 'PATCH /topics/{id}'(ctx) {
+    const response = await ctx.generic();
+    if (response.status === 200) {
+      const topic = ctx.store.collection(TOPICS).get(ctx.params.id);
+      topic.updated_at = ctx.clock.iso();
+      ctx.emit('topic.updated', topicEventData(topic));
+    }
+    return response;
+  },
+
+  async 'DELETE /topics/{id}'(ctx) {
+    const topic = ctx.store.collection(TOPICS).get(ctx.params.id);
+    const response = await ctx.generic();
+    if (response.status === 200) {
+      dropTopic(ctx.store, ctx.params.id);
+      // unverified: a deleted topic was last updated when it was deleted
+      // (the docs' example has every time equal).
+      ctx.emit(
+        'topic.deleted',
+        topicEventData(
+          { ...topic, updated_at: ctx.clock.iso() },
+          { deleted: true },
+        ),
+      );
+    }
     return response;
   },
 

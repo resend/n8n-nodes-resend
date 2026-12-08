@@ -347,5 +347,31 @@ export function createValidator(spec) {
       if (validate === null || validate(body)) return [];
       return toViolations('response', validate.errors);
     },
+
+    /**
+     * Checks a webhook payload (`{ type, created_at, data }`) against the
+     * spec's own (open) schema for its event type in `spec.webhooks`.
+     */
+    validateEvent(type, payload) {
+      const validate = cached(`event ${type}`, () => {
+        const schema =
+          spec.webhooks?.[type]?.post?.requestBody?.content?.[
+            'application/json'
+          ]?.schema;
+        return schema === undefined ? null : ajv.compile(resolve(schema, spec));
+      });
+      if (validate === null) {
+        return [
+          {
+            where: 'event',
+            pointer: '',
+            rule: 'unknownEvent',
+            message: `the spec has no webhook event ${JSON.stringify(type)}`,
+          },
+        ];
+      }
+      if (validate(payload)) return [];
+      return toViolations('event', validate.errors);
+    },
   };
 }

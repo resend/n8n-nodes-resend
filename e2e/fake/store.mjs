@@ -88,6 +88,14 @@
  *   to `disabled`. A `draining` automation (stopped with Stop new runs in
  *   the dashboard) starts no runs. Runs start only from events the case
  *   sends.
+ * @property {Array<{ id?: string, endpoint: string, events: string[],
+ *   status?: 'enabled' | 'disabled', signing_secret?: string }>} [webhooks]
+ *   `events` are types from the spec's webhooks; `status` defaults to
+ *   `enabled` and `signing_secret` (`whsec_` and base64) to a new one.
+ *   The fake delivers the events the account emits to each enabled,
+ *   subscribed webhook, but only to loopback endpoints (`localhost`,
+ *   127.0.0.0/8, `[::1]`); any other gets a failed attempt and no
+ *   connection.
  */
 
 /** The `Setup` keys `createAccount` handles itself; areas seed the rest. */

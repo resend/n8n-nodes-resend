@@ -9,13 +9,14 @@ import * as logs from './logs.mjs';
 import * as receiving from './receiving.mjs';
 import * as templates from './templates.mjs';
 import * as usage from './usage.mjs';
+import * as webhooks from './webhooks.mjs';
 
 /**
  * The area modules. Each exports `overrides` (keyed by `METHOD /template` as
- * in the spec) and may export `seed(account, setup, helpers)`, which fills a
- * new account from its case's `setup`, with `setupKeys`, the `setup` keys
- * that seed handles (see `Setup` in store.mjs). Seeds run in this order:
- * broadcasts name the segments and topics contacts seeds.
+ * in the spec) and may export `seed(account, setup, { newId, spec })`,
+ * which fills a new account from its case's `setup`, with `setupKeys`, the
+ * `setup` keys that seed handles (see `Setup` in store.mjs). Seeds run in
+ * this order: broadcasts name the segments and topics contacts seeds.
  */
 const AREAS = {
   contacts,
@@ -28,6 +29,7 @@ const AREAS = {
   broadcasts,
   events,
   automations,
+  webhooks,
 };
 
 /**

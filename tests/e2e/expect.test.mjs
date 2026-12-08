@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   absent,
   any,
+  CASE_CALL_STEP,
   checkCase,
+  checkServerCase,
   describeExpected,
   fromStep,
   fromStepRefs,
@@ -598,5 +600,94 @@ describe('fromStep', () => {
       '$.query.id',
       '$.body.ids[0]',
     ]);
+  });
+});
+
+describe('checkServerCase', () => {
+  const trigger = record({
+    step: undefined,
+    method: 'POST',
+    path: '/webhooks',
+    operationKey: 'POST /webhooks',
+    body: {
+      endpoint: 'http://localhost:5678/webhook/a',
+      events: ['email.sent'],
+    },
+    status: 201,
+  });
+  /** A request the case made itself, as the runner's own client. */
+  const own = record({
+    step: CASE_CALL_STEP,
+    method: 'POST',
+    path: '/emails',
+    operationKey: 'POST /emails',
+    headers: { 'user-agent': 'e2e server case' },
+  });
+  const serverCase = (expectBlock) => ({
+    name: 'server',
+    kind: 'server',
+    run: async () => {},
+    expect: expectBlock,
+  });
+
+  it("passes on matching requests, and skips the user agent of the case's own calls", async () => {
+    expect(
+      await checkServerCase(
+        serverCase({
+          requests: [
+            {
+              method: 'POST',
+              path: '/webhooks',
+              body: { events: ['email.sent'] },
+              count: 1,
+            },
+          ],
+        }),
+        { records: [trigger, own] },
+      ),
+    ).toEqual([]);
+  });
+
+  it('reports missing requests, state, spec, blocked hosts and the user agent', async () => {
+    const assert = await import('node:assert/strict');
+    const failures = await checkServerCase(
+      serverCase({
+        requests: [{ method: 'DELETE', path: '/webhooks/{webhook_id}' }],
+        state: () => assert.equal(1, 2),
+      }),
+      {
+        records: [
+          {
+            ...trigger,
+            headers: {},
+            violations: [
+              {
+                where: 'body',
+                pointer: '/events',
+                rule: 'minItems',
+                message: 'too short',
+              },
+            ],
+          },
+          own,
+        ],
+        blocked: [
+          {
+            host: 'evil.example',
+            url: 'https://evil.example/',
+            source: 'node',
+          },
+        ],
+        account: {},
+      },
+    );
+    expect(failures.map((f) => f.kind)).toEqual([
+      'request',
+      'state',
+      'spec',
+      'blocked',
+      'invariant',
+    ]);
+    expect(failures.at(-1).message).toMatch(/^1 request/);
   });
 });

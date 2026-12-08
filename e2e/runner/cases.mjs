@@ -299,7 +299,14 @@ export function validateCase(c, operationsAt) {
   problems.push(...validateSetup(c));
   if (kind === 'server') {
     if (typeof c.run !== 'function') problems.push('a server case needs run()');
+    if (c.steps !== undefined) {
+      problems.push('a server case has no steps: its run(t) drives n8n');
+    }
+    problems.push(...validateExpect(c.expect, new Set()));
     return problems;
+  }
+  if (c.run !== undefined) {
+    problems.push('only a server case has run() (set kind: "server")');
   }
   if (!Array.isArray(c.steps) || c.steps.length === 0) {
     problems.push('the case has no steps');

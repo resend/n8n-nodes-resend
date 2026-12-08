@@ -295,11 +295,50 @@ export async function n8nRest(baseUrl) {
     lastName: 'Runner',
     password: 'E2e-runner-only-locally-1',
   });
+  /** A key for n8n's public API, made on first use. */
+  let apiKey;
+  const publicApiKey = () => {
+    apiKey ??= call('POST', '/api-keys', {
+      label: 'e2e static data',
+      scopes: ['workflow:update'],
+      expiresAt: null,
+    }).then((data) => data.rawApiKey);
+    return apiKey;
+  };
   return {
     createCredential: (credential) => call('POST', '/credentials', credential),
     createWorkflow: (workflow) => call('POST', '/workflows', workflow),
     activateWorkflow: (id, versionId) =>
       call('POST', `/workflows/${id}/activate`, { versionId }),
+    deactivateWorkflow: (id) => call('POST', `/workflows/${id}/deactivate`, {}),
+    /**
+     * Saves `staticData` (what a trigger keeps between activations, such as
+     * the Resend Trigger's webhook id and secret) on `workflow`, created
+     * before: n8n's REST API drops it, its public API keeps it. Resolves
+     * with the saved workflow (`{ id, versionId, … }`).
+     */
+    async saveStaticData(workflow, staticData) {
+      const key = await publicApiKey();
+      const { id, name, nodes, connections, settings } = workflow;
+      const res = await fetch(`${baseUrl}/api/v1/workflows/${id}`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json', 'x-n8n-api-key': key },
+        body: JSON.stringify({
+          name,
+          nodes,
+          connections,
+          settings,
+          staticData,
+        }),
+      });
+      const text = await res.text();
+      if (!res.ok) {
+        throw new Error(
+          `n8n PUT /api/v1/workflows/${id} -> ${res.status}: ${text.slice(0, 500)}`,
+        );
+      }
+      return JSON.parse(text);
+    },
   };
 }
 

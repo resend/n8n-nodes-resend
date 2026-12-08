@@ -295,8 +295,15 @@ export async function matchAsync(actual, expected, path = '$', context = {}) {
   return settled.filter(Boolean);
 }
 
-const isAssertion = (error) =>
+/** Whether `error` is a failed assertion (node:assert), not a broken check. */
+export const isAssertion = (error) =>
   error?.code === 'ERR_ASSERTION' || error?.name === 'AssertionError';
+
+/**
+ * The step a server case's own API calls are recorded under (its key's
+ * step): requests the runner makes for the case, not the node.
+ */
+export const CASE_CALL_STEP = '(server case)';
 
 /** Violations of the request (path, query, body), not of the fake's reply. */
 const requestViolations = (record) =>
@@ -601,6 +608,7 @@ function checkSpec(c, records) {
 function checkInvariants(records) {
   const bad = records.filter(
     (r) =>
+      r.step !== CASE_CALL_STEP &&
       !String(r.headers?.['user-agent'] ?? '').startsWith('n8n-nodes-resend'),
   );
   if (bad.length === 0) return [];
@@ -641,6 +649,34 @@ export async function checkCase(
     return [
       ...(await checkSteps(c, execution, records)),
       ...(await checkRequests(c, records, { steps: execution.steps ?? {} })),
+      ...(await checkState(c, account)),
+      ...checkSpec(c, records),
+      ...checkBlocked(blocked),
+      ...checkInvariants(records),
+    ];
+  } catch (error) {
+    return [
+      {
+        kind: 'case-error',
+        message: `checking the case failed: ${error?.message ?? error}`,
+      },
+    ];
+  }
+}
+
+/**
+ * All failures of a server case after its `run(t)`: its `expect.requests`
+ * and `expect.state`, plus the implicit checks (spec, blocked hosts, the
+ * node's user agent on every request but the case's own calls). Same
+ * contract as `checkCase`; it never rejects.
+ */
+export async function checkServerCase(
+  c,
+  { records = [], blocked = [], account } = {},
+) {
+  try {
+    return [
+      ...(await checkRequests(c, records, { steps: {} })),
       ...(await checkState(c, account)),
       ...checkSpec(c, records),
       ...checkBlocked(blocked),

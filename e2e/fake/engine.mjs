@@ -15,9 +15,15 @@ import {
   overrides as defaultOverrides,
   seeds as defaultSeeds,
 } from './overrides/index.mjs';
+import { settleAccount } from './overrides/settle.mjs';
 import { buildRoutes, matchRoute } from './routes.mjs';
 import { createStore, page } from './store.mjs';
 import { createValidator } from './validate.mjs';
+import {
+  deliveriesPending,
+  emitEvent,
+  whenDelivered as whenAccountDelivered,
+} from './webhooks.mjs';
 
 /**
  * The fake Resend API: accounts behind API keys, a store per account, generic
@@ -216,7 +222,8 @@ function checkOverrides(routes, overrides) {
 /**
  * `wallClock` is the real clock that rate windows use (n8n retries in real
  * time); tests can pass their own. `seeds` fill a new account from its
- * setup: `(account, setup, { newId }) => void`, throwing on a bad setup.
+ * setup: `(account, setup, { newId, spec }) => void`, throwing on a bad
+ * setup.
  */
 export function createFake({
   spec,
@@ -268,6 +275,8 @@ export function createFake({
     registerKey,
     authenticate,
     handle,
+    settle,
+    whenDelivered,
   };
 
   /** A new account, seeded from `setup` (see `Setup` in store.mjs). */
@@ -305,7 +314,7 @@ export function createFake({
       /** Idempotency entries by `key method path` (hooks.mjs). */
       idempotency: new Map(),
     };
-    for (const seed of seeds) seed(account, setup, { newId });
+    for (const seed of seeds) seed(account, setup, { newId, spec: theSpec });
     accounts.set(account.id, account);
     return account;
   }
@@ -355,6 +364,49 @@ export function createFake({
   }
 
   const fillCtx = (account) => ({ spec: theSpec, clock: account.clock, newId });
+
+  /**
+   * `emit(type, data, { at })` for `account` (`emitEvent` in webhooks.mjs).
+   * A payload that breaks the spec's schema for its event type is a bug in
+   * the fake: it goes to `fake.violations`.
+   */
+  const emitFor = (account) => (type, data, options) => {
+    const event = emitEvent(account, type, data, options);
+    for (const violation of validator.validateEvent(type, event)) {
+      fake.violations.push({
+        ...violation,
+        accountId: account.id,
+        operationKey: `event ${type}`,
+      });
+    }
+  };
+
+  /**
+   * Plays everything the account's clock has passed in every area, and
+   * delivers the events that emits (`settleAccount`). The clock control
+   * calls it after moving the clock; the runner before it checks a case.
+   */
+  function settle(account) {
+    settleAccount(account, {
+      account,
+      clock: account.clock,
+      store: account.store,
+      emit: emitFor(account),
+    });
+  }
+
+  /**
+   * Resolves once `account`'s webhook deliveries are done; without an
+   * account, once every account's are.
+   */
+  async function whenDelivered(account) {
+    if (account) return whenAccountDelivered(account);
+    for (;;) {
+      const busy = [...accounts.values()].filter(deliveriesPending);
+      if (busy.length === 0) return;
+      await Promise.all(busy.map(whenAccountDelivered));
+    }
+  }
 
   /** `fill(schema, seed)` limited to the schema's own top-level fields. */
   const shapeAndFill = (ctx, schema, seed) => {
@@ -554,19 +606,10 @@ export function createFake({
       /**
        * Adds an event to `account.events`, stamped now, or at `at` (ISO or
        * ms) for one that happened earlier, such as a scheduled email whose
-       * time the clock jumped past.
+       * time the clock jumped past, and delivers it to the account's
+       * webhooks (webhooks.mjs).
        */
-      emit(type, data, { at } = {}) {
-        const created = at === undefined ? account.clock.now() : at;
-        if (Number.isNaN(new Date(created).getTime())) {
-          throw new Error(`emit ${type}: at ${JSON.stringify(at)} is no date`);
-        }
-        account.events.push({
-          type,
-          created_at: new Date(created).toISOString(),
-          data,
-        });
-      },
+      emit: emitFor(account),
     };
     const override = overrides[route.key];
     let response = await runHooks(ctx, () =>

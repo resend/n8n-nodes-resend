@@ -186,6 +186,52 @@ describe('loadCases', () => {
     }
   });
 
+  it('validates server cases: run(), no steps, no step names in expect', async () => {
+    const sub = mkdtempSync(join(tmpdir(), 'e2e-cases-srv-'));
+    const write = (name, body) =>
+      writeFileSync(join(sub, `${name}.mjs`), `export default ${body};\n`);
+    try {
+      write(
+        'ok',
+        "{ name: 'ok', kind: 'server', run: async () => {}, expect: { requests: [{ method: 'POST', path: '/webhooks', count: 1 }], state: () => {} } }",
+      );
+      write(
+        'steps',
+        "{ name: 'steps', kind: 'server', run: async () => {}, steps: [] }",
+      );
+      write(
+        'expect-steps',
+        "{ name: 'expect steps', kind: 'server', run: async () => {}, expect: { steps: { Send: {} } } }",
+      );
+      write(
+        'request-step',
+        "{ name: 'request step', kind: 'server', run: async () => {}, expect: { requests: [{ step: 'Send', method: 'POST', path: '/emails' }] } }",
+      );
+      write('no-run', "{ name: 'no run', kind: 'server' }");
+      write(
+        'workflow-run',
+        `{ ...${JSON.stringify(valid)}, name: 'workflow run', run: async () => {} }`,
+      );
+      const results = Object.fromEntries(
+        (await loadCases(sub, { description })).map((r) => [r.file, r]),
+      );
+      expect(results['ok.mjs'].error).toBeUndefined();
+      expect(results['steps.mjs'].error).toMatch(/server case has no steps/);
+      expect(results['expect-steps.mjs'].error).toMatch(
+        /expect\.steps names a step that doesn't exist: "Send"/,
+      );
+      expect(results['request-step.mjs'].error).toMatch(
+        /names a step that doesn't exist: "Send"/,
+      );
+      expect(results['no-run.mjs'].error).toMatch(/needs run\(\)/);
+      expect(results['workflow-run.mjs'].error).toMatch(
+        /only a server case has run\(\)/,
+      );
+    } finally {
+      rmSync(sub, { recursive: true, force: true });
+    }
+  });
+
   it('loads the real cases without errors', async () => {
     const results = await loadCases(
       join(import.meta.dirname, '../../e2e/cases'),

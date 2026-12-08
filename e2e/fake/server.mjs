@@ -7,7 +7,7 @@ import { fakeError, notFound, validationError } from './errors.mjs';
  * except the `/__fake/*` control endpoints, which never appear in
  * `fake.records`:
  * - `POST /__fake/clock` `{ advance: '2m' | 120000 }` or `{ set: iso }` moves
- *   the clock of the bearer key's account.
+ *   the clock of the bearer key's account, then settles it (`fake.settle`).
  * - `POST /__fake/blocked` `{ host, url, source }` (no key) appends to
  *   `fake.blocked`.
  * - `POST /__fake/hello` `{ pid, argv0, script }` (no key) appends to
@@ -30,7 +30,8 @@ const ok = (body) => ({ status: 200, headers: {}, body });
 function clockControl(fake, req, body) {
   const auth = fake.authenticate(req.headers.authorization);
   if (auth.error) return auth.error;
-  const { clock } = auth.entry.account;
+  const { account } = auth.entry;
+  const { clock } = account;
   try {
     if (body.advance !== undefined) {
       clock.advance(parseDuration(body.advance));
@@ -42,6 +43,10 @@ function clockControl(fake, req, body) {
   } catch (error) {
     return validationError(error.message);
   }
+  // What the clock passed happens now, in every area, and its webhook
+  // events go out (without waiting for them), whether or not a request
+  // comes after.
+  fake.settle(account);
   return ok({ now: clock.iso() });
 }
 
