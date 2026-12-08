@@ -11,7 +11,7 @@
  * on these too. The Resend node may only call api.resend.com, so no host it
  * calls belongs here.
  */
-export const N8N_INTERNAL_HOSTS = [
+const N8N_INTERNAL_HOSTS = [
   {
     // n8n's own services: telemetry, version notifications, templates,
     // the MCP server catalogue (api.n8n.io/api/mcp-servers), licenses.

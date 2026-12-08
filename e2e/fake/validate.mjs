@@ -1,6 +1,7 @@
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import { resolvePointer } from '../spec/ref.mjs';
+import { isObject } from './util.mjs';
 
 /**
  * Validates requests the node sends against the spec with closed schemas
@@ -36,9 +37,6 @@ const FILE_SCHEMA = {
     type: { type: 'string' },
   },
 };
-
-const isObject = (value) =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 function lookup(spec, ref) {
   if (!ref.startsWith('#/')) throw new Error(`Unsupported $ref "${ref}"`);
@@ -108,7 +106,7 @@ const declaresProperties = (schema) =>
  * ones. Composition members stay open so the parent sees the fields every
  * matching branch evaluated; the parent is closed instead.
  */
-export function closeSchema(schema) {
+function closeSchema(schema) {
   return mapSchema(schema, (s, { branch }) => {
     if (branch || !declaresProperties(s)) return s;
     if ('additionalProperties' in s || 'unevaluatedProperties' in s) return s;

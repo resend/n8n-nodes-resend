@@ -152,7 +152,7 @@ export const triggerVersionsOfWorkflows = (workflows) =>
   ].map((version) => ({ version }));
 
 /** Counts by operation status, plus the endpoints hit. */
-export function coverageTotals(coverage) {
+function coverageTotals(coverage) {
   const count = (status) =>
     coverage.operations.filter((o) => o.status === status).length;
   return {

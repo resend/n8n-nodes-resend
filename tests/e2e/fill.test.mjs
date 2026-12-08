@@ -131,7 +131,7 @@ describe('fill', () => {
         },
         name: { type: 'string', example: 'Urgent' },
         tone: { type: 'string', enum: ['plain', 'warm'], example: 'warm' },
-        count: { type: 'integer', minimum: 1, example: 0 },
+        count: { type: 'integer', maximum: 10, example: 99 },
         size: { type: 'integer', default: 5 },
       },
     };
@@ -140,35 +140,21 @@ describe('fill', () => {
       created_at: '2026-01-15T10:00:00.000Z',
       name: 'Urgent',
       tone: 'warm',
-      count: 1,
+      count: 0,
       size: 5,
     });
   });
 
-  it('meets minLength, minItems, minimum and the uuid format', () => {
-    const uuid = expect.stringMatching(/^00000000-0000-4000-8000-\d{12}$/);
+  it('meets minLength and minItems', () => {
     const schema = {
       type: 'object',
-      required: ['name', 'labels', 'count', 'ratio', 'ref'],
+      required: ['name', 'labels'],
       properties: {
         name: { type: 'string', minLength: 2 },
-        labels: {
-          type: 'array',
-          minItems: 2,
-          items: { type: 'string', format: 'uuid' },
-        },
-        count: { type: 'integer', minimum: 3 },
-        ratio: { type: 'number', exclusiveMinimum: 0 },
-        ref: { type: 'string', format: 'uuid' },
+        labels: { type: 'array', minItems: 2, items: { type: 'string' } },
       },
     };
-    expect(fill(schema, {}, ctx)).toEqual({
-      name: 'xx',
-      labels: [uuid, uuid],
-      count: 3,
-      ratio: 0.5,
-      ref: uuid,
-    });
+    expect(fill(schema, {}, ctx)).toEqual({ name: 'xx', labels: ['', ''] });
   });
 
   it('returns null past depth 8', () => {

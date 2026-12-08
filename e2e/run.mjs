@@ -14,10 +14,10 @@ import {
   readFileSync,
   rmSync,
 } from 'node:fs';
-import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import { createFake } from './fake/engine.mjs';
 import { listen } from './fake/server.mjs';
+import { parseArgs } from './runner/args.mjs';
 import { failingBlocked, summarizeBlocked } from './runner/blocked.mjs';
 import {
   accountSetup,
@@ -50,7 +50,6 @@ import {
   n8nRest,
   nodeBin,
   preloadCoverage,
-  ROOT,
   startN8n,
   waitTrackerStatus,
 } from './runner/n8n.mjs';
@@ -58,6 +57,7 @@ import {
   latestVersion,
   loadNodeDescription,
 } from './runner/node-description.mjs';
+import { ROOT, RUNS_DIR } from './runner/paths.mjs';
 import {
   formatReport,
   runPassed,
@@ -77,68 +77,9 @@ import {
 } from './runner/workflow.mjs';
 import { loadSpec } from './spec/load.mjs';
 
-const E2E = join(ROOT, 'e2e');
-const CASES_DIR = join(E2E, 'cases');
-const RUNS_DIR = join(E2E, '.runs');
+const CASES_DIR = join(ROOT, 'e2e', 'cases');
 const DISPATCHER_ID = 'e2eDispatcher001';
 const CASE_TIMEOUT_MS = 120000;
-
-// ---------- arguments ----------
-
-function parseArgs(argv) {
-  const opts = {
-    only: undefined,
-    rerunFailed: false,
-    json: false,
-    keep: false,
-    skipBuild: false,
-    concurrency: availableParallelism(),
-  };
-  const value = (i, name) => {
-    const v = argv[i + 1];
-    if (v === undefined || v.startsWith('--')) {
-      throw new Error(`${name} needs a value`);
-    }
-    return v;
-  };
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i];
-    switch (arg) {
-      case '--only':
-        opts.only = value(i++, arg)
-          .split(',')
-          .map((s) => s.trim())
-          .filter(Boolean);
-        if (opts.only.length === 0) {
-          throw new Error('--only needs at least one filter');
-        }
-        break;
-      case '--rerun-failed':
-        opts.rerunFailed = true;
-        break;
-      case '--json':
-        opts.json = true;
-        break;
-      case '--keep':
-        opts.keep = true;
-        break;
-      case '--skip-build':
-        opts.skipBuild = true;
-        break;
-      case '--concurrency': {
-        const n = Number(value(i++, arg));
-        if (!Number.isInteger(n) || n < 1) {
-          throw new Error('--concurrency must be a positive integer');
-        }
-        opts.concurrency = n;
-        break;
-      }
-      default:
-        throw new Error(`unknown option ${arg}`);
-    }
-  }
-  return opts;
-}
 
 // ---------- helpers ----------
 
@@ -161,16 +102,12 @@ function failedFromLastRun() {
     .reverse();
   let report;
   for (const run of runs) {
-    let read;
     try {
-      read = JSON.parse(
+      report = JSON.parse(
         readFileSync(join(RUNS_DIR, run, 'report.json'), 'utf8'),
       );
-    } catch {
-      continue;
-    }
-    report = read;
-    break;
+      break;
+    } catch {}
   }
   if (!report) throw new Error('no earlier report.json to rerun');
   return report.cases

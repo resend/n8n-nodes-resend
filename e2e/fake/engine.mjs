@@ -18,6 +18,7 @@ import {
 import { settleAccount } from './overrides/settle.mjs';
 import { buildRoutes, isParam, matchRoute } from './routes.mjs';
 import { createStore, limitOf, page } from './store.mjs';
+import { isObject } from './util.mjs';
 import { createValidator } from './validate.mjs';
 import {
   deliveriesPending,
@@ -59,9 +60,6 @@ const REFRESH_TOKEN_FIELDS = new Map([
 /** Kinds whose last path parameter names the item itself, not a parent. */
 const ITEM_KINDS = new Set(['get', 'update', 'delete', 'link', 'unlink']);
 const COMPOSITION_RULES = new Set(['oneOf', 'anyOf', 'allOf']);
-
-const isObject = (value) =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const maskKey = (token) => `re_…${token.slice(-4)}`;
 

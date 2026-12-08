@@ -1,40 +1,21 @@
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import { deref } from '../spec/ref.mjs';
+import { isObject } from './util.mjs';
 
 /**
  * Builds spec-valid values for the fake's state and responses: keeps what the
  * seed provides and fills every missing required property. A value the seed
  * leaves out is the schema's `const`, else its `example` or `default` when
  * that fits the schema, else one built from its type and constraints
- * (`format`, `enum`, `minLength`, `minItems`, `minimum`).
+ * (`format`, `enum`, `minLength`, `minItems`).
  */
 
 const MAX_DEPTH = 8;
 /** Filled whenever the schema declares them, required or not. */
 const ALWAYS = ['id', 'object', 'created_at', 'updated_at'];
-/** Keywords an `allOf` part lends the merged schema when it has none. */
-const LENT = [
-  'type',
-  'const',
-  'enum',
-  'format',
-  'oneOf',
-  'anyOf',
-  'items',
-  'minItems',
-  'minLength',
-  'minimum',
-  'exclusiveMinimum',
-  'maximum',
-  'example',
-  'default',
-];
 /** Values a schema can give for a field the seed leaves out, in order. */
 const GIVEN = ['example', 'default'];
-
-const isObject = (value) =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** Merges `allOf` branches into one schema (properties and required). */
 function flatten(spec, schema, depth = 0) {
@@ -46,11 +27,6 @@ function flatten(spec, schema, depth = 0) {
     const flat = flatten(spec, part, depth + 1);
     merged.properties = { ...flat.properties, ...merged.properties };
     merged.required = [...(merged.required ?? []), ...(flat.required ?? [])];
-    for (const key of LENT) {
-      if (merged[key] === undefined && flat[key] !== undefined) {
-        merged[key] = flat[key];
-      }
-    }
   }
   return merged;
 }
@@ -149,26 +125,8 @@ function fillString(schema, name, ctx) {
   if (schema.format === 'email') return 'user@example.com';
   if (schema.format === 'date-time') return ctx.clock.iso();
   if (schema.format === 'uri') return 'https://example.com';
-  if (schema.format === 'uuid') return ctx.newId();
   if (schema.enum?.length) return schema.enum[0];
   return 'x'.repeat(schema.minLength ?? 0);
-}
-
-function fillNumber(schema, type) {
-  let value = 0;
-  if (schema.minimum !== undefined && value < schema.minimum) {
-    value = schema.minimum;
-  }
-  if (
-    schema.exclusiveMinimum !== undefined &&
-    value <= schema.exclusiveMinimum
-  ) {
-    value = schema.exclusiveMinimum + (type === 'integer' ? 1 : 0.5);
-  }
-  if (schema.maximum !== undefined && value > schema.maximum) {
-    value = schema.maximum;
-  }
-  return type === 'integer' ? Math.ceil(value) : value;
 }
 
 function fillValue(schema, seed, ctx, name) {
@@ -204,7 +162,7 @@ function fillValue(schema, seed, ctx, name) {
       return fillString(node, name, ctx);
     case 'integer':
     case 'number':
-      return fillNumber(node, type);
+      return 0;
     case 'boolean':
       return false;
     case 'array':

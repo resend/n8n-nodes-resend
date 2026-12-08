@@ -37,7 +37,7 @@ export const refreshTokenOf = (key) => `rt_${key}`;
 export const usesOAuth2 = (c) => c.credential === 'oAuth2';
 
 /** The n8n credential type of a case's steps (`credential`, default API key). */
-export const credentialTypeOf = (c) =>
+const credentialTypeOf = (c) =>
   usesOAuth2(c) ? 'resendOAuth2Api' : 'resendApi';
 
 /**

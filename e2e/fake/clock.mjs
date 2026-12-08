@@ -1,3 +1,5 @@
+import { HOUR_MS, MINUTE_MS, SECOND_MS } from './util.mjs';
+
 /** The last time a JS Date holds; past it `toISOString()` throws. */
 const LAST_DATE = '+275760-09-13T00:00:00.000Z';
 
@@ -34,7 +36,7 @@ export function createClock(startIso = '2026-01-15T10:00:00.000Z') {
   };
 }
 
-const UNITS = { ms: 1, s: 1000, m: 60_000, h: 3_600_000 };
+const UNITS = { ms: 1, s: SECOND_MS, m: MINUTE_MS, h: HOUR_MS };
 
 /** Milliseconds from a number of ms or a string like `250ms`, `3s`, `2m`, `1h`. */
 export function parseDuration(value) {

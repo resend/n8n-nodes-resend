@@ -38,7 +38,7 @@ const HOUR = 60 * MINUTE;
  * Resend's retry schedule after the first attempt fails, each wait starting
  * when the attempt before it failed (Resend's retries docs).
  */
-export const RETRY_DELAYS = [
+const RETRY_DELAYS = [
   5 * SECOND,
   5 * MINUTE,
   30 * MINUTE,
@@ -67,7 +67,7 @@ const base62 = (length) =>
 /** An event id as Resend's docs show them: `msg_` and 27 characters. */
 export const newEventId = () => `msg_${base62(27)}`;
 /** An attempt id as Resend's docs show them: `atmpt_` and 27 characters. */
-export const newAttemptId = () => `atmpt_${base62(27)}`;
+const newAttemptId = () => `atmpt_${base62(27)}`;
 /** `whsec_` and 24 random bytes in base64, as Svix makes them. */
 export const newSigningSecret = () =>
   `whsec_${randomBytes(24).toString('base64')}`;
@@ -89,7 +89,7 @@ export function signSvix(secret, id, timestampSeconds, payload) {
  * The secrets that sign a delivery at `at` (ms on the fake clock): the
  * webhook's own, then any it rotated out less than 24 hours before.
  */
-export function signingSecrets(webhook, at) {
+function signingSecrets(webhook, at) {
   const previous = (webhook.previous_secrets ?? [])
     .filter((p) => Date.parse(p.until) > at)
     .map((p) => p.secret);

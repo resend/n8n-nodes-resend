@@ -16,13 +16,12 @@ import {
   readFileSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ROOT, RUNS_DIR } from '../e2e/runner/paths.mjs';
 import { loadSpec } from '../e2e/spec/load.mjs';
 import { scanNodeEndpoints } from './node-endpoints.mjs';
 
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const RUNS_DIR = join(ROOT, 'e2e', '.runs');
 const MEDIA_DIR = join(ROOT, '.github', 'media');
 
 /** Spec tags the node does not plan to support. */
@@ -41,12 +40,12 @@ const ROW_GAP = 12;
 const TITLE_BASELINE = 30;
 const ROWS_TOP = 54;
 
-export const API_LEGEND = {
+const API_LEGEND = {
   supported: 'supported',
   missing: 'not supported yet',
   notPlanned: 'not planned',
 };
-export const TEST_LEGEND = {
+const TEST_LEGEND = {
   passing: 'passing',
   known: 'known issue',
   failing: 'failing',
@@ -88,7 +87,7 @@ const isOk = (status) => status === 'supported' || status === 'passing';
  * The `ok/total` of a row's items. Items that are not planned are not
  * counted at all.
  */
-export function countItems(items) {
+function countItems(items) {
   const counted = items.filter((i) => i.status !== 'notPlanned');
   return {
     ok: counted.filter((i) => isOk(i.status)).length,
@@ -273,7 +272,7 @@ export function newestFullRun(runsDir = RUNS_DIR) {
  * data from the runs in `runsDir` (default `e2e/.runs`). Returns the lines
  * it would print.
  */
-export function generate({
+function generate({
   outDir = MEDIA_DIR,
   runsDir = RUNS_DIR,
   apiOnly = false,

@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { createClock, moveClock } from '../fake/clock.mjs';
 import { setupKeys } from '../fake/overrides/index.mjs';
 import { ENGINE_SETUP_KEYS } from '../fake/store.mjs';
+import { isObject } from '../fake/util.mjs';
 import { CASE_CALL_STEP, fromStepRefs } from './expect.mjs';
 import {
   latestVersion,
@@ -105,9 +106,6 @@ function listFiles(dir) {
   walk(dir);
   return out.sort();
 }
-
-const isObject = (value) =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const quote = (name) => JSON.stringify(name);
 
@@ -441,7 +439,7 @@ export function accountSetup(c) {
  * latest by default), undefined for a version the node doesn't have;
  * `versions` are the node's versions, for the messages.
  */
-export function validateCase(c, operationsAt, versions = []) {
+function validateCase(c, operationsAt, versions = []) {
   if (!isObject(c)) return ['the default export is not a case object'];
   const problems = [];
   for (const key of Object.keys(c)) {

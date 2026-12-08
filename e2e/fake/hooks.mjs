@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fakeError } from './errors.mjs';
+import { DAY_MS } from './util.mjs';
 
 /**
  * The fake's request hooks, in the order they run: faults, rate limit,
@@ -14,7 +15,6 @@ const WINDOW_MS = 1000;
  * enforced, and never shown as used up.
  */
 export const DEFAULT_PER_SECOND = 1000;
-const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_IDEMPOTENCY_KEY = 256;
 
 /**

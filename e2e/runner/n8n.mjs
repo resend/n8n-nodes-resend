@@ -9,20 +9,14 @@ import {
 } from 'node:fs';
 import { createServer } from 'node:net';
 import { homedir } from 'node:os';
-import { delimiter, dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { delimiter, dirname, join } from 'node:path';
 import { N8N_MAIN } from '../wait-tracker-patch.mjs';
+import { PRELOAD, ROOT } from './paths.mjs';
 
 /**
  * Installing, configuring and starting the local n8n the cases run in.
  */
 
-export const ROOT = resolve(
-  dirname(fileURLToPath(import.meta.url)),
-  '..',
-  '..',
-);
-export const PRELOAD = join(ROOT, 'e2e', 'preload.mjs');
 export const N8N_VERSION = process.env.E2E_N8N_VERSION ?? '2.50.8';
 
 const log = (...parts) => console.error(`[e2e] ${parts.join(' ')}`);
@@ -148,7 +142,7 @@ const shellQuote = (value) => `'${String(value).replace(/'/g, "'\\''")}'`;
  * `E2E_FAKE_URL`, so the shim, first on `PATH`, is what puts the preload
  * there. POSIX only.
  */
-export function writeNodeShim(dir, node, fakeUrl) {
+function writeNodeShim(dir, node, fakeUrl) {
   mkdirSync(dir, { recursive: true });
   const shim = join(dir, 'node');
   writeFileSync(
@@ -173,7 +167,7 @@ export function writeNodeShim(dir, node, fakeUrl) {
  * features n8n has switches for are off; whatever is left is blocked by
  * the preload.
  */
-export function n8nEnv(userFolder, port, { fakeUrl, shimDir } = {}) {
+function n8nEnv(userFolder, port, { fakeUrl, shimDir } = {}) {
   const base = safeEnv();
   const path = base.PATH ?? base.Path ?? '';
   return {
@@ -223,16 +217,6 @@ const envFor = (ctx) =>
     fakeUrl: ctx.fakeUrl,
     shimDir: writeNodeShim(join(ctx.runDir, 'bin'), ctx.node, ctx.fakeUrl),
   });
-
-/** Runs an n8n CLI command to completion. */
-export function n8nSync(ctx, cliArgs, { timeoutMs = 120000 } = {}) {
-  return spawnSync(ctx.node, [ctx.n8n, ...cliArgs], {
-    env: envFor(ctx),
-    encoding: 'utf8',
-    timeout: timeoutMs,
-    maxBuffer: 64 * 1024 * 1024,
-  });
-}
 
 /**
  * How long one readiness request may take. A request that times out counts

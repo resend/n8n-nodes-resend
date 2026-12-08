@@ -1,8 +1,6 @@
 import { createRequire } from 'node:module';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
-
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+import { join } from 'node:path';
+import { ROOT } from './paths.mjs';
 
 /** The Resend node's description from the built package in `distDir`. */
 export function loadNodeDescription(distDir = join(ROOT, 'dist')) {

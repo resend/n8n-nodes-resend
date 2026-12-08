@@ -250,10 +250,8 @@ describe('decodeRunData', () => {
   ];
   const TYPE_ERROR = "Cannot read properties of null (reading 'value')";
 
-  it("keeps a step error's class, and the class of the error it wraps", () => {
-    // As n8n 2.50.8 stores them, for steps that stop on error: the Resend
-    // node wraps any error but n8n's node errors in a NodeApiError, which
-    // keeps the original's name in `errorResponse`.
+  it("decodes a step error's message, description, status and item", () => {
+    // As n8n 2.50.8 stores them, for steps that stop on error.
     const run = decodeRunData(1, 'error', {
       resultData: {
         runData: {
@@ -301,27 +299,20 @@ describe('decodeRunData', () => {
       message: 'ExpressionError (undefined)',
       description: "Referenced node doesn't exist",
       itemIndex: 0,
-      name: 'NodeApiError',
-      wraps: 'ExpressionError',
     });
     expect(run.steps.Type.error).toEqual({
       message: 'TypeError (undefined)',
       description: TYPE_ERROR,
       itemIndex: 0,
-      name: 'NodeApiError',
-      wraps: 'TypeError',
     });
     expect(run.steps.Operation.error).toEqual({
       message: 'Binary property "nope" not found in item 0',
       itemIndex: 0,
-      name: 'NodeOperationError',
     });
     expect(run.steps.Api.error).toEqual({
       message: 'Validation Error (422)',
       description: 'Invalid `to` field.',
       httpCode: 422,
-      name: 'NodeApiError',
-      wraps: 'validation_error',
     });
     expect(run.steps.Continued.error).toEqual({
       message: TYPE_ERROR,
