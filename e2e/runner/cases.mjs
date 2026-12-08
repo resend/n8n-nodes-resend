@@ -72,6 +72,19 @@ const EXPECT_KEYS = [
   'execution',
 ];
 const EXECUTION_KEYS = ['status', 'error'];
+/** The keys of an `expect.steps` entry that `checkStep` reads. */
+const STEP_EXPECT_KEYS = ['items', 'json', 'error'];
+/** The keys of an `expect.requests` entry that `checkRequests` reads. */
+const REQUEST_KEYS = [
+  'step',
+  'method',
+  'path',
+  'status',
+  'query',
+  'body',
+  'headers',
+  'count',
+];
 /**
  * A step key's permission, as Resend names an API key's (`full_access`,
  * `sending_access`), and the fake key scope that gives (`registerKey`).
@@ -96,6 +109,14 @@ const isObject = (value) =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const quote = (name) => JSON.stringify(name);
+
+/** A problem for each key of `object` that isn't in `known`, naming `what`. */
+const unknownKeys = (object, known, what) =>
+  Object.keys(object)
+    .filter((key) => !known.includes(key))
+    .map(
+      (key) => `unknown ${what} key ${quote(key)} (known: ${known.join(', ')})`,
+    );
 
 /**
  * Problems with a step's Retry On Fail settings. n8n 2.50.8 tries a node 2
@@ -128,7 +149,11 @@ function retryProblems(step, label) {
   return problems;
 }
 
-function validateStep(step, i, c, operationsAt) {
+/** `the node has no version <v> (it has 1, 2, 2.1)` */
+const noVersion = (version, versions) =>
+  `the node has no version ${quote(version)}${versions.length ? ` (it has ${versions.join(', ')})` : ''}`;
+
+function validateStep(step, i, c, operationsAt, versions) {
   const problems = [];
   const label =
     isObject(step) && typeof step.name === 'string'
@@ -170,7 +195,10 @@ function validateStep(step, i, c, operationsAt) {
   const version = step.version ?? c.nodeVersion;
   const operations = operationsAt(version);
   if (!operations) {
-    problems.push(`${label}: the node has no version ${version}`);
+    // A bad `nodeVersion` is the case's problem, which validateCase reports.
+    if (step.version !== undefined) {
+      problems.push(`${label}: ${noVersion(version, versions)}`);
+    }
     return problems;
   }
   const resourceOps = operations.filter((o) => o.resource === step.resource);
@@ -227,25 +255,14 @@ export const keyScopeOf = (step) =>
 function validateExpect(expect, stepNames, outputs = stepNames) {
   if (expect === undefined) return [];
   if (!isObject(expect)) return ['expect must be an object'];
-  const problems = [];
-  for (const key of Object.keys(expect)) {
-    if (!EXPECT_KEYS.includes(key)) {
-      problems.push(
-        `unknown expect key ${quote(key)} (known: ${EXPECT_KEYS.join(', ')})`,
-      );
-    }
-  }
+  const problems = unknownKeys(expect, EXPECT_KEYS, 'expect');
   if (expect.execution !== undefined) {
     if (!isObject(expect.execution)) {
       problems.push('expect.execution must be an object: { status?, error? }');
     } else {
-      for (const key of Object.keys(expect.execution)) {
-        if (!EXECUTION_KEYS.includes(key)) {
-          problems.push(
-            `unknown expect.execution key ${quote(key)} (known: ${EXECUTION_KEYS.join(', ')})`,
-          );
-        }
-      }
+      problems.push(
+        ...unknownKeys(expect.execution, EXECUTION_KEYS, 'expect.execution'),
+      );
     }
   }
   if (expect.steps !== undefined) {
@@ -253,12 +270,15 @@ function validateExpect(expect, stepNames, outputs = stepNames) {
       problems.push('expect.steps must be an object keyed by step name');
     } else {
       for (const [name, want] of Object.entries(expect.steps)) {
+        const at = `expect.steps[${quote(name)}]`;
         if (!stepNames.has(name)) {
           problems.push(
             `expect.steps names a step that doesn't exist: ${quote(name)}`,
           );
         } else if (!isObject(want)) {
-          problems.push(`expect.steps[${quote(name)}] must be an object`);
+          problems.push(`${at} must be an object`);
+        } else {
+          problems.push(...unknownKeys(want, STEP_EXPECT_KEYS, at));
         }
       }
     }
@@ -273,6 +293,7 @@ function validateExpect(expect, stepNames, outputs = stepNames) {
           problems.push(`${at} must be an object`);
           return;
         }
+        problems.push(...unknownKeys(request, REQUEST_KEYS, at));
         if (request.step !== undefined && !stepNames.has(request.step)) {
           problems.push(
             `${at} names a step that doesn't exist: ${quote(request.step)}`,
@@ -335,51 +356,44 @@ function validateSetup(c) {
 const KNOWN_ISSUE_KEYS = ['issue', 'match'];
 
 /**
- * Problems with a case's `knownIssue`: a non-empty string, or
- * `{ issue, match? }` with `match` a RegExp.
+ * Problems with a case's `knownIssue`: it is `{ issue, match }`, `issue` a
+ * non-empty string and `match` a RegExp. Without `match` a known issue
+ * would excuse every failure of the case, a second bug or a broken check
+ * too, so a plain string or an object without one is a mistake.
  */
 function validateKnownIssue(known) {
   if (known === undefined) return [];
+  const why = 'without match it would excuse every failure of the case';
   if (typeof known === 'string') {
-    return known.trim() ? [] : ['knownIssue is an empty string'];
+    return [`knownIssue must be { issue, match }, not a string: ${why}`];
   }
   if (!isObject(known) || known instanceof RegExp) {
-    return ['knownIssue must be a string or { issue, match }'];
+    return ['knownIssue must be { issue, match }'];
   }
-  const problems = [];
-  for (const key of Object.keys(known)) {
-    if (!KNOWN_ISSUE_KEYS.includes(key)) {
-      problems.push(
-        `unknown knownIssue key ${quote(key)} (known: ${KNOWN_ISSUE_KEYS.join(', ')})`,
-      );
-    }
-  }
+  const problems = unknownKeys(known, KNOWN_ISSUE_KEYS, 'knownIssue');
   if (typeof known.issue !== 'string' || !known.issue.trim()) {
     problems.push('knownIssue.issue must be a non-empty string');
   }
-  if (known.match !== undefined && !(known.match instanceof RegExp)) {
+  if (known.match === undefined) {
+    problems.push(
+      `knownIssue needs match, a RegExp for the failure messages it excuses: ${why}`,
+    );
+  } else if (!(known.match instanceof RegExp)) {
     problems.push('knownIssue.match must be a RegExp');
   }
   return problems;
 }
 
-/** A case's `knownIssue` as `{ issue, match? }`; undefined without one. */
-export function knownIssueOf(c) {
-  const known = c?.knownIssue;
-  if (known === undefined) return undefined;
-  return typeof known === 'string' ? { issue: known } : known;
-}
-
 /**
- * Whether the case's known issue excuses `failure`: every failure when it
- * has no `match`, otherwise those whose message matches `match`.
+ * Whether the case's known issue excuses `failure`: its message matches
+ * the known issue's `match`. A known issue without a RegExp `match`, which
+ * validateCase rejects, excuses nothing.
  */
 export function isKnownFailure(c, failure) {
-  const known = knownIssueOf(c);
-  if (!known) return false;
-  if (!known.match) return true;
+  const match = c?.knownIssue?.match;
+  if (!(match instanceof RegExp)) return false;
   // `search` ignores `lastIndex`, so a /g RegExp answers the same each time.
-  return String(failure.message ?? '').search(known.match) !== -1;
+  return String(failure.message ?? '').search(match) !== -1;
 }
 
 /**
@@ -390,7 +404,7 @@ export function isKnownFailure(c, failure) {
  */
 export function caseStatus(c, failures) {
   if (failures.some((f) => f.kind === 'case-error')) return 'case-error';
-  if (!knownIssueOf(c)) return failures.length ? 'failed' : 'passed';
+  if (!c?.knownIssue) return failures.length ? 'failed' : 'passed';
   if (failures.length === 0) return 'fixed-known-issue';
   return failures.every((f) => isKnownFailure(c, f)) ? 'known-issue' : 'failed';
 }
@@ -406,8 +420,13 @@ export function accountSetup(c) {
   return setup;
 }
 
-/** Every problem with a case, as messages; `[]` when it is valid. */
-export function validateCase(c, operationsAt) {
+/**
+ * Every problem with a case, as messages; `[]` when it is valid.
+ * `operationsAt(version)` lists the node's operations at a version (the
+ * latest by default), undefined for a version the node doesn't have;
+ * `versions` are the node's versions, for the messages.
+ */
+export function validateCase(c, operationsAt, versions = []) {
   if (!isObject(c)) return ['the default export is not a case object'];
   const problems = [];
   for (const key of Object.keys(c)) {
@@ -441,6 +460,11 @@ export function validateCase(c, operationsAt) {
     if (c.steps !== undefined) {
       problems.push('a server case has no steps: its run(t) drives n8n');
     }
+    if (c.nodeVersion !== undefined) {
+      problems.push(
+        "a server case has no steps for nodeVersion: set each node's typeVersion in the workflows its run(t) registers",
+      );
+    }
     if (isObject(c.expect) && c.expect.steps !== undefined) {
       problems.push(
         'a server case has no steps to expect: check what n8n did in run(t)',
@@ -467,13 +491,16 @@ export function validateCase(c, operationsAt) {
   if (c.run !== undefined) {
     problems.push('only a server case has run() (set kind: "server")');
   }
+  if (c.nodeVersion !== undefined && !operationsAt(c.nodeVersion)) {
+    problems.push(`nodeVersion: ${noVersion(c.nodeVersion, versions)}`);
+  }
   if (!Array.isArray(c.steps) || c.steps.length === 0) {
     problems.push('the case has no steps');
     return problems;
   }
   const nodeNames = new Set([TRIGGER_NAME]);
   c.steps.forEach((step, i) => {
-    problems.push(...validateStep(step, i, c, operationsAt));
+    problems.push(...validateStep(step, i, c, operationsAt, versions));
     if (typeof step?.name !== 'string') return;
     const names = step.input
       ? [inputNodeName(step.name), step.name]
@@ -508,9 +535,10 @@ export async function loadCases(dir, { only, description } = {}) {
     (full) => !only?.length || only.some((o) => relativeOf(full).includes(o)),
   );
   let operationsAt;
+  let versions;
   try {
     const desc = description ?? loadNodeDescription();
-    const versions = [desc.version].flat();
+    versions = [desc.version].flat();
     const cache = new Map();
     operationsAt = (version = latestVersion(desc)) => {
       if (!versions.includes(version)) return undefined;
@@ -530,7 +558,7 @@ export async function loadCases(dir, { only, description } = {}) {
     const file = relativeOf(full);
     try {
       const mod = await import(pathToFileURL(full).href);
-      const problems = validateCase(mod.default, operationsAt);
+      const problems = validateCase(mod.default, operationsAt, versions);
       results.push(
         problems.length
           ? { file, error: problems.join('; ') }

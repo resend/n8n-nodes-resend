@@ -898,9 +898,8 @@ describe('errors inside the fake', () => {
       account,
     });
     expect(failures).toEqual([failure]);
-    expect(caseStatus({ knownIssue: 'pending: x' }, failures)).toBe(
-      'case-error',
-    );
+    const any = { knownIssue: { issue: 'pending: x', match: /./ } };
+    expect(caseStatus(any, failures)).toBe('case-error');
   });
 
   it('fail a server case', async () => {

@@ -143,7 +143,8 @@ function resendNode(c, step, credentialId, latestVersion) {
       node.waitBetweenTries = step.waitBetweenTries;
     }
   }
-  // Without `input`, a step runs once, whatever the step before returned.
+  // Without `input`, a step runs once, however many items the step before
+  // returned; after one that returned none, n8n doesn't run it at all.
   if (!step.input) node.executeOnce = true;
   // An empty output (an empty list) then becomes one empty item, so the
   // steps after it still run.

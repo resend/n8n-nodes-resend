@@ -2,7 +2,13 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { formatReport, toJson, writeReport } from '../../e2e/runner/report.mjs';
+import {
+  formatReport,
+  runPassed,
+  summaryLine,
+  toJson,
+  writeReport,
+} from '../../e2e/runner/report.mjs';
 
 const request = {
   step: 'Get topic',
@@ -28,6 +34,7 @@ const report = {
     caseError: 0,
     notRun: 0,
     blocked: 0,
+    fakeViolations: 0,
   },
   cases: [
     {
@@ -71,7 +78,7 @@ describe('report', () => {
     expect(md).not.toContain('topics/ok.mjs (');
   });
 
-  it('warns when a known issue has no match, and marks known failures', () => {
+  it('lists known issues with their match, and marks known failures', () => {
     const agent = {
       kind: 'invariant',
       message: '1 request(s) without the n8n-nodes-resend user agent',
@@ -85,17 +92,14 @@ describe('report', () => {
       failures: [agent],
       requests: [],
       knownIssue: `pending: ${file}`,
+      knownIssueMatch: '/user agent/',
       ...extra,
     });
     const md = formatReport({
       ...report,
       cases: [
-        result('emails/loose.mjs', 'known-issue'),
-        result('emails/tight.mjs', 'known-issue', {
-          knownIssueMatch: '/user agent/',
-        }),
+        result('emails/tight.mjs', 'known-issue'),
         result('emails/broken.mjs', 'failed', {
-          knownIssueMatch: '/user agent/',
           failures: [
             agent,
             { kind: 'request', message: 'expected 1 request(s), got 3' },
@@ -103,18 +107,91 @@ describe('report', () => {
         }),
       ],
     });
-    const lines = md.split('\n');
-    const at = (text) => lines.findIndex((l) => l.includes(text));
-    expect(lines[at('emails/loose.mjs — emails/loose.mjs:') + 1]).toMatch(
-      /no `match`.*other checks are not enforced/,
+    expect(md).toContain(
+      '## Known issues\n\n- emails/tight.mjs — emails/tight.mjs: pending: emails/tight.mjs (matching /user agent/) (1 failure(s))\n\n',
     );
-    expect(lines[at('emails/tight.mjs — emails/tight.mjs:') + 1]).not.toMatch(
-      /not enforced/,
-    );
-    expect(md).toContain('emails/tight.mjs — emails/tight.mjs: pending:');
-    expect(md).toContain('(matching /user agent/)');
+    expect(md).not.toContain('Warning');
     expect(md).toContain('#### emails/broken.mjs (invariant, known issue)');
     expect(md).toContain('#### emails/broken.mjs (request)');
+  });
+
+  it('counts fake response violations and unhandled rejections, and lists them', () => {
+    const violation = {
+      operationKey: 'GET /topics/{id}',
+      where: 'response',
+      pointer: '/created_at',
+      message: 'must be string',
+    };
+    const md = formatReport({
+      ...report,
+      summary: { ...report.summary, failed: 0, fakeViolations: 51 },
+      cases: [report.cases[0]],
+      fakeViolations: Array.from({ length: 51 }, () => violation),
+      unhandledRejections: ['Error: boom'],
+    });
+    const lines = md.split('\n');
+    expect(lines[2]).toBe(
+      '1 passed, 0 failed, 51 fake response violation(s), 1 unhandled rejection(s) (n8n 2.50.8, 4.2 s)',
+    );
+    // Nothing stopped the run: it went on and finished.
+    expect(md).not.toContain('Run stopped');
+    expect(md).toContain('## Fake response violations (bugs in the fake)');
+    expect(md).toContain('which fails the run');
+    expect(md).toContain(
+      '- GET /topics/{id} response/created_at: must be string',
+    );
+    expect(md).toContain('- … 1 more in report.json');
+    expect(md).toContain('## Unhandled rejections');
+    expect(md).toContain('- Error: boom');
+  });
+
+  it('says "Run stopped" only for a run that stopped', () => {
+    const stopped = { ...report, error: 'n8n exited (code 1)' };
+    expect(formatReport(stopped)).toContain('Run stopped: n8n exited (code 1)');
+    expect(summaryLine(stopped)).toContain('run failed (see "Run stopped")');
+    expect(formatReport(report)).not.toContain('Run stopped');
+  });
+
+  it('passes a run only when every case passed and nothing else failed it', () => {
+    const passing = {
+      cases: [{ status: 'passed' }, { status: 'known-issue' }],
+      summary: { blocked: 0, fakeViolations: 0 },
+      fakeViolations: [],
+    };
+    expect(runPassed(passing)).toBe(true);
+    for (const status of [
+      'failed',
+      'case-error',
+      'fixed-known-issue',
+      'not-run',
+    ]) {
+      expect(runPassed({ ...passing, cases: [{ status }] })).toBe(false);
+    }
+    // In a chaos run, every case run must have passed.
+    expect(runPassed({ ...passing, chaos: {} })).toBe(false);
+    expect(
+      runPassed({ ...passing, chaos: {}, cases: [{ status: 'passed' }] }),
+    ).toBe(true);
+    expect(
+      runPassed({ ...passing, summary: { blocked: 1, fakeViolations: 0 } }),
+    ).toBe(false);
+    expect(runPassed({ ...passing, fakeViolations: [{ message: 'x' }] })).toBe(
+      false,
+    );
+    expect(
+      runPassed({
+        ...passing,
+        chaos: {},
+        cases: [{ status: 'passed' }],
+        fakeViolations: [{ message: 'x' }],
+      }),
+    ).toBe(false);
+    expect(runPassed({ ...passing, unhandledRejections: ['Error: x'] })).toBe(
+      false,
+    );
+    expect(runPassed({ ...passing, error: 'interrupted (SIGINT)' })).toBe(
+      false,
+    );
   });
 
   it('report.json keeps objects shared between failures and requests', () => {

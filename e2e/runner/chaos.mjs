@@ -320,10 +320,14 @@ export function chaosTally(records) {
  * `CHAOS_OUTPUT_TRANSFORMS`) and `failed`, the answers chaos could bend and
  * `changed` (summed `bent` tallies), `findings` that fail the run and
  * those `covered`, step errors the verdict `exempted`, server cases
- * `skipped`, and what couldn't be judged (`caseError`, `notRun`) or got
- * out (`blocked`).
+ * `skipped`, what couldn't be judged (`caseError`, `notRun`) or got out
+ * (`blocked`), and the fake's answers that broke the spec
+ * (`fakeViolations`).
  */
-export function chaosSummary(results, { skipped = [], blocked = 0 } = {}) {
+export function chaosSummary(
+  results,
+  { skipped = [], blocked = 0, fakeViolations = 0 } = {},
+) {
   const count = (status) => results.filter((r) => r.status === status).length;
   const sum = (key) => results.reduce((n, r) => n + (r.bent?.[key] ?? 0), 0);
   const findings = results.flatMap((r) => r.findings ?? []);
@@ -339,5 +343,6 @@ export function chaosSummary(results, { skipped = [], blocked = 0 } = {}) {
     covered: findings.filter((f) => f.covered).length,
     exempted: results.reduce((n, r) => n + (r.exempted?.length ?? 0), 0),
     skipped: skipped.length,
+    fakeViolations,
   };
 }

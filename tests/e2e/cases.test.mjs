@@ -447,18 +447,22 @@ describe('loadCases', () => {
       );
       writeFileSync(
         join(sub, 'known.mjs'),
-        caseSource({
-          ...valid,
-          name: 'known',
-          kind: 'workflow',
-          knownIssue: 'pending: x',
-          credential: 'apiKey',
-          faults: [],
-          rateLimit: { perSecond: 2 },
-          quota: { daily: 1 },
-          pageSize: 1,
-          setup: {},
-        }),
+        [
+          `const c = ${JSON.stringify({
+            ...valid,
+            name: 'known',
+            kind: 'workflow',
+            credential: 'apiKey',
+            nodeVersion: 2.1,
+            faults: [],
+            rateLimit: { perSecond: 2 },
+            quota: { daily: 1 },
+            pageSize: 1,
+            setup: {},
+          })};`,
+          "c.knownIssue = { issue: 'pending: x', match: /x/ };",
+          'export default c;',
+        ].join('\n'),
       );
       const results = await loadCases(sub, { description });
       const errorOf = (file) => results.find((r) => r.file === file).error;
@@ -470,7 +474,7 @@ describe('loadCases', () => {
     }
   });
 
-  it('takes knownIssue as a string or { issue, match }', async () => {
+  it('takes knownIssue only as { issue, match }, match a RegExp', async () => {
     const sub = mkdtempSync(join(tmpdir(), 'e2e-cases-known-'));
     const withKnown = (name, source) =>
       [
@@ -479,8 +483,9 @@ describe('loadCases', () => {
         'export default c;',
       ].join('\n');
     const files = {
-      'string.mjs': "'pending: x'",
       'object.mjs': "{ issue: 'pending: x', match: /user agent/i }",
+      // Without `match`, it would excuse every failure of the case.
+      'string.mjs': "'pending: x'",
       'no-match.mjs': "{ issue: 'pending: x' }",
       'empty.mjs': "''",
       'number.mjs': '42',
@@ -494,21 +499,64 @@ describe('loadCases', () => {
       }
       const results = await loadCases(sub, { description });
       const errorOf = (file) => results.find((r) => r.file === file).error;
-      expect(errorOf('string.mjs')).toBeUndefined();
+      const why = 'without match it would excuse every failure of the case';
       expect(errorOf('object.mjs')).toBeUndefined();
-      expect(errorOf('no-match.mjs')).toBeUndefined();
-      expect(errorOf('empty.mjs')).toMatch(/knownIssue/);
-      expect(errorOf('number.mjs')).toMatch(
-        /knownIssue must be a string or \{ issue, match \}/,
+      expect(errorOf('string.mjs')).toBe(
+        `knownIssue must be { issue, match }, not a string: ${why}`,
       );
-      expect(errorOf('no-issue.mjs')).toMatch(/knownIssue\.issue/);
-      expect(errorOf('text-match.mjs')).toMatch(
-        /knownIssue\.match must be a RegExp/,
+      expect(errorOf('empty.mjs')).toBe(errorOf('string.mjs'));
+      expect(errorOf('no-match.mjs')).toBe(
+        `knownIssue needs match, a RegExp for the failure messages it excuses: ${why}`,
       );
-      expect(errorOf('typo.mjs')).toMatch(/unknown knownIssue key "matches"/);
+      expect(errorOf('number.mjs')).toBe('knownIssue must be { issue, match }');
+      expect(errorOf('no-issue.mjs')).toBe(
+        'knownIssue.issue must be a non-empty string',
+      );
+      expect(errorOf('text-match.mjs')).toBe(
+        'knownIssue.match must be a RegExp',
+      );
+      expect(errorOf('typo.mjs')).toBe(
+        `unknown knownIssue key "matches" (known: issue, match); knownIssue needs match, a RegExp for the failure messages it excuses: ${why}`,
+      );
     } finally {
       rmSync(sub, { recursive: true, force: true });
     }
+  });
+
+  it("checks nodeVersion against the node's versions, also without a Resend step", async () => {
+    const step = { name: 'A', resource: 'topics', operation: 'list' };
+    const clock = { name: 'Wait', clock: { advance: '1s' } };
+    const has = '(it has 1, 2, 2.1)';
+    const errors = await errorsOf({
+      'ok.mjs': { name: 'ok', nodeVersion: 2, steps: [step] },
+      'bad.mjs': {
+        name: 'bad',
+        nodeVersion: 3,
+        steps: [step, { ...step, name: 'B' }],
+      },
+      'clock-only.mjs': { name: 'clock', nodeVersion: 3, steps: [clock] },
+      'text.mjs': { name: 'text', nodeVersion: '2', steps: [clock] },
+      'step.mjs': { name: 'step', steps: [{ ...step, version: 3 }] },
+      'server.mjs':
+        "{ name: 'server', kind: 'server', nodeVersion: 2, run: async () => {} }",
+    });
+    expect(errors['ok.mjs']).toBeUndefined();
+    // Once, for the case: not again for each step that takes it.
+    expect(errors['bad.mjs']).toBe(
+      `nodeVersion: the node has no version 3 ${has}`,
+    );
+    expect(errors['clock-only.mjs']).toBe(
+      `nodeVersion: the node has no version 3 ${has}`,
+    );
+    expect(errors['text.mjs']).toBe(
+      `nodeVersion: the node has no version "2" ${has}`,
+    );
+    expect(errors['step.mjs']).toBe(
+      `step "A": the node has no version 3 ${has}`,
+    );
+    expect(errors['server.mjs']).toBe(
+      "a server case has no steps for nodeVersion: set each node's typeVersion in the workflows its run(t) registers",
+    );
   });
 
   it('rejects a fromStep that names a step the case lacks', async () => {
@@ -736,6 +784,53 @@ describe('expect.execution', () => {
       'unknown expect key "step" (known: steps, requests, state, specViolation, execution); unknown expect key "executions" (known: steps, requests, state, specViolation, execution)',
     );
   });
+
+  it('rejects keys inside a step or request expectation that the checks do not read', async () => {
+    const stepKeys = '(known: items, json, error)';
+    const requestKeys =
+      '(known: step, method, path, status, query, body, headers, count)';
+    const every = {
+      step: 'Create topic',
+      method: 'POST',
+      path: '/topics',
+      status: 201,
+      query: {},
+      body: { name: 'x' },
+      headers: { 'user-agent': 'n8n-nodes-resend' },
+      count: 1,
+    };
+    const errors = await errorsOf({
+      'every.mjs': {
+        ...valid,
+        name: 'every',
+        expect: {
+          steps: { 'Create topic': { items: 1, json: {}, error: {} } },
+          requests: [every],
+        },
+      },
+      'typos.mjs': {
+        ...valid,
+        name: 'typos',
+        expect: {
+          steps: { 'Create topic': { item: 1, statusCode: 422 } },
+          requests: [{ path: '/topics', bodi: { name: 'x' }, times: 1 }],
+        },
+      },
+      'server.mjs': `{ name: 'server', kind: 'server', run: async () => {}, expect: { requests: [{ path: '/topics', stauts: 200 }] } }`,
+    });
+    expect(errors['every.mjs']).toBeUndefined();
+    expect(errors['typos.mjs']).toBe(
+      [
+        `unknown expect.steps["Create topic"] key "item" ${stepKeys}`,
+        `unknown expect.steps["Create topic"] key "statusCode" ${stepKeys}`,
+        `unknown expect.requests[0] key "bodi" ${requestKeys}`,
+        `unknown expect.requests[0] key "times" ${requestKeys}`,
+      ].join('; '),
+    );
+    expect(errors['server.mjs']).toBe(
+      `unknown expect.requests[0] key "stauts" ${requestKeys}`,
+    );
+  });
 });
 
 describe('case helpers', () => {
@@ -862,9 +957,9 @@ describe('caseStatus', () => {
     expect(caseStatus({}, [count])).toBe('failed');
   });
 
-  it('a known issue without match excuses every failure', () => {
+  it('a known issue without a RegExp match, which validation rejects, excuses nothing', () => {
     for (const knownIssue of ['pending: x', { issue: 'pending: x' }]) {
-      expect(caseStatus({ knownIssue }, [agent, count])).toBe('known-issue');
+      expect(caseStatus({ knownIssue }, [agent])).toBe('failed');
       expect(caseStatus({ knownIssue }, [])).toBe('fixed-known-issue');
     }
   });
@@ -882,11 +977,10 @@ describe('caseStatus', () => {
     expect(caseStatus(c, [agent, agent])).toBe('known-issue');
   });
 
-  it('a case error wins over a known issue', () => {
+  it('a case error wins over a known issue, even one that matches it', () => {
     const error = failure('case-error', 'the fake rejected the case setup');
-    expect(caseStatus({ knownIssue: 'pending: x' }, [error])).toBe(
-      'case-error',
-    );
+    const any = { knownIssue: { issue: 'pending: x', match: /./ } };
+    expect(caseStatus(any, [error])).toBe('case-error');
     expect(caseStatus(matching, [error])).toBe('case-error');
   });
 });

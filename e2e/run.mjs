@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // End-to-end tests: the built node runs in a real, local n8n against a fake
-// Resend API built from Resend's OpenAPI spec. Nothing leaves the machine.
+// Resend API built from Resend's OpenAPI spec. Nothing goes to Resend, and
+// after n8n's one-time install from npm a run needs no network.
 // See e2e/README.md.
 //
 // pnpm test:e2e [--only a,b] [--rerun-failed] [--json] [--keep] [--skip-build]
@@ -23,7 +24,6 @@ import {
   caseStatus,
   isKnownFailure,
   keyScopeOf,
-  knownIssueOf,
   loadCases,
 } from './runner/cases.mjs';
 import {
@@ -69,6 +69,7 @@ import {
 } from './runner/node-description.mjs';
 import {
   formatReport,
+  runPassed,
   summaryLine,
   toJson,
   writeReport,
@@ -271,10 +272,10 @@ function prepareCase(fake, entry, ci, chaos) {
       exempted: [],
     });
   } else {
-    const known = knownIssueOf(entry.case);
+    const known = entry.case?.knownIssue;
     if (known) {
       result.knownIssue = known.issue;
-      if (known.match) result.knownIssueMatch = String(known.match);
+      result.knownIssueMatch = String(known.match);
     }
   }
   const caseError = (message) => {
@@ -364,13 +365,13 @@ async function main() {
   const out = opts.json ? process.stderr : process.stdout;
   const log = (...parts) => out.write(`[e2e] ${parts.join(' ')}\n`);
   // A case's own async code (an expectation, a matcher) that rejects
-  // unobserved must not kill the runner before it writes the report: it
-  // fails the run instead.
+  // unobserved must not kill the runner before it writes the report: the
+  // run goes on, and the rejection fails it.
   const unhandled = [];
   process.on('unhandledRejection', (reason) => {
-    const message = `unhandled rejection: ${reason?.stack ?? reason}`;
+    const message = String(reason?.stack ?? reason);
     unhandled.push(message.split('\n')[0]);
-    log(message);
+    log(`unhandled rejection: ${message}`);
   });
 
   const startedAt = new Date();
@@ -540,6 +541,7 @@ async function main() {
     ? chaosSummary(results, {
         skipped: plan.skipped,
         blocked: failingBlocked(blocked),
+        fakeViolations: fake.violations.length,
       })
     : {
         passed: count('passed'),
@@ -549,6 +551,7 @@ async function main() {
         caseError: count('case-error'),
         notRun: count('not-run'),
         blocked: failingBlocked(blocked),
+        fakeViolations: fake.violations.length,
       };
   const report = {
     runId,
@@ -589,39 +592,30 @@ async function main() {
       }),
     );
   }
-  const stopped = [runError ?? run.reason, ...unhandled].filter(Boolean);
-  if (stopped.length) report.error = stopped.join('; ');
+  const stopped = runError ?? run.reason;
+  if (stopped) report.error = stopped;
+  if (unhandled.length) report.unhandledRejections = [...unhandled];
   writeReport(runDir, report);
   if (!opts.keep) rmSync(userFolder, { recursive: true, force: true });
 
+  const passed = runPassed(report);
   if (opts.json) {
     process.stdout.write(`${toJson(report)}\n`);
-  } else {
-    const failing = results.some((r) => r.status !== 'passed');
-    if (
-      failing ||
-      report.summary.blocked ||
-      report.error ||
-      report.chaos?.findings.length
-    ) {
-      out.write(`\n${formatReport(report, { caseList: false })}\n`);
-    } else if (report.coverage) {
-      const block = coverageSection(report.coverage, {
-        partial: report.partial,
-      });
-      out.write(`\n${block.join('\n')}\n`);
-    }
+  } else if (
+    !passed ||
+    results.some((r) => r.status !== 'passed') ||
+    report.chaos?.findings.length
+  ) {
+    out.write(`\n${formatReport(report, { caseList: false })}\n`);
+  } else if (report.coverage) {
+    const block = coverageSection(report.coverage, {
+      partial: report.partial,
+    });
+    out.write(`\n${block.join('\n')}\n`);
   }
   log(summaryLine(report));
   log(`report: ${join(runDir, 'report.md')}`);
-  // A chaos run fails on a finding CHAOS_OUTPUT_TRANSFORMS doesn't cover
-  // (its case run is `failed`), as on a case it couldn't judge.
-  const passing = plan ? ['passed'] : ['passed', 'known-issue'];
-  const ok =
-    results.every((r) => passing.includes(r.status)) &&
-    report.summary.blocked === 0 &&
-    !report.error;
-  return ok ? 0 : 1;
+  return passed ? 0 : 1;
 }
 
 async function stopN8n(run) {

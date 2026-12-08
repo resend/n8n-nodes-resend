@@ -48,6 +48,39 @@ const show = (value) =>
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
+/**
+ * The summary line's parts for what fails a run besides its cases: blocked
+ * requests, the fake's answers that broke the spec, unhandled rejections
+ * and a stopped run.
+ */
+const runProblems = (report) => {
+  const s = report.summary;
+  const unhandled = report.unhandledRejections?.length;
+  return [
+    s.blocked && `${s.blocked} blocked host request(s)`,
+    s.fakeViolations && `${s.fakeViolations} fake response violation(s)`,
+    unhandled && `${unhandled} unhandled rejection(s)`,
+    report.error && 'run failed (see "Run stopped")',
+  ];
+};
+
+/**
+ * Whether a run passes, which is exit code 0: every case run is `passed`
+ * (or `known-issue`, outside chaos mode), no blocked request fails the
+ * run, every answer of the fake kept to the spec, no rejection went
+ * unhandled, and nothing stopped the run.
+ */
+export function runPassed(report) {
+  const passing = report.chaos ? ['passed'] : ['passed', 'known-issue'];
+  return (
+    report.cases.every((r) => passing.includes(r.status)) &&
+    !report.summary.blocked &&
+    !report.fakeViolations?.length &&
+    !report.unhandledRejections?.length &&
+    !report.error
+  );
+}
+
 /** A chaos run's summary line (`report.chaos`, runner/chaos.mjs). */
 export function chaosSummaryLine(report) {
   const s = report.summary;
@@ -64,8 +97,7 @@ export function chaosSummaryLine(report) {
       plural(s.skipped, 'server case skipped', 'server cases skipped'),
     s.caseError && plural(s.caseError, 'case error'),
     s.notRun && `${s.notRun} not run`,
-    s.blocked && `${s.blocked} blocked host request(s)`,
-    report.error && 'run failed (see "Run stopped")',
+    ...runProblems(report),
   ].filter(Boolean);
   return `chaos seed ${seed}, ${plural(rounds, 'round')} (${modes.map((m) => m.mode).join(', ')}): ${parts.join(', ')} (n8n ${report.n8n}, ${(report.durationMs / 1000).toFixed(1)} s)`;
 }
@@ -80,8 +112,7 @@ export function summaryLine(report) {
     s.fixedKnownIssue && `${s.fixedKnownIssue} known issue now passing`,
     s.caseError && `${s.caseError} case error`,
     s.notRun && `${s.notRun} not run`,
-    s.blocked && `${s.blocked} blocked host request(s)`,
-    report.error && 'run failed (see "Run stopped")',
+    ...runProblems(report),
   ].filter(Boolean);
   return `${parts.join(', ')} (n8n ${report.n8n}, ${(report.durationMs / 1000).toFixed(1)} s)`;
 }
@@ -237,12 +268,18 @@ export function formatChaosReport(report) {
       }
     }
   }
-  lines.push(...formatOutbound(report));
+  lines.push(...formatRunSections(report));
   return lines.join('\n');
 }
 
-/** The blocked-hosts and fake-violations sections, as either report has them. */
-function formatOutbound(report) {
+/** Fake response violations report.md lists; report.json has them all. */
+const MAX_VIOLATIONS = 50;
+
+/**
+ * The sections either report has: blocked outbound requests, the fake's
+ * answers that broke the spec, and unhandled rejections.
+ */
+function formatRunSections(report) {
   const lines = [];
   if (report.blockedHosts?.length) {
     lines.push('## Blocked outbound requests', '');
@@ -254,12 +291,35 @@ function formatOutbound(report) {
     }
     lines.push('');
   }
-  if (report.fakeViolations?.length) {
-    lines.push('## Fake response violations (bugs in the fake)', '');
-    for (const v of report.fakeViolations.slice(0, 50)) {
+  const violations = report.fakeViolations ?? [];
+  if (violations.length) {
+    lines.push(
+      '## Fake response violations (bugs in the fake)',
+      '',
+      'The fake answered outside the spec, which fails the run: the cases proved nothing against these answers. Fix the fake, or the overlay if the spec is wrong.',
+      '',
+    );
+    for (const v of violations.slice(0, MAX_VIOLATIONS)) {
       lines.push(
         `- ${v.operationKey ?? '?'} ${v.where}${v.pointer}: ${v.message}`,
       );
+    }
+    if (violations.length > MAX_VIOLATIONS) {
+      lines.push(
+        `- … ${violations.length - MAX_VIOLATIONS} more in report.json`,
+      );
+    }
+    lines.push('');
+  }
+  if (report.unhandledRejections?.length) {
+    lines.push(
+      '## Unhandled rejections',
+      '',
+      "A promise rejected with nothing to handle it, such as one a case's own async code started and didn't await, which fails the run. The run went on; the runner's console output has each stack.",
+      '',
+    );
+    for (const message of report.unhandledRejections) {
+      lines.push(`- ${message}`);
     }
     lines.push('');
   }
@@ -304,15 +364,10 @@ export function formatReport(report, { caseList = true } = {}) {
       lines.push(
         `- ${result.file} — ${result.name}: ${result.knownIssue}${matching} (${result.failures.length} failure(s))`,
       );
-      if (!result.knownIssueMatch) {
-        lines.push(
-          "  Warning: this known issue has no `match`, so it excuses every failure: the case's other checks are not enforced.",
-        );
-      }
     }
     lines.push('');
   }
-  lines.push(...formatOutbound(report));
+  lines.push(...formatRunSections(report));
   if (report.coverage) {
     lines.push(
       ...coverageSection(report.coverage, { partial: report.partial }),

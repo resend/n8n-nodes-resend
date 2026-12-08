@@ -242,7 +242,8 @@ export function testMap({ coverage, cases, versions }) {
 
 /**
  * The newest run report that is a full default run (not `--only`,
- * `--rerun-failed`, `--chaos` or a stopped run), or undefined.
+ * `--rerun-failed`, `--chaos`, a stopped run or one with an unhandled
+ * rejection), or undefined.
  */
 export function newestFullRun(runsDir = RUNS_DIR) {
   if (!existsSync(runsDir)) return undefined;
@@ -256,7 +257,13 @@ export function newestFullRun(runsDir = RUNS_DIR) {
     } catch {
       continue;
     }
-    if (report.coverage && !report.partial && !report.chaos && !report.error) {
+    if (
+      report.coverage &&
+      !report.partial &&
+      !report.chaos &&
+      !report.error &&
+      !report.unhandledRejections?.length
+    ) {
       return report;
     }
   }

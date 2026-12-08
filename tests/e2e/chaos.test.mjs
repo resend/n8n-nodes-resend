@@ -1178,6 +1178,7 @@ describe('chaosTally and chaosSummary', () => {
     const summary = chaosSummary(results, {
       skipped: [{ file: 's.mjs' }],
       blocked: 2,
+      fakeViolations: 3,
     });
     expect(summary).toEqual({
       passed: 1,
@@ -1191,7 +1192,9 @@ describe('chaosTally and chaosSummary', () => {
       covered: 1,
       exempted: 2,
       skipped: 1,
+      fakeViolations: 3,
     });
+    expect(chaosSummary([]).fakeViolations).toBe(0);
     expect(
       chaosSummaryLine({
         n8n: '2.50.8',
@@ -1200,7 +1203,7 @@ describe('chaosTally and chaosSummary', () => {
         chaos: { seed: 4, rounds: 1, modes: chaosRounds(4, 1) },
       }),
     ).toBe(
-      'chaos seed 4, 1 round (tinyPages): 2 case runs judged, 3 of 5 answers changed, 1 finding, 1 covered by CHAOS_OUTPUT_TRANSFORMS, 2 step errors not judged, 1 server case skipped, 1 case error, 1 not run, 2 blocked host request(s) (n8n 2.50.8, 1.0 s)',
+      'chaos seed 4, 1 round (tinyPages): 2 case runs judged, 3 of 5 answers changed, 1 finding, 1 covered by CHAOS_OUTPUT_TRANSFORMS, 2 step errors not judged, 1 server case skipped, 1 case error, 1 not run, 2 blocked host request(s), 3 fake response violation(s) (n8n 2.50.8, 1.0 s)',
     );
   });
 });
@@ -1305,5 +1308,32 @@ describe('the chaos report', () => {
     expect(md).toContain(
       '- Request: no answer that chaos bent came before the error',
     );
+  });
+
+  it('lists fake response violations and unhandled rejections without "Run stopped"', () => {
+    const md = formatReport({
+      ...report,
+      summary: { ...report.summary, fakeViolations: 1 },
+      fakeViolations: [
+        {
+          operationKey: 'GET /topics/{id}',
+          where: 'response',
+          pointer: '/created_at',
+          message: 'must be string',
+        },
+      ],
+      unhandledRejections: ['Error: stray'],
+    });
+    expect(md).not.toContain('Run stopped');
+    expect(md).toContain(
+      '1 fake response violation(s), 1 unhandled rejection(s)',
+    );
+    expect(md).toContain('## Fake response violations (bugs in the fake)');
+    expect(md).toContain('which fails the run');
+    expect(md).toContain(
+      '- GET /topics/{id} response/created_at: must be string',
+    );
+    expect(md).toContain('## Unhandled rejections');
+    expect(md).toContain('- Error: stray');
   });
 });
