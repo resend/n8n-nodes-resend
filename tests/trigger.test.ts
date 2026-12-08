@@ -691,29 +691,24 @@ describe('webhook after a signing secret rotation', () => {
     expect(response.statusCode).toBe(401);
   });
 
-  it('answers 401 when Resend cannot be asked', async () => {
-    const { context, httpRequest, response, staticData } = afterRotation(
-      'wh_unreachable',
-      { requestError: { httpCode: '500' } },
-    );
-
-    await expect(trigger.webhook.call(context)).resolves.toEqual({
-      noWebhookResponse: true,
-    });
-    expect(httpRequest).toHaveBeenCalledTimes(1);
-    expect(response.statusCode).toBe(401);
-    expect(response.jsonBody).toEqual({ error: 'Invalid webhook signature' });
-    expect(staticData.webhookSigningSecret).toBe(SIGNING_SECRET);
-  });
-
-  it('counts a failed request toward the once-a-minute limit', async () => {
-    const first = afterRotation('wh_down', {
+  it('answers 401 when Resend cannot be asked, and waits a minute before asking again', async () => {
+    const first = afterRotation('wh_unreachable', {
       requestError: { httpCode: '500' },
     });
-    await trigger.webhook.call(first.context);
-    expect(first.httpRequest).toHaveBeenCalledTimes(1);
 
-    const second = afterRotation('wh_down', {
+    await expect(trigger.webhook.call(first.context)).resolves.toEqual({
+      noWebhookResponse: true,
+    });
+    expect(first.httpRequest).toHaveBeenCalledTimes(1);
+    expect(first.response.statusCode).toBe(401);
+    expect(first.response.jsonBody).toEqual({
+      error: 'Invalid webhook signature',
+    });
+    expect(first.staticData.webhookSigningSecret).toBe(SIGNING_SECRET);
+
+    // The next delivery, with the same stored data: the failed request
+    // counts toward the once-a-minute limit.
+    const second = afterRotation('wh_unreachable', {
       staticData: first.staticData,
       requestError: { httpCode: '500' },
     });
