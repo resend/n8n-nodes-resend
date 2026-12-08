@@ -158,7 +158,7 @@ export const description: INodeProperties[] = [
         },
         placeholder: 'Your plain text content here',
         description:
-          'Plain text version of the email for clients that do not support HTML. If omitted, Resend will auto-generate from the HTML content.',
+          'Plain text version of the email for clients that do not support HTML. If omitted, Resend will auto-generate from the HTML content. Leave it empty to send no plain text version.',
       },
       {
         displayName: 'Topic Name or ID',
