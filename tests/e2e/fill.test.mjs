@@ -108,6 +108,71 @@ describe('fill', () => {
     });
   });
 
+  it('fills a branch that only requires one of the listed properties', () => {
+    const schema = {
+      type: 'object',
+      anyOf: [{ required: ['name'] }, { required: ['from_name'] }],
+      properties: {
+        name: { type: 'string', minLength: 1 },
+        from_name: { type: 'string' },
+      },
+    };
+    expect(fill(schema, {}, ctx)).toEqual({ name: 'x' });
+  });
+
+  it('uses an example or default that fits, but not for ids or times', () => {
+    const schema = {
+      type: 'object',
+      required: ['id', 'created_at', 'name', 'tone', 'count', 'size'],
+      properties: {
+        id: { type: 'string', example: 'abc' },
+        created_at: {
+          type: 'string',
+          format: 'date-time',
+          example: '2020-01-01T00:00:00.000Z',
+        },
+        name: { type: 'string', example: 'Urgent' },
+        tone: { type: 'string', enum: ['plain', 'warm'], example: 'warm' },
+        count: { type: 'integer', minimum: 1, example: 0 },
+        size: { type: 'integer', default: 5 },
+      },
+    };
+    expect(fill(schema, {}, ctx)).toEqual({
+      id: expect.stringMatching(/^00000000-0000-4000-8000-\d{12}$/),
+      created_at: '2026-01-15T10:00:00.000Z',
+      name: 'Urgent',
+      tone: 'warm',
+      count: 1,
+      size: 5,
+    });
+  });
+
+  it('meets minLength, minItems, minimum and the uuid format', () => {
+    const uuid = expect.stringMatching(/^00000000-0000-4000-8000-\d{12}$/);
+    const schema = {
+      type: 'object',
+      required: ['name', 'labels', 'count', 'ratio', 'ref'],
+      properties: {
+        name: { type: 'string', minLength: 2 },
+        labels: {
+          type: 'array',
+          minItems: 2,
+          items: { type: 'string', format: 'uuid' },
+        },
+        count: { type: 'integer', minimum: 3 },
+        ratio: { type: 'number', exclusiveMinimum: 0 },
+        ref: { type: 'string', format: 'uuid' },
+      },
+    };
+    expect(fill(schema, {}, ctx)).toEqual({
+      name: 'xx',
+      labels: [uuid, uuid],
+      count: 3,
+      ratio: 0.5,
+      ref: uuid,
+    });
+  });
+
   it('returns null past depth 8', () => {
     const schema = {
       type: 'object',
