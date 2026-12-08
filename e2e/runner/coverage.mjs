@@ -2,6 +2,8 @@ import { CASE_CALL_STEP } from './expect.mjs';
 import { listNodeOperations } from './node-description.mjs';
 import { RESEND_NODE_TYPE } from './workflow.mjs';
 
+const RESEND_TRIGGER_TYPE = 'n8n-nodes-resend.resendTrigger';
+
 /**
  * Coverage of one run: which node operations and which spec endpoints the
  * cases exercised. `report.json` carries it as `coverage` (and `partial:
@@ -133,6 +135,21 @@ export const operationsOfWorkflows = (workflows) =>
         operation: n.parameters.operation,
       })),
   );
+
+/**
+ * The Resend Trigger versions the workflows use, as `[{ version }]`, each
+ * once (the coverage map's Trigger row reads it from the case result).
+ */
+export const triggerVersionsOfWorkflows = (workflows) =>
+  [
+    ...new Set(
+      workflows.flatMap((wf) =>
+        (wf.nodes ?? [])
+          .filter((n) => n.type === RESEND_TRIGGER_TYPE)
+          .map((n) => n.typeVersion),
+      ),
+    ),
+  ].map((version) => ({ version }));
 
 /** Counts by operation status, plus the endpoints hit. */
 export function coverageTotals(coverage) {

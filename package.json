@@ -42,6 +42,7 @@
     "test": "vitest run",
     "spec:update": "node scripts/spec-update.mjs",
     "test:e2e": "node e2e/run.mjs",
+    "coverage:map": "node scripts/coverage-map.mjs",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit"
   },

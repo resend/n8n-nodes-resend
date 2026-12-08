@@ -40,6 +40,7 @@ import {
   operationsOfSteps,
   operationsOfWorkflows,
   runCoverage,
+  triggerVersionsOfWorkflows,
 } from './runner/coverage.mjs';
 import { readExecution, waitForPublished } from './runner/executions.mjs';
 import {
@@ -994,6 +995,7 @@ async function runServerOne(ctx, n8n, entry) {
   }
   failures.push(...(await finish()));
   result.ran = operationsOfWorkflows(registered);
+  result.ranTriggers = triggerVersionsOfWorkflows(registered);
   if (run.aborted) return;
   fake.settle(account);
   await fake.whenDelivered(account);

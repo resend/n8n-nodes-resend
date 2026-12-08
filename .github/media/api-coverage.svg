@@ -1,0 +1,217 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="910" height="570" viewBox="0 0 910 570" role="img" aria-label="Resend API endpoints supported: 100% (139/139)">
+  <title>Resend API endpoints supported: 100% (139/139)</title>
+  <style>
+    .bg { fill: #ffffff; }
+    .t { fill: #1f2328; font: 600 16px -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
+    .n { fill: #1f2328; font: 13px -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
+    .c { fill: #59636e; font: 12px -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
+    .s-supported, .s-passing { fill: #1a7f37; }
+    .s-known { fill: #9a6700; }
+    .s-failing { fill: #cf222e; }
+    .s-missing, .s-uncovered { fill: #8c959f; }
+    .s-notPlanned { fill: #d0d7de; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0d1117; }
+      .t, .n { fill: #e6edf3; }
+      .c { fill: #8b949e; }
+      .s-supported, .s-passing { fill: #2ea043; }
+      .s-known { fill: #d29922; }
+      .s-failing { fill: #da3633; }
+      .s-missing, .s-uncovered { fill: #6e7681; }
+      .s-notPlanned { fill: #30363d; }
+    }
+  </style>
+  <rect class="bg" width="910" height="570" rx="6"/>
+  <text class="t" x="20" y="30" aria-hidden="true">Resend API endpoints supported: 100% (139/139)</text>
+  <text class="n" x="20" y="65">Emails</text>
+  <text class="c" x="890" y="65" text-anchor="end">10/10</text>
+  <rect class="s-supported" x="170" y="54" width="13" height="13" rx="3"><title>GET /emails: supported</title></rect>
+  <rect class="s-supported" x="186" y="54" width="13" height="13" rx="3"><title>POST /emails: supported</title></rect>
+  <rect class="s-supported" x="202" y="54" width="13" height="13" rx="3"><title>GET /emails/{email_id}: supported</title></rect>
+  <rect class="s-supported" x="218" y="54" width="13" height="13" rx="3"><title>PATCH /emails/{email_id}: supported</title></rect>
+  <rect class="s-supported" x="234" y="54" width="13" height="13" rx="3"><title>POST /emails/{email_id}/cancel: supported</title></rect>
+  <rect class="s-supported" x="250" y="54" width="13" height="13" rx="3"><title>POST /emails/{email_id}/share: supported</title></rect>
+  <rect class="s-supported" x="266" y="54" width="13" height="13" rx="3"><title>POST /emails/batch: supported</title></rect>
+  <rect class="s-supported" x="282" y="54" width="13" height="13" rx="3"><title>GET /emails/{email_id}/attachments: supported</title></rect>
+  <rect class="s-supported" x="298" y="54" width="13" height="13" rx="3"><title>GET /emails/{email_id}/attachments/{attachment_id}: supported</title></rect>
+  <rect class="s-supported" x="314" y="54" width="13" height="13" rx="3"><title>GET /emails/metrics: supported</title></rect>
+  <text class="n" x="20" y="90">Receiving Emails</text>
+  <text class="c" x="890" y="90" text-anchor="end">4/4</text>
+  <rect class="s-supported" x="170" y="79" width="13" height="13" rx="3"><title>GET /emails/receiving: supported</title></rect>
+  <rect class="s-supported" x="186" y="79" width="13" height="13" rx="3"><title>GET /emails/receiving/{email_id}: supported</title></rect>
+  <rect class="s-supported" x="202" y="79" width="13" height="13" rx="3"><title>GET /emails/receiving/{email_id}/attachments: supported</title></rect>
+  <rect class="s-supported" x="218" y="79" width="13" height="13" rx="3"><title>GET /emails/receiving/{email_id}/attachments/{attachment_id}: supported</title></rect>
+  <text class="n" x="20" y="115">Domains</text>
+  <text class="c" x="890" y="115" text-anchor="end">10/10</text>
+  <rect class="s-supported" x="170" y="104" width="13" height="13" rx="3"><title>GET /domains: supported</title></rect>
+  <rect class="s-supported" x="186" y="104" width="13" height="13" rx="3"><title>POST /domains: supported</title></rect>
+  <rect class="s-supported" x="202" y="104" width="13" height="13" rx="3"><title>GET /domains/{domain_id}: supported</title></rect>
+  <rect class="s-supported" x="218" y="104" width="13" height="13" rx="3"><title>PATCH /domains/{domain_id}: supported</title></rect>
+  <rect class="s-supported" x="234" y="104" width="13" height="13" rx="3"><title>DELETE /domains/{domain_id}: supported</title></rect>
+  <rect class="s-supported" x="250" y="104" width="13" height="13" rx="3"><title>POST /domains/{domain_id}/verify: supported</title></rect>
+  <rect class="s-supported" x="266" y="104" width="13" height="13" rx="3"><title>POST /domains/{domain_id}/forge: supported</title></rect>
+  <rect class="s-supported" x="282" y="104" width="13" height="13" rx="3"><title>POST /domains/claim: supported</title></rect>
+  <rect class="s-supported" x="298" y="104" width="13" height="13" rx="3"><title>GET /domains/{domain_id}/claim: supported</title></rect>
+  <rect class="s-supported" x="314" y="104" width="13" height="13" rx="3"><title>POST /domains/{domain_id}/claim/verify: supported</title></rect>
+  <text class="n" x="20" y="140">API Keys</text>
+  <text class="c" x="890" y="140" text-anchor="end">not planned</text>
+  <rect class="s-notPlanned" x="170" y="129" width="13" height="13" rx="3"><title>GET /api-keys: not planned</title></rect>
+  <rect class="s-notPlanned" x="186" y="129" width="13" height="13" rx="3"><title>POST /api-keys: not planned</title></rect>
+  <rect class="s-notPlanned" x="202" y="129" width="13" height="13" rx="3"><title>PATCH /api-keys/{api_key_id}: not planned</title></rect>
+  <rect class="s-notPlanned" x="218" y="129" width="13" height="13" rx="3"><title>DELETE /api-keys/{api_key_id}: not planned</title></rect>
+  <text class="n" x="20" y="165">OAuth</text>
+  <text class="c" x="890" y="165" text-anchor="end">4/4</text>
+  <rect class="s-supported" x="170" y="154" width="13" height="13" rx="3"><title>GET /oauth/grants: supported</title></rect>
+  <rect class="s-supported" x="186" y="154" width="13" height="13" rx="3"><title>DELETE /oauth/grants/{oauth_grant_id}: supported</title></rect>
+  <rect class="s-supported" x="202" y="154" width="13" height="13" rx="3"><title>POST /oauth/revoke: supported</title></rect>
+  <rect class="s-supported" x="218" y="154" width="13" height="13" rx="3"><title>POST /oauth/token: supported</title></rect>
+  <text class="n" x="20" y="190">Templates</text>
+  <text class="c" x="890" y="190" text-anchor="end">7/7</text>
+  <rect class="s-supported" x="170" y="179" width="13" height="13" rx="3"><title>GET /templates: supported</title></rect>
+  <rect class="s-supported" x="186" y="179" width="13" height="13" rx="3"><title>POST /templates: supported</title></rect>
+  <rect class="s-supported" x="202" y="179" width="13" height="13" rx="3"><title>GET /templates/{id}: supported</title></rect>
+  <rect class="s-supported" x="218" y="179" width="13" height="13" rx="3"><title>PATCH /templates/{id}: supported</title></rect>
+  <rect class="s-supported" x="234" y="179" width="13" height="13" rx="3"><title>DELETE /templates/{id}: supported</title></rect>
+  <rect class="s-supported" x="250" y="179" width="13" height="13" rx="3"><title>POST /templates/{id}/publish: supported</title></rect>
+  <rect class="s-supported" x="266" y="179" width="13" height="13" rx="3"><title>POST /templates/{id}/duplicate: supported</title></rect>
+  <text class="n" x="20" y="215">Audiences</text>
+  <text class="c" x="890" y="215" text-anchor="end">not planned</text>
+  <rect class="s-notPlanned" x="170" y="204" width="13" height="13" rx="3"><title>GET /audiences: not planned</title></rect>
+  <rect class="s-notPlanned" x="186" y="204" width="13" height="13" rx="3"><title>POST /audiences: not planned</title></rect>
+  <rect class="s-notPlanned" x="202" y="204" width="13" height="13" rx="3"><title>GET /audiences/{id}: not planned</title></rect>
+  <rect class="s-notPlanned" x="218" y="204" width="13" height="13" rx="3"><title>DELETE /audiences/{id}: not planned</title></rect>
+  <text class="n" x="20" y="240">Contacts</text>
+  <text class="c" x="890" y="240" text-anchor="end">13/13</text>
+  <rect class="s-supported" x="170" y="229" width="13" height="13" rx="3"><title>GET /contacts: supported</title></rect>
+  <rect class="s-supported" x="186" y="229" width="13" height="13" rx="3"><title>POST /contacts: supported</title></rect>
+  <rect class="s-supported" x="202" y="229" width="13" height="13" rx="3"><title>GET /contacts/imports: supported</title></rect>
+  <rect class="s-supported" x="218" y="229" width="13" height="13" rx="3"><title>POST /contacts/imports: supported</title></rect>
+  <rect class="s-supported" x="234" y="229" width="13" height="13" rx="3"><title>GET /contacts/imports/{id}: supported</title></rect>
+  <rect class="s-supported" x="250" y="229" width="13" height="13" rx="3"><title>GET /contacts/{id}: supported</title></rect>
+  <rect class="s-supported" x="266" y="229" width="13" height="13" rx="3"><title>PATCH /contacts/{id}: supported</title></rect>
+  <rect class="s-supported" x="282" y="229" width="13" height="13" rx="3"><title>DELETE /contacts/{id}: supported</title></rect>
+  <rect class="s-supported" x="298" y="229" width="13" height="13" rx="3"><title>GET /contacts/{contact_id}/segments: supported</title></rect>
+  <rect class="s-supported" x="314" y="229" width="13" height="13" rx="3"><title>POST /contacts/{contact_id}/segments/{segment_id}: supported</title></rect>
+  <rect class="s-supported" x="330" y="229" width="13" height="13" rx="3"><title>DELETE /contacts/{contact_id}/segments/{segment_id}: supported</title></rect>
+  <rect class="s-supported" x="346" y="229" width="13" height="13" rx="3"><title>GET /contacts/{contact_id}/topics: supported</title></rect>
+  <rect class="s-supported" x="362" y="229" width="13" height="13" rx="3"><title>PATCH /contacts/{contact_id}/topics: supported</title></rect>
+  <text class="n" x="20" y="265">Broadcasts</text>
+  <text class="c" x="890" y="265" text-anchor="end">10/10</text>
+  <rect class="s-supported" x="170" y="254" width="13" height="13" rx="3"><title>GET /broadcasts: supported</title></rect>
+  <rect class="s-supported" x="186" y="254" width="13" height="13" rx="3"><title>POST /broadcasts: supported</title></rect>
+  <rect class="s-supported" x="202" y="254" width="13" height="13" rx="3"><title>GET /broadcasts/{id}: supported</title></rect>
+  <rect class="s-supported" x="218" y="254" width="13" height="13" rx="3"><title>PATCH /broadcasts/{id}: supported</title></rect>
+  <rect class="s-supported" x="234" y="254" width="13" height="13" rx="3"><title>DELETE /broadcasts/{id}: supported</title></rect>
+  <rect class="s-supported" x="250" y="254" width="13" height="13" rx="3"><title>POST /broadcasts/{id}/send: supported</title></rect>
+  <rect class="s-supported" x="266" y="254" width="13" height="13" rx="3"><title>POST /broadcasts/{id}/cancel: supported</title></rect>
+  <rect class="s-supported" x="282" y="254" width="13" height="13" rx="3"><title>POST /broadcasts/{id}/duplicate: supported</title></rect>
+  <rect class="s-supported" x="298" y="254" width="13" height="13" rx="3"><title>GET /broadcasts/{id}/recipients: supported</title></rect>
+  <rect class="s-supported" x="314" y="254" width="13" height="13" rx="3"><title>GET /broadcasts/{id}/clicked-links: supported</title></rect>
+  <text class="n" x="20" y="290">Webhooks</text>
+  <text class="c" x="890" y="290" text-anchor="end">10/10</text>
+  <rect class="s-supported" x="170" y="279" width="13" height="13" rx="3"><title>GET /webhooks: supported</title></rect>
+  <rect class="s-supported" x="186" y="279" width="13" height="13" rx="3"><title>POST /webhooks: supported</title></rect>
+  <rect class="s-supported" x="202" y="279" width="13" height="13" rx="3"><title>GET /webhooks/{webhook_id}: supported</title></rect>
+  <rect class="s-supported" x="218" y="279" width="13" height="13" rx="3"><title>PATCH /webhooks/{webhook_id}: supported</title></rect>
+  <rect class="s-supported" x="234" y="279" width="13" height="13" rx="3"><title>DELETE /webhooks/{webhook_id}: supported</title></rect>
+  <rect class="s-supported" x="250" y="279" width="13" height="13" rx="3"><title>POST /webhooks/{webhook_id}/signing-secret/rotate: supported</title></rect>
+  <rect class="s-supported" x="266" y="279" width="13" height="13" rx="3"><title>GET /webhooks/{webhook_id}/events: supported</title></rect>
+  <rect class="s-supported" x="282" y="279" width="13" height="13" rx="3"><title>GET /webhooks/{webhook_id}/events/{event_id}: supported</title></rect>
+  <rect class="s-supported" x="298" y="279" width="13" height="13" rx="3"><title>POST /webhooks/{webhook_id}/events/{event_id}/replay: supported</title></rect>
+  <rect class="s-supported" x="314" y="279" width="13" height="13" rx="3"><title>GET /webhooks/{webhook_id}/events/{event_id}/attempts: supported</title></rect>
+  <text class="n" x="20" y="315">Segments</text>
+  <text class="c" x="890" y="315" text-anchor="end">7/7</text>
+  <rect class="s-supported" x="170" y="304" width="13" height="13" rx="3"><title>GET /segments: supported</title></rect>
+  <rect class="s-supported" x="186" y="304" width="13" height="13" rx="3"><title>POST /segments: supported</title></rect>
+  <rect class="s-supported" x="202" y="304" width="13" height="13" rx="3"><title>GET /segments/{id}: supported</title></rect>
+  <rect class="s-supported" x="218" y="304" width="13" height="13" rx="3"><title>PATCH /segments/{id}: supported</title></rect>
+  <rect class="s-supported" x="234" y="304" width="13" height="13" rx="3"><title>DELETE /segments/{id}: supported</title></rect>
+  <rect class="s-supported" x="250" y="304" width="13" height="13" rx="3"><title>GET /segments/{id}/contacts: supported</title></rect>
+  <rect class="s-supported" x="266" y="304" width="13" height="13" rx="3"><title>GET /segments/metrics: supported</title></rect>
+  <text class="n" x="20" y="340">Topics</text>
+  <text class="c" x="890" y="340" text-anchor="end">5/5</text>
+  <rect class="s-supported" x="170" y="329" width="13" height="13" rx="3"><title>GET /topics: supported</title></rect>
+  <rect class="s-supported" x="186" y="329" width="13" height="13" rx="3"><title>POST /topics: supported</title></rect>
+  <rect class="s-supported" x="202" y="329" width="13" height="13" rx="3"><title>GET /topics/{id}: supported</title></rect>
+  <rect class="s-supported" x="218" y="329" width="13" height="13" rx="3"><title>PATCH /topics/{id}: supported</title></rect>
+  <rect class="s-supported" x="234" y="329" width="13" height="13" rx="3"><title>DELETE /topics/{id}: supported</title></rect>
+  <text class="n" x="20" y="365">Contact Properties</text>
+  <text class="c" x="890" y="365" text-anchor="end">5/5</text>
+  <rect class="s-supported" x="170" y="354" width="13" height="13" rx="3"><title>GET /contact-properties: supported</title></rect>
+  <rect class="s-supported" x="186" y="354" width="13" height="13" rx="3"><title>POST /contact-properties: supported</title></rect>
+  <rect class="s-supported" x="202" y="354" width="13" height="13" rx="3"><title>GET /contact-properties/{id}: supported</title></rect>
+  <rect class="s-supported" x="218" y="354" width="13" height="13" rx="3"><title>PATCH /contact-properties/{id}: supported</title></rect>
+  <rect class="s-supported" x="234" y="354" width="13" height="13" rx="3"><title>DELETE /contact-properties/{id}: supported</title></rect>
+  <text class="n" x="20" y="390">Logs</text>
+  <text class="c" x="890" y="390" text-anchor="end">2/2</text>
+  <rect class="s-supported" x="170" y="379" width="13" height="13" rx="3"><title>GET /logs: supported</title></rect>
+  <rect class="s-supported" x="186" y="379" width="13" height="13" rx="3"><title>GET /logs/{log_id}: supported</title></rect>
+  <text class="n" x="20" y="415">Automations</text>
+  <text class="c" x="890" y="415" text-anchor="end">10/10</text>
+  <rect class="s-supported" x="170" y="404" width="13" height="13" rx="3"><title>GET /automations: supported</title></rect>
+  <rect class="s-supported" x="186" y="404" width="13" height="13" rx="3"><title>POST /automations: supported</title></rect>
+  <rect class="s-supported" x="202" y="404" width="13" height="13" rx="3"><title>GET /automations/{automation_id}: supported</title></rect>
+  <rect class="s-supported" x="218" y="404" width="13" height="13" rx="3"><title>PATCH /automations/{automation_id}: supported</title></rect>
+  <rect class="s-supported" x="234" y="404" width="13" height="13" rx="3"><title>DELETE /automations/{automation_id}: supported</title></rect>
+  <rect class="s-supported" x="250" y="404" width="13" height="13" rx="3"><title>POST /automations/{automation_id}/duplicate: supported</title></rect>
+  <rect class="s-supported" x="266" y="404" width="13" height="13" rx="3"><title>POST /automations/{automation_id}/stop: supported</title></rect>
+  <rect class="s-supported" x="282" y="404" width="13" height="13" rx="3"><title>GET /automations/{automation_id}/runs: supported</title></rect>
+  <rect class="s-supported" x="298" y="404" width="13" height="13" rx="3"><title>GET /automations/{automation_id}/runs/{run_id}: supported</title></rect>
+  <rect class="s-supported" x="314" y="404" width="13" height="13" rx="3"><title>POST /automations/{automation_id}/runs/{run_id}/cancel: supported</title></rect>
+  <text class="n" x="20" y="440">Events</text>
+  <text class="c" x="890" y="440" text-anchor="end">6/6</text>
+  <rect class="s-supported" x="170" y="429" width="13" height="13" rx="3"><title>GET /events: supported</title></rect>
+  <rect class="s-supported" x="186" y="429" width="13" height="13" rx="3"><title>POST /events: supported</title></rect>
+  <rect class="s-supported" x="202" y="429" width="13" height="13" rx="3"><title>POST /events/send: supported</title></rect>
+  <rect class="s-supported" x="218" y="429" width="13" height="13" rx="3"><title>GET /events/{identifier}: supported</title></rect>
+  <rect class="s-supported" x="234" y="429" width="13" height="13" rx="3"><title>PATCH /events/{identifier}: supported</title></rect>
+  <rect class="s-supported" x="250" y="429" width="13" height="13" rx="3"><title>DELETE /events/{identifier}: supported</title></rect>
+  <text class="n" x="20" y="465">Suppressions</text>
+  <text class="c" x="890" y="465" text-anchor="end">6/6</text>
+  <rect class="s-supported" x="170" y="454" width="13" height="13" rx="3"><title>GET /suppressions: supported</title></rect>
+  <rect class="s-supported" x="186" y="454" width="13" height="13" rx="3"><title>POST /suppressions: supported</title></rect>
+  <rect class="s-supported" x="202" y="454" width="13" height="13" rx="3"><title>POST /suppressions/batch/add: supported</title></rect>
+  <rect class="s-supported" x="218" y="454" width="13" height="13" rx="3"><title>POST /suppressions/batch/remove: supported</title></rect>
+  <rect class="s-supported" x="234" y="454" width="13" height="13" rx="3"><title>GET /suppressions/{suppression}: supported</title></rect>
+  <rect class="s-supported" x="250" y="454" width="13" height="13" rx="3"><title>DELETE /suppressions/{suppression}: supported</title></rect>
+  <text class="n" x="20" y="490">Usage</text>
+  <text class="c" x="890" y="490" text-anchor="end">1/1</text>
+  <rect class="s-supported" x="170" y="479" width="13" height="13" rx="3"><title>GET /usage: supported</title></rect>
+  <text class="n" x="20" y="515">Inboxes</text>
+  <text class="c" x="890" y="515" text-anchor="end">29/29</text>
+  <rect class="s-supported" x="170" y="504" width="13" height="13" rx="3"><title>GET /inboxes: supported</title></rect>
+  <rect class="s-supported" x="186" y="504" width="13" height="13" rx="3"><title>POST /inboxes: supported</title></rect>
+  <rect class="s-supported" x="202" y="504" width="13" height="13" rx="3"><title>GET /inboxes/{inbox_id}: supported</title></rect>
+  <rect class="s-supported" x="218" y="504" width="13" height="13" rx="3"><title>PATCH /inboxes/{inbox_id}: supported</title></rect>
+  <rect class="s-supported" x="234" y="504" width="13" height="13" rx="3"><title>DELETE /inboxes/{inbox_id}: supported</title></rect>
+  <rect class="s-supported" x="250" y="504" width="13" height="13" rx="3"><title>GET /inboxes/{inbox_id}/agent: supported</title></rect>
+  <rect class="s-supported" x="266" y="504" width="13" height="13" rx="3"><title>PATCH /inboxes/{inbox_id}/agent: supported</title></rect>
+  <rect class="s-supported" x="282" y="504" width="13" height="13" rx="3"><title>GET /inboxes/{inbox_id}/labels: supported</title></rect>
+  <rect class="s-supported" x="298" y="504" width="13" height="13" rx="3"><title>POST /inboxes/{inbox_id}/labels: supported</title></rect>
+  <rect class="s-supported" x="314" y="504" width="13" height="13" rx="3"><title>PATCH /inboxes/{inbox_id}/labels/{label_id}: supported</title></rect>
+  <rect class="s-supported" x="330" y="504" width="13" height="13" rx="3"><title>DELETE /inboxes/{inbox_id}/labels/{label_id}: supported</title></rect>
+  <rect class="s-supported" x="346" y="504" width="13" height="13" rx="3"><title>GET /inboxes/{inbox_id}/threads: supported</title></rect>
+  <rect class="s-supported" x="362" y="504" width="13" height="13" rx="3"><title>GET /inboxes/{inbox_id}/threads/search: supported</title></rect>
+  <rect class="s-supported" x="378" y="504" width="13" height="13" rx="3"><title>GET /inboxes/{inbox_id}/threads/{thread_id}: supported</title></rect>
+  <rect class="s-supported" x="394" y="504" width="13" height="13" rx="3"><title>PATCH /inboxes/{inbox_id}/threads/{thread_id}: supported</title></rect>
+  <rect class="s-supported" x="410" y="504" width="13" height="13" rx="3"><title>DELETE /inboxes/{inbox_id}/threads/{thread_id}: supported</title></rect>
+  <rect class="s-supported" x="426" y="504" width="13" height="13" rx="3"><title>POST /inboxes/{inbox_id}/threads/{thread_id}/labels: supported</title></rect>
+  <rect class="s-supported" x="442" y="504" width="13" height="13" rx="3"><title>PUT /inboxes/{inbox_id}/threads/{thread_id}/labels: supported</title></rect>
+  <rect class="s-supported" x="458" y="504" width="13" height="13" rx="3"><title>DELETE /inboxes/{inbox_id}/threads/{thread_id}/labels/{label_id}: supported</title></rect>
+  <rect class="s-supported" x="474" y="504" width="13" height="13" rx="3"><title>GET /inboxes/{inbox_id}/threads/{thread_id}/emails: supported</title></rect>
+  <rect class="s-supported" x="490" y="504" width="13" height="13" rx="3"><title>GET /inboxes/{inbox_id}/threads/{thread_id}/emails/{email_id}: supported</title></rect>
+  <rect class="s-supported" x="506" y="504" width="13" height="13" rx="3"><title>POST /inboxes/{inbox_id}/threads/{thread_id}/emails/{email_id}/reply: supported</title></rect>
+  <rect class="s-supported" x="522" y="504" width="13" height="13" rx="3"><title>POST /inboxes/{inbox_id}/threads/{thread_id}/emails/{email_id}/forward: supported</title></rect>
+  <rect class="s-supported" x="538" y="504" width="13" height="13" rx="3"><title>GET /inboxes/{inbox_id}/drafts: supported</title></rect>
+  <rect class="s-supported" x="554" y="504" width="13" height="13" rx="3"><title>POST /inboxes/{inbox_id}/drafts: supported</title></rect>
+  <rect class="s-supported" x="570" y="504" width="13" height="13" rx="3"><title>GET /inboxes/{inbox_id}/drafts/{draft_id}: supported</title></rect>
+  <rect class="s-supported" x="586" y="504" width="13" height="13" rx="3"><title>PATCH /inboxes/{inbox_id}/drafts/{draft_id}: supported</title></rect>
+  <rect class="s-supported" x="602" y="504" width="13" height="13" rx="3"><title>DELETE /inboxes/{inbox_id}/drafts/{draft_id}: supported</title></rect>
+  <rect class="s-supported" x="618" y="504" width="13" height="13" rx="3"><title>POST /inboxes/{inbox_id}/drafts/{draft_id}/send: supported</title></rect>
+  <rect class="s-supported" x="20" y="537" width="13" height="13" rx="3"/>
+  <text class="c" x="39" y="548">supported</text>
+  <rect class="s-missing" x="124" y="537" width="13" height="13" rx="3"/>
+  <text class="c" x="143" y="548">not supported yet</text>
+  <rect class="s-notPlanned" x="284" y="537" width="13" height="13" rx="3"/>
+  <text class="c" x="303" y="548">not planned</text>
+</svg>
