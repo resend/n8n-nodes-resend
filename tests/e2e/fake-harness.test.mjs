@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { expectError, fakeAccount } from './helpers/fake.mjs';
+import { expectError, fakeAccount, op } from './helpers/fake.mjs';
 
 /** The request `call` made, read off a spy on `fake.handle`. */
 async function sent(accountOptions, ...callArgs) {
@@ -41,10 +41,19 @@ describe('call', () => {
   });
 });
 
+describe('op', () => {
+  it('finds an operation by its key and throws on an unknown one', () => {
+    expect(op('GET /usage').key).toBe('GET /usage');
+    expect(() => op('GET /nowhere')).toThrow('no operation GET /nowhere');
+  });
+});
+
 describe('created', () => {
   it('fails on a 200', async () => {
     const { created } = fakeAccount();
-    await expect(created('GET', '/usage')).rejects.toThrow();
+    await expect(created('GET', '/usage')).rejects.toThrow(
+      /expected 200 to be 201/,
+    );
   });
 });
 

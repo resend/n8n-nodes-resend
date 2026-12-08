@@ -12,6 +12,7 @@ import {
   MISSING,
   START,
   spec,
+  UUID,
 } from './helpers/fake.mjs';
 
 /** A fake with one account behind `KEY` (step `step-1`) and `call`. */
@@ -128,9 +129,7 @@ describe('CRUD', () => {
     const created = await call('POST', '/topics', topic('News'));
     expect(created.status).toBe(201);
     expect(created.body).toEqual({ object: 'topic', id: expect.any(String) });
-    expect(created.body.id).toMatch(
-      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
-    );
+    expect(created.body.id).toMatch(UUID);
     const got = await call('GET', `/topics/${created.body.id}`);
     expect(got.status).toBe(200);
     expect(got.body).toMatchObject({

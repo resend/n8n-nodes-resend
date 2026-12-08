@@ -171,7 +171,9 @@ describe('POST /automations', () => {
   // Resend's docs: a Send Email step's topic "must exist in your team"; a
   // delay or a wait lasts 30 days at most; a wait's filter rule can't read
   // `wait_events`. The fake's duration grammar is its own, and says so.
-  const loop = [delay('1 hour', 'a'), delay('1 hour', 'b')];
+  // A run follows one path: one connection of each type per step, which is
+  // why two default connections from one step are refused.
+  const twoDelays = [delay('1 hour', 'a'), delay('1 hour', 'b')];
   it.each([
     ['no trigger', [delay('1 day')], [], /trigger/],
     [
@@ -212,13 +214,13 @@ describe('POST /automations', () => {
     ],
     [
       'a cycle',
-      [trigger(), ...loop],
+      [trigger(), ...twoDelays],
       [link('start', 'a'), link('a', 'b'), link('b', 'a')],
       /cycle/,
     ],
     [
       'two default connections from one step',
-      [trigger(), ...loop],
+      [trigger(), ...twoDelays],
       [link('start', 'a'), link('start', 'b')],
       /"start".*default/,
     ],

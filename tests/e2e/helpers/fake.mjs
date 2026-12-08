@@ -1,6 +1,9 @@
 /**
  * The shared harness for the fake Resend API's unit tests: one account behind
- * one key, request helpers, and the check for Resend's error body.
+ * one key, request helpers, and the check for Resend's error body. It also
+ * gives the pinned `spec`, its `operations` and `op(key)`, the id and time
+ * constants (`KEY`, `MISSING`, `UUID`, `START`, `at` and the durations) and
+ * `expectSpecEvents`.
  */
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';

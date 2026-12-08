@@ -404,16 +404,17 @@ describe('case validation', () => {
   });
 
   describe('setup', () => {
+    it('rejects a setup key nothing handles, naming only it', async () => {
+      const actual = await errorOf({
+        ...valid,
+        name: 'typo',
+        setup: { contact: [{ email: 'a@example.com' }], contacts: [] },
+      });
+      expect(actual).toMatch(/unknown setup key "contact"/);
+      expect(actual).not.toMatch(/"contacts"/);
+    });
+
     itLoads([
-      {
-        title: 'rejects a setup key nothing handles, naming only it',
-        case: {
-          ...valid,
-          name: 'typo',
-          setup: { contact: [{ email: 'a@example.com' }], contacts: [] },
-        },
-        error: /^(?![\s\S]*"contacts")[\s\S]*unknown setup key "contact"/,
-      },
       {
         title: 'rejects a setup that is not an object',
         case: { ...valid, name: 'shape', setup: [] },
@@ -1042,7 +1043,7 @@ describe('case helpers', () => {
 });
 
 describe('accountSetup', () => {
-  const fake = createFake({ spec: spec });
+  const fake = createFake({ spec });
   const faults = [{ match: 'GET /topics', status: 500 }];
 
   it('passes rateLimit, quota and faults from the top level to the account', () => {

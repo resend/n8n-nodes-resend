@@ -50,9 +50,9 @@ describe('idempotency', () => {
   it('replays the same key and body', async () => {
     const { counter, overrides } = countingSend();
     const { call } = setup({ overrides });
-    const key = idem('send-1');
-    const first = await call('POST', '/emails', email(), key);
-    const second = await call('POST', '/emails', email(), key);
+    const idemOptions = idem('send-1');
+    const first = await call('POST', '/emails', email(), idemOptions);
+    const second = await call('POST', '/emails', email(), idemOptions);
     expect(first.status).toBe(200);
     expect(first.headers['idempotent-replayed']).toBeUndefined();
     expect(second.status).toBe(200);
@@ -64,14 +64,14 @@ describe('idempotency', () => {
   it('hashes the body independent of key order', async () => {
     const { counter, overrides } = countingSend();
     const { call } = setup({ overrides });
-    const key = idem('send-1');
+    const idemOptions = idem('send-1');
     const { html, subject, to, from } = email();
-    await call('POST', '/emails', { from, to, subject, html }, key);
+    await call('POST', '/emails', { from, to, subject, html }, idemOptions);
     const second = await call(
       'POST',
       '/emails',
       { html, subject, to, from },
-      key,
+      idemOptions,
     );
     expect(second.headers['idempotent-replayed']).toBe('true');
     expect(counter.sends).toBe(1);
@@ -79,9 +79,9 @@ describe('idempotency', () => {
 
   it('rejects the same key with a different body', async () => {
     const { call } = setup();
-    const key = idem('send-1');
-    await call('POST', '/emails', email('One'), key);
-    expectError(await call('POST', '/emails', email('Two'), key), 409, {
+    const idemOptions = idem('send-1');
+    await call('POST', '/emails', email('One'), idemOptions);
+    expectError(await call('POST', '/emails', email('Two'), idemOptions), 409, {
       name: 'invalid_idempotent_request',
     });
   });
@@ -110,10 +110,10 @@ describe('idempotency', () => {
     const { fake, call } = setup();
     const other = fake.createAccount();
     fake.registerKey('re_other_0002', { account: other });
-    const key = idem('shared');
-    await call('POST', '/emails', email('One'), key);
+    const idemOptions = idem('shared');
+    await call('POST', '/emails', email('One'), idemOptions);
     const elsewhere = await call('POST', '/emails', email('Two'), {
-      ...key,
+      ...idemOptions,
       key: 're_other_0002',
     });
     expect(elsewhere.status).toBe(200);
@@ -122,7 +122,7 @@ describe('idempotency', () => {
       'POST',
       '/topics',
       { name: 'News', default_subscription: 'opt_in' },
-      key,
+      idemOptions,
     );
     expect(topic.status).toBe(201);
   });
@@ -135,20 +135,22 @@ describe('idempotency', () => {
           fail ? ctx.fakeError(422, 'validation_error', 'nope') : ctx.generic(),
       },
     });
-    const key = idem('retry-me');
-    expect((await call('POST', '/emails', email(), key)).status).toBe(422);
+    const idemOptions = idem('retry-me');
+    expect((await call('POST', '/emails', email(), idemOptions)).status).toBe(
+      422,
+    );
     fail = false;
-    const retried = await call('POST', '/emails', email(), key);
+    const retried = await call('POST', '/emails', email(), idemOptions);
     expect(retried.status).toBe(200);
     expect(retried.headers['idempotent-replayed']).toBeUndefined();
   });
 
   it('forgets a key after 24 hours on the fake clock', async () => {
     const { account, call } = setup();
-    const key = idem('daily');
-    await call('POST', '/emails', email('One'), key);
+    const idemOptions = idem('daily');
+    await call('POST', '/emails', email('One'), idemOptions);
     account.clock.advance(24 * 60 * 60 * 1000);
-    const later = await call('POST', '/emails', email('Two'), key);
+    const later = await call('POST', '/emails', email('Two'), idemOptions);
     expect(later.status).toBe(200);
     expect(later.headers['idempotent-replayed']).toBeUndefined();
   });
@@ -415,12 +417,12 @@ describe('review fixes', () => {
         },
       },
     });
-    const key = idem('clone-fails');
-    expectError(await call('POST', '/emails', email(), key), 500, {
+    const idemOptions = idem('clone-fails');
+    expectError(await call('POST', '/emails', email(), idemOptions), 500, {
       name: 'application_error',
     });
     broken = false;
-    const retried = await call('POST', '/emails', email(), key);
+    const retried = await call('POST', '/emails', email(), idemOptions);
     expect(retried.status).toBe(200);
   });
 
