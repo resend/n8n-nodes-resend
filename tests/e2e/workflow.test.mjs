@@ -139,6 +139,43 @@ describe('buildCaseWorkflow', () => {
     expect(node('List again').alwaysOutputData).toBeUndefined();
   });
 
+  it("sets n8n's Retry On Fail on a step that asks for it", () => {
+    const list = { resource: 'topics', operation: 'list' };
+    const built = buildCaseWorkflow(
+      {
+        name: 'retry',
+        steps: [
+          {
+            name: 'Tuned',
+            ...list,
+            retryOnFail: true,
+            maxTries: 2,
+            waitBetweenTries: 1500,
+            continueOnFail: false,
+          },
+          { name: 'Defaults', ...list, retryOnFail: true },
+          { name: 'Plain', ...list },
+        ],
+      },
+      { id: 'e2eCase000000006', credentialIdFor, latestVersion },
+    );
+    const node = (name) => built.nodes.find((n) => n.name === name);
+    expect(node('Tuned')).toMatchObject({
+      retryOnFail: true,
+      maxTries: 2,
+      waitBetweenTries: 1500,
+    });
+    expect(node('Tuned').onError).toBeUndefined();
+    // n8n's own defaults then apply: 3 tries, 1000 ms apart.
+    expect(node('Defaults').retryOnFail).toBe(true);
+    expect(node('Defaults')).not.toHaveProperty('maxTries');
+    expect(node('Defaults')).not.toHaveProperty('waitBetweenTries');
+    expect(node('Defaults').onError).toBe('continueRegularOutput');
+    for (const key of ['retryOnFail', 'maxTries', 'waitBetweenTries']) {
+      expect(node('Plain')).not.toHaveProperty(key);
+    }
+  });
+
   it("turns an input item's $binary into its binary data", () => {
     const file = { data: { data: 'YQ==', mimeType: 'text/csv' } };
     const built = buildCaseWorkflow(

@@ -15,6 +15,7 @@ import { createFake } from '../../e2e/fake/engine.mjs';
 import {
   accountSetup,
   caseStatus,
+  keyScopeOf,
   loadCases,
 } from '../../e2e/runner/cases.mjs';
 import { loadSpec } from '../../e2e/spec/load.mjs';
@@ -453,6 +454,7 @@ describe('loadCases', () => {
           faults: [],
           rateLimit: { perSecond: 2 },
           quota: { daily: 1 },
+          pageSize: 1,
           setup: {},
         }),
       );
@@ -533,6 +535,207 @@ describe('loadCases', () => {
   });
 });
 
+/** Loads `files` (file name → case) from a new folder: errors by file. */
+async function errorsOf(files) {
+  const sub = mkdtempSync(join(tmpdir(), 'e2e-cases-errors-'));
+  try {
+    for (const [file, body] of Object.entries(files)) {
+      writeFileSync(
+        join(sub, file),
+        typeof body === 'string'
+          ? `export default ${body};\n`
+          : caseSource(body),
+      );
+    }
+    const results = await loadCases(sub, { description });
+    return Object.fromEntries(results.map((r) => [r.file, r.error]));
+  } finally {
+    rmSync(sub, { recursive: true, force: true });
+  }
+}
+
+describe('step settings', () => {
+  const step = { name: 'A', resource: 'topics', operation: 'list' };
+  const withStep = (name, settings, more = {}) => ({
+    name,
+    steps: [{ ...step, ...settings }],
+    ...more,
+  });
+
+  it("takes n8n's on-error and retry settings, as n8n 2.50.8 applies them", async () => {
+    const errors = await errorsOf({
+      'most.mjs': withStep('most', {
+        continueOnFail: false,
+        retryOnFail: true,
+        maxTries: 5,
+        waitBetweenTries: 5000,
+      }),
+      'least.mjs': withStep('least', {
+        retryOnFail: true,
+        maxTries: 2,
+        waitBetweenTries: 1,
+      }),
+      'types.mjs': withStep('types', { continueOnFail: 'no', retryOnFail: 1 }),
+      'many-tries.mjs': withStep('many', { retryOnFail: true, maxTries: 6 }),
+      'one-try.mjs': withStep('one', { retryOnFail: true, maxTries: 1.5 }),
+      'no-wait.mjs': withStep('no wait', {
+        retryOnFail: true,
+        waitBetweenTries: 0,
+      }),
+      'long-wait.mjs': withStep('long wait', {
+        retryOnFail: true,
+        waitBetweenTries: 5001,
+      }),
+      'no-retry.mjs': withStep('no retry', {
+        maxTries: 3,
+        waitBetweenTries: 500,
+      }),
+      'retry-off.mjs': withStep('retry off', {
+        retryOnFail: false,
+        maxTries: 3,
+      }),
+    });
+    expect(errors['most.mjs']).toBeUndefined();
+    expect(errors['least.mjs']).toBeUndefined();
+    expect(errors['types.mjs']).toBe(
+      'step "A": continueOnFail must be true or false; step "A": retryOnFail must be true or false',
+    );
+    const tries =
+      'step "A": maxTries must be a whole number from 2 to 5 (n8n tries a node 2 to 5 times)';
+    expect(errors['many-tries.mjs']).toBe(tries);
+    expect(errors['one-try.mjs']).toBe(tries);
+    const wait =
+      'step "A": waitBetweenTries must be a whole number of milliseconds from 1 to 5000 (n8n waits 1000 for 0)';
+    expect(errors['no-wait.mjs']).toBe(wait);
+    expect(errors['long-wait.mjs']).toBe(wait);
+    expect(errors['no-retry.mjs']).toBe(
+      'step "A": maxTries needs retryOnFail: true; step "A": waitBetweenTries needs retryOnFail: true',
+    );
+    expect(errors['retry-off.mjs']).toBe(
+      'step "A": maxTries needs retryOnFail: true',
+    );
+  });
+
+  it("takes keyPermission on an API key step, named as Resend names a key's permission", async () => {
+    const errors = await errorsOf({
+      'sending.mjs': withStep('sending', { keyPermission: 'sending_access' }),
+      'full.mjs': withStep('full', { keyPermission: 'full_access' }),
+      'bad.mjs': withStep('bad', { keyPermission: 'sending' }),
+      'oauth.mjs': withStep(
+        'oauth',
+        { keyPermission: 'sending_access' },
+        { credential: 'oAuth2' },
+      ),
+    });
+    expect(errors['sending.mjs']).toBeUndefined();
+    expect(errors['full.mjs']).toBeUndefined();
+    expect(errors['bad.mjs']).toBe(
+      'step "A": keyPermission must be "full_access" or "sending_access"',
+    );
+    expect(errors['oauth.mjs']).toBe(
+      'step "A": keyPermission is an API key\'s permission; an oAuth2 case\'s steps sign in with OAuth tokens',
+    );
+  });
+
+  it("gives a step's key the fake's scope for its keyPermission", async () => {
+    const fake = createFake({ spec: loadSpec().spec });
+    const account = fake.createAccount();
+    const listTopics = async (step) => {
+      const key = `re_scope_${step.name}`;
+      fake.registerKey(key, {
+        account,
+        step: step.name,
+        scope: keyScopeOf(step),
+      });
+      const res = await fake.handle({
+        method: 'GET',
+        url: '/topics',
+        headers: { authorization: `Bearer ${key}` },
+      });
+      return [res.status, res.body.name];
+    };
+    expect(keyScopeOf({ name: 'plain' })).toBe('full');
+    expect(await listTopics({ name: 'plain' })).toEqual([200, undefined]);
+    expect(
+      await listTopics({ name: 'full', keyPermission: 'full_access' }),
+    ).toEqual([200, undefined]);
+    expect(
+      await listTopics({ name: 'sending', keyPermission: 'sending_access' }),
+    ).toEqual([401, 'restricted_api_key']);
+  });
+
+  it('rejects step keys the runner does not read, and node settings on a clock step', async () => {
+    const errors = await errorsOf({
+      'typo.mjs': withStep('typo', { retryOnFial: true }),
+      'clock.mjs': {
+        name: 'clock',
+        steps: [
+          {
+            name: 'Wait',
+            clock: { advance: '1m' },
+            continueOnFail: false,
+            keyPermission: 'sending_access',
+          },
+        ],
+      },
+    });
+    expect(errors['typo.mjs']).toMatch(
+      /^step "A": unknown step key "retryOnFial" \(known: name, resource, operation, /,
+    );
+    expect(errors['clock.mjs']).toBe(
+      'step "Wait": a clock step takes only name and clock, not continueOnFail, keyPermission',
+    );
+  });
+});
+
+describe('expect.execution', () => {
+  it("takes the status and error of a workflow case's execution", async () => {
+    const errors = await errorsOf({
+      'ok.mjs': {
+        ...valid,
+        name: 'ok',
+        expect: {
+          execution: {
+            status: 'error',
+            error: { httpCode: 422, node: 'Create topic' },
+          },
+        },
+      },
+      'shape.mjs': { ...valid, name: 'shape', expect: { execution: [] } },
+      'key.mjs': {
+        ...valid,
+        name: 'key',
+        expect: { execution: { code: 422 } },
+      },
+      'server.mjs':
+        "{ name: 'server', kind: 'server', run: async () => {}, expect: { execution: { status: 'success' } } }",
+    });
+    expect(errors['ok.mjs']).toBeUndefined();
+    expect(errors['shape.mjs']).toBe(
+      'expect.execution must be an object: { status?, error? }',
+    );
+    expect(errors['key.mjs']).toBe(
+      'unknown expect.execution key "code" (known: status, error)',
+    );
+    expect(errors['server.mjs']).toBe(
+      'a server case has no one execution to expect: check what n8n did in run(t)',
+    );
+  });
+
+  it('rejects expect keys the checks do not read, naming them', async () => {
+    const errors = await errorsOf({
+      'typo.mjs': {
+        ...valid,
+        name: 'typo',
+        expect: { step: {}, executions: {} },
+      },
+    });
+    expect(errors['typo.mjs']).toBe(
+      'unknown expect key "step" (known: steps, requests, state, specViolation, execution); unknown expect key "executions" (known: steps, requests, state, specViolation, execution)',
+    );
+  });
+});
+
 describe('case helpers', () => {
   it('exactly matches a deeply equal value, with no extra keys', () => {
     const match = exactly({ a: 1, list: [{ b: 'x' }] });
@@ -585,6 +788,18 @@ describe('accountSetup', () => {
       quota: undefined,
       faults: [],
     });
+  });
+
+  it('passes pageSize from the top level or from setup', () => {
+    for (const c of [
+      { name: 'top', pageSize: 2 },
+      { name: 'nested', setup: { pageSize: 2 } },
+    ]) {
+      expect(fake.createAccount(accountSetup(c)).config.pageSize).toBe(2);
+    }
+    expect(
+      fake.createAccount(accountSetup({ name: 'none' })).config.pageSize,
+    ).toBeUndefined();
   });
 });
 

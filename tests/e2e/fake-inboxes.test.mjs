@@ -1290,3 +1290,39 @@ describe('order at one instant', () => {
     expect(await subjects(search)).toEqual(['A', 'B']);
   });
 });
+
+describe('page size', () => {
+  it('pages inbox lists short under the account page size, cursors still checked', async () => {
+    const { ok, call, violations } = setup({ threads: THREADS, pageSize: 2 });
+    // A thread's emails, oldest first.
+    const url = `${INBOX}/threads/${T_INVOICE}/emails`;
+    const first = await ok('GET', `${url}?limit=50`);
+    expect([ids(first), first.has_more]).toEqual([[E_ASK, E_ANSWER], true]);
+    const rest = await ok('GET', `${url}?limit=50&after=${E_ANSWER}`);
+    expect([ids(rest), rest.has_more]).toEqual([[E_ASK_AGAIN], false]);
+    const back = await ok('GET', `${url}?before=${E_ASK_AGAIN}`);
+    expect([ids(back), back.has_more]).toEqual([[E_ASK, E_ANSWER], false]);
+    expectError(await call('GET', `${url}?after=nope`), 422);
+    expectError(await call('GET', `${url}?after=${MISSING}`), 404, /cursor/);
+    // Inboxes, newest first: two made after the seeded one.
+    const sales = await ok('POST', '/inboxes', {
+      email_address: 'sales@example.com',
+      forwarding: true,
+    });
+    const billing = await ok('POST', '/inboxes', {
+      email_address: 'billing@example.com',
+      forwarding: true,
+    });
+    const inboxes = await ok('GET', '/inboxes?limit=100');
+    expect([ids(inboxes), inboxes.has_more]).toEqual([
+      [billing.id, sales.id],
+      true,
+    ]);
+    const last = await ok('GET', `/inboxes?limit=100&after=${sales.id}`);
+    expect([last.data.map((i) => i.email_address), last.has_more]).toEqual([
+      [SUPPORT],
+      false,
+    ]);
+    expect(violations()).toEqual([]);
+  });
+});

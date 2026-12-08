@@ -17,7 +17,7 @@ import {
 } from './overrides/index.mjs';
 import { settleAccount } from './overrides/settle.mjs';
 import { buildRoutes, isParam, matchRoute } from './routes.mjs';
-import { createStore, page } from './store.mjs';
+import { createStore, DEFAULT_LIMIT, page } from './store.mjs';
 import { createValidator } from './validate.mjs';
 import {
   deliveriesPending,
@@ -253,6 +253,31 @@ export function createFake({
   const routes = buildRoutes(listOperations(theSpec), theSpec);
   checkOverrides(routes, overrides);
   const validator = createValidator(theSpec);
+  /** The operations that page: those that take a `limit` query parameter. */
+  const paged = new Set(
+    routes
+      .filter((route) =>
+        validator
+          .parameters(route.operation, 'query')
+          .some((param) => param.name === 'limit'),
+      )
+      .map((route) => route.key),
+  );
+  /**
+   * The query a handler sees. On an operation that pages, `limit` is
+   * lowered to the account's `pageSize` (an absent one counts as the
+   * default 20), so every list path, the generic list, `listReply` and
+   * `cursorPage` (all through `page`), answers pages cut short with
+   * `has_more`, whatever `limit` the request sent; `record.query` keeps
+   * what it sent. Chaos mode's `tinyPages` (Task 19) reuses this knob with
+   * a page size of 1.
+   */
+  const handlerQuery = (route, query, pageSize) => {
+    if (pageSize === undefined || !paged.has(route.key)) return query;
+    const limit =
+      query.limit === undefined ? DEFAULT_LIMIT : Number(query.limit);
+    return limit > pageSize ? { ...query, limit: String(pageSize) } : query;
+  };
   const newId = () => randomUUID();
   const keys = new Map();
   /**
@@ -326,6 +351,12 @@ export function createFake({
       throw new Error('quota.daily must be a whole number of emails');
     }
     for (const fault of setup.faults ?? []) checkFault(fault, routes);
+    if (
+      setup.pageSize !== undefined &&
+      !(Number.isInteger(setup.pageSize) && setup.pageSize > 0)
+    ) {
+      throw new Error('pageSize must be a positive integer');
+    }
     const account = {
       id: newId(),
       clock: createClock(),
@@ -334,6 +365,7 @@ export function createFake({
         quota: setup.quota,
         rateLimit: setup.rateLimit,
         faults: [...(setup.faults ?? [])],
+        pageSize: setup.pageSize,
       },
       counters: { emailsSent: 0 },
       /**
@@ -555,7 +587,10 @@ export function createFake({
     list(ctx) {
       const items = [...ctx.store.collection(ctx.collectionPath).values()];
       const { data, has_more } = page(items, {
-        limit: ctx.query.limit === undefined ? 20 : Number(ctx.query.limit),
+        limit:
+          ctx.query.limit === undefined
+            ? DEFAULT_LIMIT
+            : Number(ctx.query.limit),
         after: ctx.query.after,
         before: ctx.query.before,
       });
@@ -694,10 +729,11 @@ export function createFake({
     if (!matched) return notFound('Route not found');
     const { route, params } = matched;
     if (entry.scope === 'sending' && !SENDING_OPERATIONS.has(route.key)) {
+      // Resend's errors page: status, name and message.
       return fakeError(
         401,
         'restricted_api_key',
-        'This API key is restricted to only send emails',
+        'This API key is restricted to only send emails.',
       );
     }
 
@@ -724,7 +760,8 @@ export function createFake({
       account,
       route,
       params,
-      query: record.query,
+      /** The request's query, `limit` capped by `pageSize` (handlerQuery). */
+      query: handlerQuery(route, record.query, account.config.pageSize),
       body,
       headers: req.headers,
       record,

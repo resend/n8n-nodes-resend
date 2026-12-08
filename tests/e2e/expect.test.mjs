@@ -418,6 +418,81 @@ describe('checkCase', () => {
     expect(await checkCase(c, { execution, records: [] })).toEqual([]);
   });
 
+  describe('expect.execution', () => {
+    const stopCase = (execution) => ({
+      name: 'stop',
+      steps: [
+        {
+          name: 'Create',
+          resource: 'topics',
+          operation: 'create',
+          continueOnFail: false,
+        },
+      ],
+      expect: { steps: { Create: { error: { statusCode: 422 } } }, execution },
+    });
+    const invalid = { message: 'Validation Error (422)', httpCode: 422 };
+    /** The case's own execution: its workflow's, failed in its own node. */
+    const failed = (error = { ...invalid, node: 'Create' }) => ({
+      status: 'error',
+      error,
+      steps: { Create: { items: [], error: invalid } },
+    });
+
+    it("matches the case's own execution: its status and n8n's error, with httpCode and node", async () => {
+      const c = stopCase({
+        status: 'error',
+        error: { httpCode: 422, node: 'Create', message: /Validation Error/ },
+      });
+      expect(await checkCase(c, { execution: failed(), records: [] })).toEqual(
+        [],
+      );
+    });
+
+    it('fails on another code, or on an error from a node not in the case', async () => {
+      const c = stopCase({
+        status: 'error',
+        error: { httpCode: 422, node: 'Create' },
+      });
+      const failures = await checkCase(c, {
+        execution: failed({ ...invalid, httpCode: 500, node: 'Execute case' }),
+        records: [],
+      });
+      const [failure] = failures.filter((f) => f.kind === 'execution');
+      expect(failure.message).toBe(
+        'the execution differs at $.execution.error.httpCode, $.execution.error.node',
+      );
+      expect(failure.diff).toEqual([
+        { path: '$.execution.error.httpCode', expected: 422, actual: 500 },
+        {
+          path: '$.execution.error.node',
+          expected: 'Create',
+          actual: 'Execute case',
+        },
+      ]);
+    });
+
+    it('fails when the execution succeeded, and passes absent on success', async () => {
+      const ok = okExecution();
+      const errorWanted = await checkCase(
+        topicCase({ execution: { status: 'error', error: { httpCode: 422 } } }),
+        { execution: ok, records: [record()] },
+      );
+      expect(errorWanted.map((f) => [f.kind, f.message])).toEqual([
+        [
+          'execution',
+          'the execution differs at $.execution.status, $.execution.error',
+        ],
+      ]);
+      expect(
+        await checkCase(
+          topicCase({ execution: { status: 'success', error: absent } }),
+          { execution: ok, records: [record()] },
+        ),
+      ).toEqual([]);
+    });
+  });
+
   it('reports a failed execution no step error explains', async () => {
     const failures = await checkCase(topicCase({}), {
       execution: {

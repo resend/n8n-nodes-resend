@@ -22,6 +22,7 @@ import {
   accountSetup,
   caseStatus,
   isKnownFailure,
+  keyScopeOf,
   knownIssueOf,
   loadCases,
 } from './runner/cases.mjs';
@@ -250,7 +251,8 @@ function prepareCase(fake, entry, ci) {
   // An `oAuth2` case's keys are OAuth access tokens, one per step so the
   // fake can tell the steps apart, all from the case's one connection:
   // each step's n8n credential holds its token and `refreshTokenOf` it,
-  // issued to the client the credential names.
+  // issued to the client the credential names. An API key has the scope
+  // of its step's `keyPermission`.
   const oauth = usesOAuth2(c);
   const keys = new Map();
   c.steps.forEach((step, si) => {
@@ -264,7 +266,7 @@ function prepareCase(fake, entry, ci) {
             refreshToken: refreshTokenOf(key),
             clientId: E2E_OAUTH_CLIENT_ID,
           }
-        : {}),
+        : { scope: keyScopeOf(step) }),
     });
     keys.set(step.name, key);
   });

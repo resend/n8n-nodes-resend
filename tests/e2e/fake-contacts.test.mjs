@@ -173,6 +173,23 @@ describe('contacts', () => {
     expect(third.body.data).toHaveLength(50);
     expect(third.body.has_more).toBe(false);
   });
+
+  it('pages short under the account page size, whatever the limit', async () => {
+    const contacts = Array.from({ length: 3 }, (_, i) => ({
+      email: `p${i}@example.com`,
+    }));
+    const { call } = setup({ contacts, pageSize: 2 });
+    const emails = (res) => [
+      res.body.data.map((contact) => contact.email),
+      res.body.has_more,
+    ];
+    const first = await call('GET', '/contacts?limit=100');
+    expect(emails(first)).toEqual([['p2@example.com', 'p1@example.com'], true]);
+    const after = first.body.data[1].id;
+    expect(
+      emails(await call('GET', `/contacts?limit=100&after=${after}`)),
+    ).toEqual([['p0@example.com'], false]);
+  });
 });
 
 describe('contact properties', () => {

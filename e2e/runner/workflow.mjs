@@ -132,6 +132,17 @@ function resendNode(c, step, credentialId, latestVersion) {
     credentials: credential(credentialId, credentialTypeOf(c)),
   };
   if (step.continueOnFail !== false) node.onError = 'continueRegularOutput';
+  // n8n's Retry On Fail: after a failure the node runs again, `maxTries`
+  // times in all, `waitBetweenTries` ms apart (n8n's defaults: 3 and 1000).
+  // A node that continues on fail is retried too: n8n reruns it while its
+  // first output item has an `error`.
+  if (step.retryOnFail) {
+    node.retryOnFail = true;
+    if (step.maxTries !== undefined) node.maxTries = step.maxTries;
+    if (step.waitBetweenTries !== undefined) {
+      node.waitBetweenTries = step.waitBetweenTries;
+    }
+  }
   // Without `input`, a step runs once, whatever the step before returned.
   if (!step.input) node.executeOnce = true;
   // An empty output (an empty list) then becomes one empty item, so the

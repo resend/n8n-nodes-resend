@@ -573,6 +573,30 @@ async function checkSteps(c, execution, records) {
   return failures;
 }
 
+/**
+ * `expect.execution` against the case's own execution: its workflow's,
+ * which the runner reads by that workflow's id, not the dispatcher's that
+ * ran it as a sub-workflow. It matches `{ status, error }`, `error` being
+ * n8n's as `{ message, description?, httpCode?, itemIndex?, node? }`, with
+ * `node` the node the execution failed in.
+ */
+async function checkExecution(c, execution, context) {
+  const want = c.expect?.execution;
+  if (want === undefined) return [];
+  const actual = { status: execution.status };
+  // Without an error the key is missing, so `error: absent` matches.
+  if (execution.error !== undefined) actual.error = execution.error;
+  const diff = await matchAsync(actual, want, '$.execution', context);
+  if (diff.length === 0) return [];
+  return [
+    {
+      kind: 'execution',
+      message: `the execution differs at ${diff.map((d) => d.path).join(', ')}`,
+      diff,
+    },
+  ];
+}
+
 async function checkState(c, account) {
   if (typeof c.expect?.state !== 'function') return [];
   try {
@@ -677,9 +701,11 @@ export async function checkCase(
         ...checkFakeErrors(account),
       ];
     }
+    const context = { steps: execution.steps ?? {} };
     return [
       ...(await checkSteps(c, execution, records)),
-      ...(await checkRequests(c, records, { steps: execution.steps ?? {} })),
+      ...(await checkExecution(c, execution, context)),
+      ...(await checkRequests(c, records, context)),
       ...(await checkState(c, account)),
       ...checkSpec(c, records),
       ...checkBlocked(blocked),

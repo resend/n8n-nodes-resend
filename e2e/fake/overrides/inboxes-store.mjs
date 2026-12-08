@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { fakeError, notFound, validationError } from '../errors.mjs';
+import { DEFAULT_LIMIT, page } from '../store.mjs';
 import { reply, UUID } from './contacts-store.mjs';
 import {
   addToOutbox,
@@ -201,34 +202,30 @@ const CURSOR_MISSING =
 
 /**
  * Resend's list body over `items`, already in the list's order: `limit`
- * of them after or before the item whose id `after` or `before` is. A
- * cursor that isn't a UUID is a 422 naming `noun` (`a thread`), one not
- * among `items` a 404 (the List Inboxes and Search Threads docs).
+ * of them after or before the item whose id `after` or `before` is, paged
+ * by `page`. A cursor that isn't a UUID is a 422 naming `noun` (`a
+ * thread`), one not among `items` a 404 (the List Inboxes and Search
+ * Threads docs).
  */
 // unverified: that the inbox lists whose docs don't say so do the same.
 export function cursorPage(query, items, view, noun) {
-  let start = 0;
-  let end = items.length;
   for (const key of ['after', 'before']) {
     const id = query[key];
     if (id === undefined) continue;
     if (!UUID.test(id)) {
       return validationError(`The \`${key}\` parameter must be ${noun} ID.`);
     }
-    const at = items.findIndex((item) => item.id === id);
-    if (at === -1) return notFound(CURSOR_MISSING);
-    if (key === 'after') start = at + 1;
-    else end = at;
+    if (!items.some((item) => item.id === id)) {
+      return notFound(CURSOR_MISSING);
+    }
   }
-  const limit = query.limit === undefined ? 20 : Number(query.limit);
-  if (query.before !== undefined) start = Math.max(0, end - limit);
-  const data = items.slice(start, Math.min(end, start + limit));
-  const hasMore = query.before !== undefined ? start > 0 : start + limit < end;
-  return reply(200, {
-    object: 'list',
-    has_more: hasMore,
-    data: data.map(view),
+  const { data, has_more } = page(items, {
+    limit: query.limit === undefined ? DEFAULT_LIMIT : Number(query.limit),
+    after: query.after,
+    before: query.before,
+    inOrder: true,
   });
+  return reply(200, { object: 'list', has_more, data: data.map(view) });
 }
 
 // ---------- labels ----------

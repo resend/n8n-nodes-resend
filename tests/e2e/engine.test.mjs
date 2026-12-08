@@ -3,7 +3,8 @@ import { createClock } from '../../e2e/fake/clock.mjs';
 import { createFake } from '../../e2e/fake/engine.mjs';
 import { fakeError } from '../../e2e/fake/errors.mjs';
 import { combineAreas, setupKeys } from '../../e2e/fake/overrides/index.mjs';
-import { loadSpec } from '../../e2e/spec/load.mjs';
+import { listOperations, loadSpec } from '../../e2e/spec/load.mjs';
+import { deref } from '../../e2e/spec/ref.mjs';
 
 const { spec } = loadSpec();
 const START = '2026-01-15T10:00:00.000Z';
@@ -78,10 +79,11 @@ describe('auth', () => {
   it('limits a sending key to sending', async () => {
     const { fake, account, call } = setup();
     fake.registerKey('re_send_0002', { account, scope: 'sending' });
-    expectError(
-      await call('GET', '/domains', undefined, 're_send_0002'),
-      401,
-      'restricted_api_key',
+    const restricted = await call('GET', '/domains', undefined, 're_send_0002');
+    expectError(restricted, 401, 'restricted_api_key');
+    // Resend's errors page, word for word.
+    expect(restricted.body.message).toBe(
+      'This API key is restricted to only send emails.',
     );
     const sent = await call(
       'POST',
@@ -246,6 +248,139 @@ describe('lists', () => {
   });
 });
 
+describe('page size', () => {
+  const MISSING = '00000000-0000-4000-8000-000000000000';
+
+  /** A fake account with `pageSize` and `n` seeded topics, `t0` oldest. */
+  function pagedTopics(pageSize, n) {
+    const fake = createFake({ spec });
+    const account = fake.createAccount({
+      pageSize,
+      topics: Array.from({ length: n }, (_, i) => ({ name: `t${i}` })),
+    });
+    fake.registerKey('re_page_0001', { account });
+    const get = async (url) => {
+      const res = await fake.handle({
+        method: 'GET',
+        url,
+        headers: { authorization: 'Bearer re_page_0001' },
+      });
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      return res.body;
+    };
+    const ids = [...account.store.collection('/topics').keys()];
+    return { fake, get, ids };
+  }
+  const idsOf = (body) => [body.data.map((t) => t.id), body.has_more];
+
+  it('caps a generic list page whatever limit is sent, with has_more until the end', async () => {
+    const { fake, get, ids } = pagedTopics(1, 3);
+    const pages = [];
+    let url = '/topics?limit=100';
+    for (let i = 0; i < 5; i++) {
+      const body = await get(url);
+      pages.push(idsOf(body));
+      if (!body.has_more) break;
+      url = `/topics?limit=100&after=${body.data.at(-1).id}`;
+    }
+    expect(pages).toEqual([
+      [[ids[2]], true],
+      [[ids[1]], true],
+      [[ids[0]], false],
+    ]);
+    // The records keep the limit the requests sent.
+    expect(fake.records.map((r) => r.query.limit)).toEqual([
+      '100',
+      '100',
+      '100',
+    ]);
+    expect(fake.violations).toEqual([]);
+  });
+
+  it('caps a page without a limit, pages back with before, and keeps a smaller limit', async () => {
+    const { get, ids } = pagedTopics(2, 5);
+    expect(idsOf(await get('/topics'))).toEqual([[ids[4], ids[3]], true]);
+    expect(idsOf(await get(`/topics?limit=50&before=${ids[0]}`))).toEqual([
+      [ids[2], ids[1]],
+      true,
+    ]);
+    expect(idsOf(await get('/topics?limit=1'))).toEqual([[ids[4]], true]);
+  });
+
+  it('pages as asked without a page size', async () => {
+    const fake = createFake({ spec });
+    const account = fake.createAccount({ topics: [{ name: 'a' }] });
+    expect(account.config.pageSize).toBeUndefined();
+    fake.registerKey('re_page_0003', { account });
+    const res = await fake.handle({
+      method: 'GET',
+      url: '/topics?limit=100',
+      headers: { authorization: 'Bearer re_page_0003' },
+    });
+    expect(res.body.data).toHaveLength(1);
+  });
+
+  it('rejects a page size that is not a positive integer', () => {
+    const fake = createFake({ spec });
+    for (const pageSize of [0, -1, 1.5, '2', null]) {
+      expect(() => fake.createAccount({ pageSize })).toThrow(
+        'pageSize must be a positive integer',
+      );
+    }
+  });
+
+  it('hands every operation that takes a limit the capped one, overrides included', async () => {
+    const takesLimit = ({ path, op }) =>
+      [...(spec.paths[path].parameters ?? []), ...(op.parameters ?? [])]
+        .map((param) => deref(spec, param))
+        .some((param) => param.in === 'query' && param.name === 'limit');
+    const paged = listOperations(spec).filter(takesLimit);
+    expect(paged.map((o) => o.key)).toEqual(
+      expect.arrayContaining([
+        'GET /topics',
+        'GET /contacts',
+        'GET /inboxes',
+        'GET /inboxes/{inbox_id}/threads/{thread_id}/emails',
+        'GET /broadcasts/{id}/recipients',
+      ]),
+    );
+    const seen = {};
+    const overrides = Object.fromEntries(
+      paged.map(({ key }) => [
+        key,
+        (ctx) => {
+          seen[key] = ctx.query.limit;
+          return {
+            status: 200,
+            headers: {},
+            body: { object: 'list', has_more: false, data: [] },
+          };
+        },
+      ]),
+    );
+    const fake = createFake({ spec, overrides });
+    const account = fake.createAccount({ pageSize: 3 });
+    fake.registerKey('re_page_0002', { account });
+    // The one required query parameter of a paged operation.
+    const required = { 'GET /broadcasts/{id}/recipients': '&type=delivered' };
+    for (const { key, path } of paged) {
+      const url = `${path.replace(/\{[^}]+\}/g, MISSING)}?limit=100${required[key] ?? ''}`;
+      const res = await fake.handle({
+        method: 'GET',
+        url,
+        headers: { authorization: 'Bearer re_page_0002' },
+      });
+      expect(res.status, `${key}: ${JSON.stringify(res.body)}`).toBe(200);
+    }
+    expect(seen).toEqual(
+      Object.fromEntries(paged.map(({ key }) => [key, '3'])),
+    );
+    expect(new Set(fake.records.map((r) => r.query.limit))).toEqual(
+      new Set(['100']),
+    );
+  });
+});
+
 describe('validation', () => {
   it('rejects an unknown body field', async () => {
     const { fake, call } = setup();
@@ -344,7 +479,13 @@ describe('overrides', () => {
       'GET /domains',
     ]);
     expect(combined.seeds).toEqual([seed]);
-    expect(combined.setupKeys).toEqual(['quota', 'rateLimit', 'faults', 'x']);
+    expect(combined.setupKeys).toEqual([
+      'quota',
+      'rateLimit',
+      'faults',
+      'pageSize',
+      'x',
+    ]);
     expect(() =>
       combineAreas({
         a: { overrides: { 'GET /topics': handler } },
@@ -365,6 +506,7 @@ describe('overrides', () => {
         'quota',
         'rateLimit',
         'faults',
+        'pageSize',
         'contacts',
         'contactProperties',
         'segments',

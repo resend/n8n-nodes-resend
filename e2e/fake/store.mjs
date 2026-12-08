@@ -17,6 +17,11 @@ import { escapeRegex, isParam } from './routes.mjs';
  *   day of its clock; past it a send gets 429 `daily_quota_exceeded`.
  * @property {{ perSecond: number }} [rateLimit] Enforced request rate.
  * @property {object[]} [faults] Misbehavior for matching requests (hooks.mjs).
+ * @property {number} [pageSize] The most items one list page holds, on
+ *   every operation that takes `limit`, whatever `limit` the request sends.
+ *   A page cut short says `has_more`, so a client must follow the cursor.
+ *   Chaos mode's `tinyPages` (Task 19) reuses this knob with a page size
+ *   of 1.
  * @property {Array<{ id?: string, key: string, type: 'string' | 'number',
  *   fallback_value?: string | number }>} [contactProperties] Defined first, so
  *   contacts can use them.
@@ -132,7 +137,10 @@ import { escapeRegex, isParam } from './routes.mjs';
  */
 
 /** The `Setup` keys `createAccount` handles itself; areas seed the rest. */
-export const ENGINE_SETUP_KEYS = ['quota', 'rateLimit', 'faults'];
+export const ENGINE_SETUP_KEYS = ['quota', 'rateLimit', 'faults', 'pageSize'];
+
+/** A list page's size when the request sends no `limit`. */
+export const DEFAULT_LIMIT = 20;
 
 const normalize = (path) => (path.length > 1 ? path.replace(/\/+$/, '') : path);
 
@@ -174,22 +182,28 @@ export function createStore() {
 }
 
 /**
- * Pages items newest first. `after` and `before` are ids; an unknown cursor
- * gives an empty page. Validating `limit` and the cursors is the caller's job.
+ * Pages items newest first, from `items` stored oldest first; with
+ * `inOrder`, `items` are already in the list's order. `after` and `before`
+ * are ids; an unknown cursor gives an empty page. Validating `limit` and the
+ * cursors is the caller's job. The list handlers pass `ctx.query.limit`,
+ * which the engine has already lowered to the account's `pageSize`.
  */
-export function page(items, { limit = 20, after, before } = {}) {
-  const newest = [...items].reverse();
+export function page(
+  items,
+  { limit = DEFAULT_LIMIT, after, before, inOrder = false } = {},
+) {
+  const listed = inOrder ? items : [...items].reverse();
   if (after !== undefined) {
-    const at = newest.findIndex((item) => item.id === after);
+    const at = listed.findIndex((item) => item.id === after);
     if (at === -1) return { data: [], has_more: false };
-    const rest = newest.slice(at + 1);
+    const rest = listed.slice(at + 1);
     return { data: rest.slice(0, limit), has_more: rest.length > limit };
   }
   if (before !== undefined) {
-    const at = newest.findIndex((item) => item.id === before);
+    const at = listed.findIndex((item) => item.id === before);
     if (at === -1) return { data: [], has_more: false };
     const start = Math.max(0, at - limit);
-    return { data: newest.slice(start, at), has_more: start > 0 };
+    return { data: listed.slice(start, at), has_more: start > 0 };
   }
-  return { data: newest.slice(0, limit), has_more: newest.length > limit };
+  return { data: listed.slice(0, limit), has_more: listed.length > limit };
 }

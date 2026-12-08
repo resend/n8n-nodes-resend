@@ -334,6 +334,12 @@ export function createValidator(spec) {
   };
 
   return {
+    /**
+     * The operation's parameters in `location` (`path`, `query`), resolved,
+     * its own overriding its path's by name.
+     */
+    parameters,
+
     validateRequest(operation, { pathParams, query, body, contentType } = {}) {
       return [
         ...checkParams(operation, 'path', 'path', pathParams),

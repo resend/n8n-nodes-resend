@@ -45,6 +45,38 @@ const CASE_KEYS = new Set([
   'run',
   'expect',
 ]);
+/** The keys a step may have; any other is a typo. */
+const STEP_KEYS = new Set([
+  'name',
+  'resource',
+  'operation',
+  'version',
+  'params',
+  'input',
+  'clock',
+  'alwaysOutputData',
+  'continueOnFail',
+  'retryOnFail',
+  'maxTries',
+  'waitBetweenTries',
+  'keyPermission',
+]);
+/** All a clock step has: it is an HTTP Request node, not the Resend node. */
+const CLOCK_STEP_KEYS = new Set(['name', 'clock']);
+/** The `expect` keys the checks read. */
+const EXPECT_KEYS = [
+  'steps',
+  'requests',
+  'state',
+  'specViolation',
+  'execution',
+];
+const EXECUTION_KEYS = ['status', 'error'];
+/**
+ * A step key's permission, as Resend names an API key's (`full_access`,
+ * `sending_access`), and the fake key scope that gives (`registerKey`).
+ */
+const KEY_SCOPES = { full_access: 'full', sending_access: 'sending' };
 
 function listFiles(dir) {
   const out = [];
@@ -65,6 +97,37 @@ const isObject = (value) =>
 
 const quote = (name) => JSON.stringify(name);
 
+/**
+ * Problems with a step's Retry On Fail settings. n8n 2.50.8 tries a node 2
+ * to 5 times and waits at most 5000 ms between tries, and waits 1000 ms
+ * for 0 (`getRetryParams` in n8n-core's workflow-execute.js clamps the
+ * rest), so a step can only ask for what it gets.
+ */
+function retryProblems(step, label) {
+  const problems = [];
+  const whole = (value, min, max) =>
+    Number.isInteger(value) && value >= min && value <= max;
+  if (step.maxTries !== undefined && !whole(step.maxTries, 2, 5)) {
+    problems.push(
+      `${label}: maxTries must be a whole number from 2 to 5 (n8n tries a node 2 to 5 times)`,
+    );
+  }
+  if (
+    step.waitBetweenTries !== undefined &&
+    !whole(step.waitBetweenTries, 1, 5000)
+  ) {
+    problems.push(
+      `${label}: waitBetweenTries must be a whole number of milliseconds from 1 to 5000 (n8n waits 1000 for 0)`,
+    );
+  }
+  for (const key of ['maxTries', 'waitBetweenTries']) {
+    if (step[key] !== undefined && step.retryOnFail !== true) {
+      problems.push(`${label}: ${key} needs retryOnFail: true`);
+    }
+  }
+  return problems;
+}
+
 function validateStep(step, i, c, operationsAt) {
   const problems = [];
   const label =
@@ -75,6 +138,13 @@ function validateStep(step, i, c, operationsAt) {
   if (typeof step.name !== 'string' || step.name === '') {
     problems.push(`${label} has no name`);
   }
+  for (const key of Object.keys(step)) {
+    if (!STEP_KEYS.has(key)) {
+      problems.push(
+        `${label}: unknown step key ${quote(key)} (known: ${[...STEP_KEYS].join(', ')})`,
+      );
+    }
+  }
   if (step.clock !== undefined) {
     const { advance, set } = isObject(step.clock) ? step.clock : {};
     const ok =
@@ -82,6 +152,14 @@ function validateStep(step, i, c, operationsAt) {
       (set !== undefined && advance === undefined && typeof set === 'string');
     if (!ok) {
       problems.push(`${label}: clock takes { advance } or { set: iso }`);
+    }
+    const extra = Object.keys(step).filter(
+      (key) => STEP_KEYS.has(key) && !CLOCK_STEP_KEYS.has(key),
+    );
+    if (extra.length > 0) {
+      problems.push(
+        `${label}: a clock step takes only name and clock, not ${extra.join(', ')}`,
+      );
     }
     return problems;
   }
@@ -112,14 +190,33 @@ function validateStep(step, i, c, operationsAt) {
   if (step.params !== undefined && !isObject(step.params)) {
     problems.push(`${label}: params must be an object`);
   }
-  if (
-    step.alwaysOutputData !== undefined &&
-    typeof step.alwaysOutputData !== 'boolean'
-  ) {
-    problems.push(`${label}: alwaysOutputData must be true or false`);
+  for (const key of ['alwaysOutputData', 'continueOnFail', 'retryOnFail']) {
+    if (step[key] !== undefined && typeof step[key] !== 'boolean') {
+      problems.push(`${label}: ${key} must be true or false`);
+    }
+  }
+  problems.push(...retryProblems(step, label));
+  if (step.keyPermission !== undefined) {
+    if (!Object.hasOwn(KEY_SCOPES, step.keyPermission)) {
+      problems.push(
+        `${label}: keyPermission must be ${Object.keys(KEY_SCOPES).map(quote).join(' or ')}`,
+      );
+    } else if (c.credential === 'oAuth2') {
+      problems.push(
+        `${label}: keyPermission is an API key's permission; an oAuth2 case's steps sign in with OAuth tokens`,
+      );
+    }
   }
   return problems;
 }
+
+/**
+ * The fake scope of a step's key (`fake.registerKey`): its `keyPermission`,
+ * `full_access` by default. A `sending_access` key may only send; Resend
+ * answers anything else with 401 `restricted_api_key`.
+ */
+export const keyScopeOf = (step) =>
+  KEY_SCOPES[step.keyPermission ?? 'full_access'];
 
 /**
  * Problems with a case's `expect` block, each naming the field.
@@ -131,6 +228,26 @@ function validateExpect(expect, stepNames, outputs = stepNames) {
   if (expect === undefined) return [];
   if (!isObject(expect)) return ['expect must be an object'];
   const problems = [];
+  for (const key of Object.keys(expect)) {
+    if (!EXPECT_KEYS.includes(key)) {
+      problems.push(
+        `unknown expect key ${quote(key)} (known: ${EXPECT_KEYS.join(', ')})`,
+      );
+    }
+  }
+  if (expect.execution !== undefined) {
+    if (!isObject(expect.execution)) {
+      problems.push('expect.execution must be an object: { status?, error? }');
+    } else {
+      for (const key of Object.keys(expect.execution)) {
+        if (!EXECUTION_KEYS.includes(key)) {
+          problems.push(
+            `unknown expect.execution key ${quote(key)} (known: ${EXECUTION_KEYS.join(', ')})`,
+          );
+        }
+      }
+    }
+  }
   if (expect.steps !== undefined) {
     if (!isObject(expect.steps)) {
       problems.push('expect.steps must be an object keyed by step name');
@@ -177,7 +294,7 @@ function validateExpect(expect, stepNames, outputs = stepNames) {
   if (expect.state !== undefined && typeof expect.state !== 'function') {
     problems.push('expect.state must be a function');
   }
-  const refs = fromStepRefs([expect.steps, expect.requests]);
+  const refs = fromStepRefs([expect.steps, expect.requests, expect.execution]);
   for (const name of new Set(refs.map((ref) => ref.step))) {
     if (outputs.has(name)) continue;
     // A reference that never resolves never matches, so inside a
@@ -280,8 +397,8 @@ export function caseStatus(c, failures) {
 
 /**
  * What `fake.createAccount` gets for a case: its `setup`, with the engine
- * keys (`rateLimit`, `quota`, `faults`) from the top level or from `setup`
- * (`validateCase` rejects a key set in both).
+ * keys (`rateLimit`, `quota`, `faults`, `pageSize`) from the top level or
+ * from `setup` (`validateCase` rejects a key set in both).
  */
 export function accountSetup(c) {
   const setup = { ...(c.setup ?? {}) };
@@ -329,11 +446,18 @@ export function validateCase(c, operationsAt) {
         'a server case has no steps to expect: check what n8n did in run(t)',
       );
     }
+    if (isObject(c.expect) && c.expect.execution !== undefined) {
+      problems.push(
+        'a server case has no one execution to expect: check what n8n did in run(t)',
+      );
+    }
     // Its requests are the node's, or with this step name the case's own;
     // no step has an output for `fromStep` to read.
     problems.push(
       ...validateExpect(
-        isObject(c.expect) ? { ...c.expect, steps: undefined } : c.expect,
+        isObject(c.expect)
+          ? { ...c.expect, steps: undefined, execution: undefined }
+          : c.expect,
         new Set([CASE_CALL_STEP]),
         new Set(),
       ),
