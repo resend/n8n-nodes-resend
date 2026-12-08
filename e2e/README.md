@@ -59,13 +59,13 @@ The only network code in the e2e work is that one-time `pnpm add` of n8n and `pn
 ### What you need
 
 - The repository's dependencies: `pnpm install`.
-- **Node 26 for n8n.** n8n's Docker images run n8n 2.50.8 on Node 26, so that is the Node community nodes run on in production, and the suite runs n8n on it too. The runner itself runs on the Node that runs pnpm, and runs n8n on the binary in `E2E_NODE_BIN`, or on its own Node when that isn't set. If that binary isn't Node 26, the run stops before anything starts (exit 2): `the e2e suite runs n8n 2.50.8 on Node 26 (found 24 at /usr/bin/node). Set E2E_NODE_BIN to a Node 26 binary. See e2e/README.md.` To get a Node 26 binary without changing your default Node (on Linux x64; the package for your platform is `node-<os>-<arch>`, such as `node-darwin-arm64`):
+- **Node 26 for n8n.** n8n's Docker images run n8n 2.50.8 on Node 26, so that is the Node community nodes run on in production, and the suite runs n8n on it too. The runner itself runs on the Node that runs pnpm, and runs n8n on the binary in `E2E_NODE_BIN`, or on its own Node when that isn't set. If that binary isn't Node 26, the run stops before anything starts (exit 2): `the e2e suite runs n8n 2.50.8 on Node 26 (found 24 at /usr/bin/node). Set E2E_NODE_BIN to a Node 26 binary. See e2e/README.md.` To get a Node 26 binary without changing your default Node, let pnpm download the official build for your OS and CPU (`node@runtime:26` works on Linux and macOS, x64 and arm64):
 
   ```bash
   mkdir -p "$HOME/.cache/node26" && cd "$HOME/.cache/node26"
   echo '{"name":"node26","private":true}' > package.json
-  pnpm add node-linux-x64@26
-  export E2E_NODE_BIN="$(readlink -f "$HOME/.cache/node26/node_modules/node-linux-x64/bin/node")"
+  pnpm add node@runtime:26
+  export E2E_NODE_BIN="$HOME/.cache/node26/node_modules/.bin/node"
   ```
 
 - **n8n 2.50.8.** n8n lives in `E2E_N8N_DIR`, by default `~/.cache/n8n-nodes-resend-e2e/n8n-2.50.8-node26`. When that directory has no `node_modules/n8n/bin/n8n`, the runner first installs n8n there with pnpm, on Node 26: `pnpm add n8n@2.50.8 --config.node-linker=hoisted --config.strict-dep-builds=false --allow-build=sqlite3 --allow-build=isolated-vm --allow-build=msgpackr-extract`. The hoisted linker gives the flat `node_modules` n8n expects, and the `--allow-build`s let the native modules n8n needs build (pnpm, like npm 12, runs no dependency's install script it isn't told to; without sqlite3's, n8n stops with "SQLite package has not been found installed"). The other dependencies' install scripts are skipped. That happens once and takes a minute or two. Point `E2E_N8N_DIR` at an existing install to skip it.
