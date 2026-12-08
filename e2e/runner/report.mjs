@@ -45,7 +45,30 @@ const short = (value) => {
 const show = (value) =>
   value === undefined ? 'undefined' : (JSON.stringify(value) ?? String(value));
 
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** A chaos run's summary line (`report.chaos`, runner/chaos.mjs). */
+export function chaosSummaryLine(report) {
+  const s = report.summary;
+  const { seed, rounds, modes } = report.chaos;
+  const parts = [
+    plural(s.passed + s.failed, 'case run judged', 'case runs judged'),
+    s.answers !== undefined &&
+      `${s.changed} of ${plural(s.answers, 'answer')} changed`,
+    plural(s.findings, 'finding'),
+    s.covered && `${s.covered} covered by CHAOS_OUTPUT_TRANSFORMS`,
+    s.skipped &&
+      plural(s.skipped, 'server case skipped', 'server cases skipped'),
+    s.caseError && plural(s.caseError, 'case error'),
+    s.notRun && `${s.notRun} not run`,
+    s.blocked && `${s.blocked} blocked host request(s)`,
+    report.error && 'run failed (see "Run stopped")',
+  ].filter(Boolean);
+  return `chaos seed ${seed}, ${plural(rounds, 'round')} (${modes.map((m) => m.mode).join(', ')}): ${parts.join(', ')} (n8n ${report.n8n}, ${(report.durationMs / 1000).toFixed(1)} s)`;
+}
+
 export function summaryLine(report) {
+  if (report.chaos) return chaosSummaryLine(report);
   const s = report.summary;
   const parts = [
     `${s.passed} passed`,
@@ -100,8 +123,117 @@ const FAILING = new Set([
   'fixed-known-issue',
 ]);
 
+function formatFinding(finding) {
+  const lines = [
+    `### ${finding.kind.toUpperCase()}: ${finding.case} — step "${finding.step}" (${finding.operation})`,
+    '',
+    `Round ${finding.round}, seed ${finding.seed}, ${finding.mode}: ${finding.detail}`,
+    '',
+  ];
+  const { request } = finding;
+  lines.push(
+    `- Request: \`${request.method} ${request.path}\` → ${request.status}`,
+    `- Response: \`${short(finding.response)}\``,
+  );
+  const bent = [
+    ...finding.changes,
+    finding.pageSize && `page size ${finding.pageSize}`,
+    finding.delayMs !== undefined && `held back ${finding.delayMs} ms`,
+  ].filter(Boolean);
+  lines.push(`- Chaos: ${bent.length ? bent.join('; ') : 'nothing changed'}`);
+  lines.push(`- Output: \`${short(finding.output)}\``);
+  lines.push(`- Rerun: \`${finding.rerun}\``, '');
+  return lines;
+}
+
+/**
+ * `report.md` of a chaos run: the findings that fail it, with what the
+ * fake sent, what chaos changed and the command that reruns each; those
+ * `CHAOS_OUTPUT_TRANSFORMS` covers; and what wasn't judged.
+ */
+export function formatChaosReport(report) {
+  const { chaos } = report;
+  const lines = [
+    `# E2E chaos run ${report.runId}`,
+    '',
+    summaryLine(report),
+    '',
+  ];
+  if (report.error) lines.push(`Run stopped: ${report.error}`, '');
+  lines.push(
+    `Rounds: ${chaos.modes.map((m) => `${m.round} (seed ${m.seed}, ${m.mode})`).join('; ')}.`,
+    '',
+  );
+  const open = chaos.findings.filter((f) => !f.covered);
+  if (open.length) {
+    lines.push('## Findings', '');
+    for (const finding of open) lines.push(...formatFinding(finding));
+  }
+  const covered = chaos.findings.filter((f) => f.covered);
+  if (covered.length) {
+    lines.push('## Reshaped output (CHAOS_OUTPUT_TRANSFORMS)', '');
+    const byOperation = Map.groupBy(covered, (f) => f.operation);
+    for (const [operation, list] of byOperation) {
+      const keys = [...new Set(list.flatMap((f) => f.keys ?? []))];
+      const cases = [...new Set(list.map((f) => f.case))];
+      lines.push(
+        `- ${operation}: ${plural(list.length, 'finding')} (${cases.join(', ')}); keys: ${keys.join(', ')}`,
+      );
+    }
+    lines.push('');
+  }
+  const unjudged = report.cases.filter((c) => FAILING.has(c.status));
+  if (chaos.skipped.length || unjudged.some((c) => c.status !== 'failed')) {
+    lines.push('## Not judged', '');
+    if (chaos.skipped.length) {
+      lines.push(
+        `Server cases, skipped in chaos mode: ${chaos.skipped.map((s) => s.file).join(', ')}`,
+        '',
+      );
+    }
+    for (const result of unjudged.filter((c) => c.status !== 'failed')) {
+      lines.push(
+        `### ${result.status.toUpperCase()}: ${result.file} — ${result.name}${result.mode ? ` (round ${result.round}, ${result.mode})` : ''}`,
+        '',
+      );
+      if (result.reason) lines.push(`Not run: ${result.reason}`, '');
+      for (const failure of result.failures) {
+        lines.push(...formatFailure(result, failure));
+      }
+    }
+  }
+  lines.push(...formatOutbound(report));
+  return lines.join('\n');
+}
+
+/** The blocked-hosts and fake-violations sections, as either report has them. */
+function formatOutbound(report) {
+  const lines = [];
+  if (report.blockedHosts?.length) {
+    lines.push('## Blocked outbound requests', '');
+    for (const b of report.blockedHosts) {
+      const verdict = b.allowed ? `allowed: ${b.allowed}` : 'FAILS THE RUN';
+      lines.push(
+        `- ${b.host} (${b.source ?? 'unknown'} source, ${b.count}×): ${b.url} — ${verdict}`,
+      );
+    }
+    lines.push('');
+  }
+  if (report.fakeViolations?.length) {
+    lines.push('## Fake response violations (bugs in the fake)', '');
+    for (const v of report.fakeViolations.slice(0, 50)) {
+      lines.push(
+        `- ${v.operationKey ?? '?'} ${v.where}${v.pointer}: ${v.message}`,
+      );
+    }
+    lines.push('');
+  }
+  return lines;
+}
+
 /** `report.md` as a string; `caseList: false` leaves out the case list. */
 export function formatReport(report, { caseList = true } = {}) {
+  if (report.chaos) return formatChaosReport(report);
   const lines = [`# E2E run ${report.runId}`, '', summaryLine(report), ''];
   if (report.error) lines.push(`Run stopped: ${report.error}`, '');
   if (report.readExecutionVia) {
@@ -145,25 +277,7 @@ export function formatReport(report, { caseList = true } = {}) {
     }
     lines.push('');
   }
-  if (report.blockedHosts?.length) {
-    lines.push('## Blocked outbound requests', '');
-    for (const b of report.blockedHosts) {
-      const verdict = b.allowed ? `allowed: ${b.allowed}` : 'FAILS THE RUN';
-      lines.push(
-        `- ${b.host} (${b.source ?? 'unknown'} source, ${b.count}×): ${b.url} — ${verdict}`,
-      );
-    }
-    lines.push('');
-  }
-  if (report.fakeViolations?.length) {
-    lines.push('## Fake response violations (bugs in the fake)', '');
-    for (const v of report.fakeViolations.slice(0, 50)) {
-      lines.push(
-        `- ${v.operationKey ?? '?'} ${v.where}${v.pointer}: ${v.message}`,
-      );
-    }
-    lines.push('');
-  }
+  lines.push(...formatOutbound(report));
   if (report.coverage) {
     lines.push(
       ...coverageSection(report.coverage, { partial: report.partial }),

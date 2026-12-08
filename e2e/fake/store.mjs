@@ -20,8 +20,8 @@ import { escapeRegex, isParam } from './routes.mjs';
  * @property {number} [pageSize] The most items one list page holds, on
  *   every operation that takes `limit`, whatever `limit` the request sends.
  *   A page cut short says `has_more`, so a client must follow the cursor.
- *   Chaos mode's `tinyPages` (Task 19) reuses this knob with a page size
- *   of 1.
+ *   Chaos mode's `tinyPages` cuts a route's first pages to one item the
+ *   same way (`tinyPageSize`, chaos.mjs).
  * @property {Array<{ id?: string, key: string, type: 'string' | 'number',
  *   fallback_value?: string | number }>} [contactProperties] Defined first, so
  *   contacts can use them.

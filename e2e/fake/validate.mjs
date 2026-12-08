@@ -324,13 +324,17 @@ export function createValidator(spec) {
     return toViolations('body', validate.errors);
   };
 
+  /** The JSON schema of a response, its `$ref`s inlined; undefined if none. */
+  const responseSchema = (operation, status) =>
+    cached(`${operation.key} response schema ${status}`, () => {
+      const response = responseFor(operation.op.responses, status);
+      if (response === undefined) return undefined;
+      return resolve(response, spec).content?.['application/json']?.schema;
+    });
+
   const responseValidator = (operation, status) => {
-    const response = responseFor(operation.op.responses, status);
-    if (response === undefined) return null;
-    const resolved = resolve(response, spec);
-    const schema = resolved.content?.['application/json']?.schema;
-    if (schema === undefined) return null;
-    return ajv.compile(schema);
+    const schema = responseSchema(operation, status);
+    return schema === undefined ? null : ajv.compile(schema);
   };
 
   return {
@@ -339,6 +343,13 @@ export function createValidator(spec) {
      * its own overriding its path's by name.
      */
     parameters,
+
+    /**
+     * The JSON schema the spec gives the operation's `status` response,
+     * with every `$ref` inlined (the one `validateResponse` checks), or
+     * undefined when it has none. The same object each time.
+     */
+    responseSchema,
 
     validateRequest(operation, { pathParams, query, body, contentType } = {}) {
       return [

@@ -45,6 +45,38 @@ describe.skipIf(process.env.E2E_INT !== '1')('e2e runner', () => {
     expect(report.preload).toMatchObject({ main: true, taskRunner: true });
   }, 240000);
 
+  it('runs a case in chaos mode, once per round', () => {
+    const res = runE2e([
+      '--chaos',
+      '--seed',
+      '2',
+      '--rounds',
+      '2',
+      '--only',
+      'topics/crud',
+      '--json',
+      '--skip-build',
+    ]);
+    expect(res.status, res.stderr).toBe(0);
+    const { report } = res;
+    expect(report.chaos).toMatchObject({
+      seed: 2,
+      rounds: 2,
+      modes: [
+        { round: 0, seed: 2, mode: 'extraFields' },
+        { round: 1, seed: 3, mode: 'emptyLists' },
+      ],
+      findings: [],
+    });
+    expect(report.cases.map((c) => [c.status, c.mode, c.seed])).toEqual([
+      ['passed', 'extraFields', 2],
+      ['passed', 'emptyLists', 3],
+    ]);
+    expect(report.summary.changed).toBeGreaterThan(0);
+    expect(report.coverage).toBeUndefined();
+    expect(report.durationMs).toBeLessThan(20000);
+  }, 240000);
+
   it('n8n crash mid-run writes report', () => {
     const res = runE2e(['--only', 'topics/crud', '--json', '--skip-build'], {
       E2E_TEST_KILL_N8N_AFTER_MS: '500',
