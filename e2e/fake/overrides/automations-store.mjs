@@ -6,9 +6,10 @@ import { CONTACTS, subscribedTo, TOPICS } from './contacts-store.mjs';
 import { readDuration } from './outbox.mjs';
 
 /**
- * Automations in the account store and their runs, shared by the automations area (overrides
- * and seeding), the events area (an event starts runs and resumes waiting
- * ones) and `settleContacts` (settle.mjs), which plays the runs.
+ * Automations in the account store and their runs, shared by the automations
+ * area (overrides and seeding), the events area (an event starts runs and
+ * resumes waiting ones) and `settleContacts` (settle.mjs), which plays the
+ * runs.
  *
  * Layout in the account store:
  * - `/automations`: automations by id, as `{ object, id, name, status,

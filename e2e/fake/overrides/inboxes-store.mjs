@@ -241,6 +241,7 @@ export const labelView = (label) => ({
   color: label.color,
 });
 
+/** A 404 for a label id the inbox doesn't have, as the docs word it. */
 export const labelNotFound = (id) => notFound(`Label "${id}" not found.`);
 
 /** The first of `ids` the inbox has no label for, if any. */

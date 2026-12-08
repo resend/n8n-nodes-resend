@@ -1,4 +1,7 @@
-/** Generic helpers the fake's modules share. */
+/**
+ * Generic helpers the fake's modules share. The runner's case loader
+ * (`e2e/runner/cases.mjs`) uses them too.
+ */
 
 export const SECOND_MS = 1000;
 export const MINUTE_MS = 60 * SECOND_MS;

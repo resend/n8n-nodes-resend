@@ -1,7 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isObject } from '../fake/util.mjs';
 import { parsePointer, resolvePointer } from './ref.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -9,12 +8,15 @@ const METHODS = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options'];
 
 const clone = (value) => structuredClone(value);
 
+const isPlainObject = (value) =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
 function deepEqual(a, b) {
   if (a === b) return true;
   if (Array.isArray(a) && Array.isArray(b)) {
     return a.length === b.length && a.every((item, i) => deepEqual(item, b[i]));
   }
-  if (isObject(a) && isObject(b)) {
+  if (isPlainObject(a) && isPlainObject(b)) {
     const keys = Object.keys(a);
     return (
       keys.length === Object.keys(b).length &&
@@ -25,7 +27,7 @@ function deepEqual(a, b) {
 }
 
 function deepMerge(target, patch) {
-  if (!isObject(target) || !isObject(patch)) return clone(patch);
+  if (!isPlainObject(target) || !isPlainObject(patch)) return clone(patch);
   const out = { ...target };
   for (const [key, value] of Object.entries(patch)) {
     out[key] = key in out ? deepMerge(out[key], value) : clone(value);
@@ -151,7 +153,7 @@ export function loadSpec({ specPath, overlayPath } = {}) {
 
 function resolveRefs(node, spec, seen = []) {
   if (Array.isArray(node)) return node.map((n) => resolveRefs(n, spec, seen));
-  if (!isObject(node)) return node;
+  if (!isPlainObject(node)) return node;
   if (typeof node.$ref === 'string') {
     if (seen.includes(node.$ref)) return { $circular: node.$ref };
     const target = resolvePointer(spec, node.$ref);

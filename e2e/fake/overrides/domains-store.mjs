@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { fakeError, validationError } from '../errors.mjs';
+import { DAY_MS, MINUTE_MS } from '../util.mjs';
 import { newId } from './contacts-store.mjs';
 
 /**
@@ -35,11 +36,12 @@ export const REGIONS = [
 export const TLS_MODES = ['opportunistic', 'enforced'];
 export const CAPABILITY_VALUES = ['enabled', 'disabled'];
 
+/** How long a check of a domain's records (or of a claim) takes. */
 // unverified: Resend checks asynchronously; a minute is the fake's choice.
-const CHECK_MS = 60_000;
+const CHECK_MS = MINUTE_MS;
 /** How long a claim stays open (Resend's example expires 7 days on). */
 // unverified: the window; the docs show it, they don't state it.
-const CLAIM_MS = 7 * 24 * 60 * 60 * 1000;
+const CLAIM_MS = 7 * DAY_MS;
 
 // ---------- records ----------
 

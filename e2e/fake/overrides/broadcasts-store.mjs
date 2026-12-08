@@ -209,6 +209,7 @@ function audienceOf(account, broadcast, at) {
 // ---------- what each recipient gets ----------
 
 const MERGE_CONTACT_FIELDS = ['first_name', 'last_name', 'email'];
+/** The older placeholder names for the contact fields. */
 const LEGACY_FIELDS = {
   FIRST_NAME: 'first_name',
   LAST_NAME: 'last_name',

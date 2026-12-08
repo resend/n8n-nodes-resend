@@ -4,9 +4,9 @@
  */
 import { spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
-import { resolve } from 'node:path';
+import { PRELOAD } from '../../../e2e/runner/paths.mjs';
 
-export const PRELOAD = resolve(import.meta.dirname, '../../../e2e/preload.mjs');
+export { PRELOAD };
 
 /** `E2E_PRELOAD_NODE` runs the children on another Node (n8n's Node 24). */
 export const NODE = process.env.E2E_PRELOAD_NODE || process.execPath;

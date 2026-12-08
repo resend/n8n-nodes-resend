@@ -2,6 +2,7 @@ import { createHmac, randomBytes } from 'node:crypto';
 import http from 'node:http';
 import https from 'node:https';
 import { isIPv4 } from 'node:net';
+import { HOUR_MS, MINUTE_MS, SECOND_MS } from './util.mjs';
 
 /**
  * Webhook delivery, as Resend does it through Svix: each event the fake
@@ -30,33 +31,29 @@ import { isIPv4 } from 'node:net';
 export const WEBHOOKS = '/webhooks';
 export const eventsPath = (webhookId) => `${WEBHOOKS}/${webhookId}/events`;
 
-const SECOND = 1000;
-const MINUTE = 60 * SECOND;
-const HOUR = 60 * MINUTE;
-
 /**
  * Resend's retry schedule after the first attempt fails, each wait starting
  * when the attempt before it failed (Resend's retries docs).
  */
 const RETRY_DELAYS = [
-  5 * SECOND,
-  5 * MINUTE,
-  30 * MINUTE,
-  2 * HOUR,
-  5 * HOUR,
-  10 * HOUR,
-  10 * HOUR,
+  5 * SECOND_MS,
+  5 * MINUTE_MS,
+  30 * MINUTE_MS,
+  2 * HOUR_MS,
+  5 * HOUR_MS,
+  10 * HOUR_MS,
+  10 * HOUR_MS,
 ];
 
 /**
  * How long a rotated-out secret still signs (Resend's rotate docs: both
  * secrets sign for 24 hours).
  */
-export const PREVIOUS_SECRET_MS = 24 * HOUR;
+export const PREVIOUS_SECRET_MS = 24 * HOUR_MS;
 
 // unverified: Svix waits 15 s for an endpoint; the fake waits less, so a
 // hung n8n can't hold up a run for long.
-const TIMEOUT_MS = 5 * SECOND;
+const TIMEOUT_MS = 5 * SECOND_MS;
 // unverified: how much of an endpoint's reply Resend keeps.
 const MAX_RESPONSE = 2048;
 
