@@ -27,10 +27,10 @@ import {
   loadCases,
 } from './runner/cases.mjs';
 import {
-  computeCoverage,
-  formatCoverage,
+  coverageSection,
   operationsOfSteps,
   operationsOfWorkflows,
+  runCoverage,
 } from './runner/coverage.mjs';
 import { readExecution, waitForPublished } from './runner/executions.mjs';
 import {
@@ -55,7 +55,6 @@ import {
 } from './runner/n8n.mjs';
 import {
   latestVersion,
-  listNodeOperations,
   loadNodeDescription,
 } from './runner/node-description.mjs';
 import {
@@ -468,13 +467,17 @@ async function main() {
     },
     fakeViolations: fake.violations,
   };
-  report.coverage = computeCoverage({
-    operations: listNodeOperations(description, nodeLatest),
-    specOperations: loadSpec().operations,
-    results,
-  });
   // `--only` and `--rerun-failed` leave most operations unrun.
-  if (only) report.partial = true;
+  Object.assign(
+    report,
+    runCoverage({
+      description,
+      version: nodeLatest,
+      specOperations: loadSpec().operations,
+      results,
+      narrowed: Boolean(only),
+    }),
+  );
   const stopped = [runError ?? run.reason, ...unhandled].filter(Boolean);
   if (stopped.length) report.error = stopped.join('; ');
   writeReport(runDir, report);
@@ -487,10 +490,10 @@ async function main() {
     if (failing || report.summary.blocked || report.error) {
       out.write(`\n${formatReport(report, { caseList: false })}\n`);
     } else {
-      const block = formatCoverage(report.coverage, {
+      const block = coverageSection(report.coverage, {
         partial: report.partial,
       });
-      out.write(`\n${block.join('\n')}\n\n`);
+      out.write(`\n${block.join('\n')}\n`);
     }
   }
   log(summaryLine(report));

@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   computeCoverage,
+  coverageSection,
   formatCoverage,
   operationsOfSteps,
   operationsOfWorkflows,
+  runCoverage,
 } from '../../e2e/runner/coverage.mjs';
 import { CASE_CALL_STEP } from '../../e2e/runner/expect.mjs';
 import { listNodeOperations } from '../../e2e/runner/node-description.mjs';
@@ -77,6 +79,20 @@ describe('computeCoverage', () => {
     expect(c.operations[0].cases).toEqual(['a', 'b']);
   });
 
+  it('counts a fixed known issue as passing, with its endpoints hit', () => {
+    const c = run([
+      {
+        file: 'fixed',
+        status: 'fixed-known-issue',
+        ran: [{ resource: 'topics', operation: 'create' }],
+        requests: [{ operationKey: 'POST /topics', step: 'Create' }],
+      },
+    ]);
+    expect(statusOf(c, 'create')).toBe('passing');
+    expect(c.endpoints[0].status).toBe('hit');
+    expect(formatCoverage(c).join('\n')).not.toContain('Failing:');
+  });
+
   it("counts requests of passed and known-issue cases, not a case's own calls", () => {
     const req = (operationKey, step = 'Step') => ({ operationKey, step });
     const c = run([
@@ -86,9 +102,11 @@ describe('computeCoverage', () => {
         status: 'known-issue',
         requests: [req('DELETE /topics/{topic_id}')],
       },
-      { file: 'bad', status: 'failed', requests: [req('GET /x')] },
     ]);
-    expect(c.endpoints.map((e) => e.status)).toEqual(['hit', 'hit']);
+    expect(c.endpoints.map((e) => [e.status, e.cases])).toEqual([
+      ['hit', ['ok']],
+      ['hit', ['known']],
+    ]);
     const own = run([
       {
         file: 'srv',
@@ -127,26 +145,82 @@ describe('computeCoverage', () => {
   });
 
   it('formats the coverage block', () => {
+    const ran = (operation) => [{ resource: 'topics', operation }];
     const c = run([
       {
         file: 'a',
         status: 'passed',
-        ran: [{ resource: 'topics', operation: 'create' }],
+        ran: ran('create'),
+        requests: [{ operationKey: 'POST /topics', step: 'S' }],
       },
+      { file: 'b', status: 'known-issue', ran: ran('get') },
+      { file: 'c', status: 'failed', ran: ran('list') },
     ]);
-    const lines = formatCoverage(c);
-    expect(lines[0]).toBe(
-      'Coverage: 1/4 operations passing, 0 known, 3 uncovered, 0 failing',
-    );
-    expect(lines).toContain(
-      'Uncovered: topics/delete, topics/get, topics/list',
-    );
-    expect(lines.at(-1)).toBe(
-      'Spec endpoints not hit: POST /topics, DELETE /topics/{topic_id}',
-    );
+    expect(formatCoverage(c)).toEqual([
+      'Coverage: 1/4 operations passing, 1 known, 1 uncovered, 1 failing',
+      'Uncovered: topics/delete',
+      'Failing: topics/list',
+      'Known issue only: topics/get',
+      'Spec endpoints hit: 1/2',
+      'Spec endpoints not hit: DELETE /topics/{topic_id}',
+    ]);
     expect(formatCoverage(c, { partial: true })[0]).toMatch(
       /^Coverage \(partial run\): /,
     );
+  });
+
+  it('caps the lists of a partial run', () => {
+    const many = Array.from({ length: 25 }, (_, i) => ({
+      resource: 'r',
+      operation: `op${i}`,
+      label: `Op ${i}`,
+    }));
+    const specMany = many.map((o) => ({
+      key: `GET /${o.operation}`,
+      tag: 'T',
+    }));
+    const c = computeCoverage({
+      operations: many,
+      specOperations: specMany,
+      results: [],
+    });
+    const full = formatCoverage(c);
+    expect(full[1].split(', ')).toHaveLength(25);
+    const partial = formatCoverage(c, { partial: true });
+    expect(partial[1]).toBe(
+      `Uncovered: ${many
+        .slice(0, 10)
+        .map((o) => `r/${o.operation}`)
+        .join(', ')}, … 15 more`,
+    );
+    expect(partial.at(-1)).toMatch(/, … 15 more$/);
+    expect(partial).toContain('Spec endpoints hit: 0/25');
+  });
+
+  it('wraps the block as a report.md section, in one format', () => {
+    const c = run([]);
+    expect(coverageSection(c)).toEqual([
+      '## Coverage',
+      '',
+      '```',
+      ...formatCoverage(c),
+      '```',
+      '',
+    ]);
+  });
+
+  it('builds the run report data, flagging narrowed runs', () => {
+    const input = {
+      description,
+      version: 2.1,
+      specOperations,
+      results: [],
+    };
+    const full = runCoverage({ ...input, narrowed: false });
+    expect(full.partial).toBeUndefined();
+    expect(full.coverage.operations.length).toBeGreaterThan(100);
+    expect(full.coverage.endpoints).toHaveLength(2);
+    expect(runCoverage({ ...input, narrowed: true }).partial).toBe(true);
   });
 
   it('works on the real node and spec', () => {

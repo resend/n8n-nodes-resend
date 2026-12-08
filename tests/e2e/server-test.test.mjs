@@ -3,6 +3,7 @@ import dns from 'node:dns';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createFake } from '../../e2e/fake/engine.mjs';
 import { signSvix } from '../../e2e/fake/webhooks.mjs';
+import { operationsOfWorkflows } from '../../e2e/runner/coverage.mjs';
 import { CASE_CALL_STEP } from '../../e2e/runner/expect.mjs';
 import {
   createServerTest,
@@ -69,7 +70,11 @@ function setup({
   const account = fake.createAccount({});
   fake.registerKey('re_node_key', { account });
   fake.registerKey('re_call_key', { account, step: CASE_CALL_STEP });
-  const { test: t, finish } = createServerTest({
+  const {
+    test: t,
+    finish,
+    registered,
+  } = createServerTest({
     fake,
     account,
     n8nUrl,
@@ -84,10 +89,31 @@ function setup({
     publishTimeoutMs,
     waitTracker,
   });
-  return { fake, account, rest, t, finish };
+  return { fake, account, rest, t, finish, registered };
 }
 
 describe('ServerTest', () => {
+  it('lists the workflows it registered, for coverage', () => {
+    const { t, registered } = setup();
+    const wf = {
+      nodes: [
+        {
+          name: 'Send',
+          type: 'n8n-nodes-resend.resend',
+          parameters: { resource: 'email', operation: 'send' },
+        },
+      ],
+      connections: {},
+    };
+    t.workflow(wf);
+    t.workflow({ nodes: [], connections: {} });
+    expect(registered).toHaveLength(2);
+    expect(registered[0]).toBe(wf);
+    expect(operationsOfWorkflows(registered)).toEqual([
+      { resource: 'email', operation: 'send' },
+    ]);
+  });
+
   it('registers workflows with ids and names, saving static data apart', async () => {
     const { t, rest } = setup();
     const first = t.workflow({ nodes: [], connections: {} });

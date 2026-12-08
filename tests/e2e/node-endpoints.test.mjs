@@ -1,6 +1,12 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { loadSpec } from '../../e2e/spec/load.mjs';
-import { extractNodeEndpoints } from '../../scripts/node-endpoints.mjs';
+import {
+  extractNodeEndpoints,
+  scanNodeEndpoints,
+} from '../../scripts/node-endpoints.mjs';
 
 const norm = (path) => path.replace(/\{[^}]*\}/g, '{}');
 const endpoints = extractNodeEndpoints();
@@ -36,5 +42,74 @@ describe('extractNodeEndpoints', () => {
   it('records the file of each endpoint', () => {
     const e = endpoints.find((x) => x.path === '/oauth/revoke');
     expect(e.file).toBe('nodes/Resend/actions/account/disconnect.operation.ts');
+  });
+
+  it('leaves no transport call unresolved', () => {
+    expect(scanNodeEndpoints().unresolved).toEqual([]);
+  });
+
+  it("finds the Trigger's own calls (resendApiRequest)", () => {
+    const trigger = 'nodes/Resend/ResendTrigger.node.ts';
+    const files = Object.fromEntries(
+      endpoints.map((e) => [`${e.method} ${e.path}`, e.file]),
+    );
+    expect(files['GET /webhooks/{}']).toBe(trigger);
+    expect(files['POST /webhooks']).toBe(trigger);
+    expect(files['DELETE /webhooks/{}']).toBe(trigger);
+  });
+});
+
+describe('scanNodeEndpoints on other sources', () => {
+  const scan = (sources) => {
+    const root = mkdtempSync(join(tmpdir(), 'node-endpoints-'));
+    try {
+      mkdirSync(join(root, 'nodes'));
+      for (const [name, text] of Object.entries(sources)) {
+        writeFileSync(join(root, 'nodes', name), text);
+      }
+      return scanNodeEndpoints(root);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  };
+
+  it('follows helpers, consts, ternaries and every return', () => {
+    const { endpoints: found, unresolved } = scan({
+      'a.ts': `
+        function base(id: string, suffix = ''): string {
+          if (!id) return '/x' + suffix;
+          return \`/things/\${encodeURIComponent(id)}\${suffix}\`;
+        }
+        const path = flag ? '/a' : '/b';
+        await apiRequest.call(this, 'GET', base(id, '/sub'));
+        await apiRequest.call(this, 'PUT', path);
+        await requestList.call(this, '/list');
+      `,
+    });
+    expect(unresolved.map((u) => u.line)).toEqual([7]);
+    expect(found.map((e) => `${e.method} ${e.path}`).sort()).toEqual([
+      'GET /list',
+      'PUT /a',
+      'PUT /b',
+    ]);
+  });
+
+  it('reports what it cannot follow instead of skipping it', () => {
+    const { endpoints: found, unresolved } = scan({
+      'a.ts': `
+        function dup() { return '/one'; }
+        let moving = '/m';
+        moving = '/n';
+        await apiRequest.call(this, 'GET', dup());
+        await apiRequest.call(this, 'GET', moving);
+        await apiRequest.call(this, verb, '/v');
+        await apiRequest.call(this, 'GET', unknownThing(1));
+        await apiRequest.call(this, 'GET', '/ok');
+      `,
+      'b.ts': "function dup() { return '/two'; }",
+    });
+    expect(found.map((e) => `${e.method} ${e.path}`)).toEqual(['GET /ok']);
+    expect(unresolved).toHaveLength(4);
+    expect(unresolved[0]).toMatchObject({ file: 'nodes/a.ts', line: 5 });
   });
 });

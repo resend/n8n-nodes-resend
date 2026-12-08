@@ -144,4 +144,37 @@ describe('report', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('report.md has the coverage section, partial runs marked', () => {
+    const coverage = {
+      operations: [
+        {
+          resource: 'topics',
+          operation: 'create',
+          label: 'Create',
+          status: 'passing',
+          cases: ['a'],
+        },
+        {
+          resource: 'topics',
+          operation: 'delete',
+          label: 'Delete',
+          status: 'uncovered',
+          cases: [],
+        },
+      ],
+      endpoints: [
+        { key: 'POST /topics', tag: 'Topics', status: 'hit', cases: ['a'] },
+      ],
+    };
+    const md = formatReport({ ...report, coverage });
+    expect(md).toContain(
+      '## Coverage\n\n```\nCoverage: 1/2 operations passing',
+    );
+    expect(md).toContain('Uncovered: topics/delete');
+    expect(formatReport({ ...report, coverage, partial: true })).toContain(
+      'Coverage (partial run): 1/2',
+    );
+    expect(formatReport(report)).not.toContain('## Coverage');
+  });
 });

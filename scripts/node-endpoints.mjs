@@ -115,7 +115,7 @@ function topLevelIndex(src, ch, from = 0) {
   return -1;
 }
 
-/** `{ params: [{ name, init }], ret }` for `function name(...)`. */
+/** `{ params: [{ name, init }], rets }` (every `return`'s expression) for `function name(...)`. */
 function parseFunction(src, name) {
   const m = new RegExp(`\\bfunction\\s+${name}\\s*\\(`).exec(src);
   if (!m) return undefined;
@@ -131,11 +131,14 @@ function parseFunction(src, name) {
   const bodyOpen = topLevelIndex(src, '{', skipBalanced(src, open));
   if (bodyOpen < 0) return undefined;
   const body = src.slice(bodyOpen, skipBalanced(src, bodyOpen));
-  const ret = /\breturn\s+/.exec(body);
-  if (!ret) return undefined;
-  const from = ret.index + ret[0].length;
-  const end = topLevelIndex(body, ';', from);
-  return { params, ret: body.slice(from, end < 0 ? undefined : end).trim() };
+  const rets = [];
+  for (const r of body.matchAll(/\breturn\s+/g)) {
+    const from = r.index + r[0].length;
+    const end = topLevelIndex(body, ';', from);
+    rets.push(body.slice(from, end < 0 ? undefined : end).trim());
+  }
+  if (rets.length === 0) return undefined;
+  return { params, rets };
 }
 
 /** Every product of one value per list. */
@@ -154,10 +157,8 @@ function resolveExpr(expr, ctx, env = {}, depth = 0) {
   if (q > 0) {
     const colon = topLevelIndex(text, ':', q + 1);
     const branches = [text.slice(q + 1, colon), text.slice(colon + 1)];
-    const out = branches.flatMap(
-      (b) => resolveExpr(b, ctx, env, depth + 1) ?? [],
-    );
-    return out.length ? out : undefined;
+    const got = branches.map((b) => resolveExpr(b, ctx, env, depth + 1));
+    return got.every(Boolean) ? got.flat() : undefined;
   }
   const literal = /^(['"`])([\s\S]*)\1$/.exec(text);
   if (literal) {
@@ -183,19 +184,33 @@ function resolveExpr(expr, ctx, env = {}, depth = 0) {
     return product(parts);
   }
   if (/^\w+$/.test(text)) {
-    if (text in env) return env[text];
-    const decl = new RegExp(`\\b(?:const|let)\\s+${text}\\b[^=;]*=\\s*`).exec(
-      ctx.src,
-    );
-    if (!decl) return undefined;
+    // A parameter the caller gave something we can't follow is null.
+    if (text in env) return env[text] ?? undefined;
+    // Only a name declared once, and for `let` never assigned again, has
+    // one value; anything else is left unresolved.
+    const decls = [
+      ...ctx.src.matchAll(
+        new RegExp(`\\b(const|let|var)\\s+${text}\\b[^=;]*=\\s*`, 'g'),
+      ),
+    ];
+    if (decls.length !== 1) return undefined;
+    const [decl] = decls;
+    if (decl[1] !== 'const') {
+      const assigns = ctx.src.match(
+        new RegExp(`(?<![\\w.])${text}\\s*=(?![=>])`, 'g'),
+      );
+      if (assigns.length > 1) return undefined;
+    }
     const from = decl.index + decl[0].length;
     const end = topLevelIndex(ctx.src, ';', from);
     return resolveExpr(ctx.src.slice(from, end), ctx, env, depth + 1);
   }
   const call = /^(\w+)\(/.exec(text);
   if (call && skipBalanced(text, call[0].length - 1) === text.length) {
-    const fn = ctx.functions.get(call[1]);
-    if (!fn) return undefined;
+    // A name defined twice with different bodies is ambiguous.
+    const defs = ctx.functions.get(call[1]);
+    if (defs?.length !== 1) return undefined;
+    const [fn] = defs;
     const args = splitArgs(text, call[0].length - 1);
     const bound = {};
     fn.params.forEach((p, i) => {
@@ -204,52 +219,67 @@ function resolveExpr(expr, ctx, env = {}, depth = 0) {
         source === undefined
           ? undefined
           : resolveExpr(source, ctx, env, depth + 1);
-      if (got) bound[p.name] = got;
+      bound[p.name] = got ?? null;
     });
-    return resolveExpr(fn.ret, ctx, bound, depth + 1);
+    const got = fn.rets.map((r) => resolveExpr(r, ctx, bound, depth + 1));
+    return got.every(Boolean) ? got.flat() : undefined;
   }
   return undefined;
 }
 
-/** `functions`: name -> parsed function, over every source. */
+/** `functions`: name -> distinct parsed definitions, over every source. */
 function indexFunctions(sources) {
   const functions = new Map();
   for (const src of sources) {
     for (const m of src.matchAll(/\bfunction\s+(\w+)\s*\(/g)) {
       const fn = parseFunction(src, m[1]);
-      if (fn && !functions.has(m[1])) functions.set(m[1], fn);
+      if (!fn) continue;
+      const list = functions.get(m[1]) ?? [];
+      if (!list.some((f) => JSON.stringify(f) === JSON.stringify(fn))) {
+        list.push(fn);
+      }
+      functions.set(m[1], list);
     }
   }
   return functions;
 }
 
-function fromHelperCalls(ctx) {
+/** `{ found, unresolved }` for the calls to the transport helpers. */
+function fromHelperCalls(ctx, file) {
   const { src } = ctx;
   const found = [];
+  const unresolved = [];
   for (const [name, methodIndex] of HELPERS) {
     const re = new RegExp(`\\b${name}(?:\\.call)?\\(`, 'g');
     for (let m = re.exec(src); m; m = re.exec(src)) {
       // The declaration `function name(` is not a call.
       if (/function\s+$/.test(src.slice(0, m.index))) continue;
-      const args = splitArgs(src, m.index + m[0].length - 1);
+      const open = m.index + m[0].length - 1;
+      const args = splitArgs(src, open);
       if (m[0].includes('.call')) args.shift(); // `this`
       const method =
         methodIndex === null
           ? 'GET'
           : /^(['"`])(\w+)\1$/.exec(args[methodIndex] ?? '')?.[2];
-      const paths = resolveExpr(args[methodIndex === null ? 0 : 1] ?? '', ctx);
-      if (!method) continue;
-      for (const path of paths ?? []) {
-        if (path.startsWith('/')) {
-          found.push({
-            method: method.toUpperCase(),
-            path: normalizePath(path),
-          });
-        }
+      const pathArg = args[methodIndex === null ? 0 : 1] ?? '';
+      const paths = method ? resolveExpr(pathArg, ctx) : undefined;
+      if (!paths?.every((p) => p.startsWith('/'))) {
+        const line = src.slice(0, m.index).split('\n').length;
+        unresolved.push({
+          file,
+          line,
+          call: src
+            .slice(m.index, skipBalanced(src, open))
+            .replace(/\s+/g, ' '),
+        });
+        continue;
+      }
+      for (const path of paths) {
+        found.push({ method: method.toUpperCase(), path: normalizePath(path) });
       }
     }
   }
-  return found;
+  return { found, unresolved };
 }
 
 /** Literal `https://api.resend.com/...` URLs with a nearby `method:`. */
@@ -274,36 +304,46 @@ function fromLiteralUrls(ctx) {
 }
 
 /**
- * The endpoints the node's sources call, de-duplicated:
- * `Array<{ method, path, file }>` (`file` is the first file, relative to
- * `root`, that calls it). `${...}` in a path becomes `{}`.
+ * Scans `nodes/**\/*.ts` under `root`. Returns `{ endpoints, unresolved }`:
+ * `endpoints` is `Array<{ method, path, file }>`, de-duplicated (`file` is
+ * the first file, relative to `root`, that calls it; `${...}` in a path
+ * becomes `{}`); `unresolved` is `Array<{ file, line, call }>`, the calls to
+ * a transport helper whose method or path the scan could not follow (so
+ * their endpoint, if any, is missing from `endpoints`).
  */
-export function extractNodeEndpoints(root = '.') {
+export function scanNodeEndpoints(root = '.') {
   const base = resolve(root);
   const seen = new Map();
+  const unresolved = [];
   const files = [...tsFiles(join(base, 'nodes'))].sort();
   const sources = files.map((file) => readFileSync(file, 'utf8'));
   const functions = indexFunctions(sources);
-  for (const [i, file] of files.entries()) {
+  for (const [i, abs] of files.entries()) {
+    const file = relative(base, abs);
     const ctx = { src: sources[i], functions };
-    for (const { method, path } of [
-      ...fromHelperCalls(ctx),
-      ...fromLiteralUrls(ctx),
-    ]) {
+    const calls = fromHelperCalls(ctx, file);
+    unresolved.push(...calls.unresolved);
+    for (const { method, path } of [...calls.found, ...fromLiteralUrls(ctx)]) {
       const key = `${method} ${path}`;
-      if (!seen.has(key)) {
-        seen.set(key, { method, path, file: relative(base, file) });
-      }
+      if (!seen.has(key)) seen.set(key, { method, path, file });
     }
   }
-  return [...seen.values()];
+  return { endpoints: [...seen.values()], unresolved };
 }
+
+/** The endpoints `scanNodeEndpoints` found: `Array<{ method, path, file }>`. */
+export const extractNodeEndpoints = (root = '.') =>
+  scanNodeEndpoints(root).endpoints;
 
 if (
   process.argv[1] &&
   resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
-  const endpoints = extractNodeEndpoints(join(HERE, '..'));
+  const { endpoints, unresolved } = scanNodeEndpoints(join(HERE, '..'));
   for (const e of endpoints) console.log(`${e.method} ${e.path}  (${e.file})`);
   console.log(`${endpoints.length} endpoints`);
+  for (const u of unresolved) {
+    console.log(`unresolved: ${u.file}:${u.line}  ${u.call}`);
+  }
+  if (unresolved.length) process.exitCode = 1;
 }

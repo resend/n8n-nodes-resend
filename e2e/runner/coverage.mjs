@@ -1,4 +1,5 @@
 import { CASE_CALL_STEP } from './expect.mjs';
+import { listNodeOperations } from './node-description.mjs';
 import { RESEND_NODE_TYPE } from './workflow.mjs';
 
 /**
@@ -34,7 +35,23 @@ import { RESEND_NODE_TYPE } from './workflow.mjs';
  * @property {EndpointCoverage[]} endpoints every spec endpoint, in spec order
  */
 
-const COUNTED = { passed: 'passing', 'known-issue': 'known' };
+/**
+ * How a case result counts, in one place: the operation status a case that
+ * ran an operation gives it, and (for 'passing' and 'known') whether its
+ * node requests hit endpoints. A `fixed-known-issue` case passes its checks
+ * (report.md tells the user to drop its `knownIssue`), so it counts as
+ * passing. `not-run` cases are absent: they say nothing.
+ */
+const COVERAGE_STATUS = {
+  passed: 'passing',
+  'fixed-known-issue': 'passing',
+  'known-issue': 'known',
+  failed: 'failing',
+  'case-error': 'failing',
+};
+/** A partial run lists at most this many names per line. */
+const PARTIAL_LIST_MAX = 10;
+const RANK = ['passing', 'known', 'failing'];
 
 /**
  * @param {object} input
@@ -53,16 +70,17 @@ export function computeCoverage({ operations, specOperations, results }) {
   const hitBy = new Map();
   for (const result of results) {
     // A case that never ran says nothing about what it would have covered.
-    if (result.status === 'not-run') continue;
+    const counts = COVERAGE_STATUS[result.status] ?? undefined;
+    if (!counts) continue;
     for (const { resource, operation } of result.ran ?? []) {
       const id = `${resource}/${operation}`;
       if (!ranBy.has(id)) ranBy.set(id, []);
       const list = ranBy.get(id);
       if (!list.some((r) => r.file === result.file)) {
-        list.push({ file: result.file, status: result.status });
+        list.push({ file: result.file, status: counts });
       }
     }
-    if (!COUNTED[result.status]) continue;
+    if (counts === 'failing') continue;
     for (const request of result.requests ?? []) {
       if (!request.operationKey || request.step === CASE_CALL_STEP) continue;
       if (!hitBy.has(request.operationKey)) {
@@ -74,11 +92,8 @@ export function computeCoverage({ operations, specOperations, results }) {
   return {
     operations: operations.map(({ resource, operation, label }) => {
       const ran = ranBy.get(`${resource}/${operation}`) ?? [];
-      const has = (status) => ran.some((r) => r.status === status);
-      let status = 'uncovered';
-      if (has('passed')) status = 'passing';
-      else if (has('known-issue')) status = 'known';
-      else if (ran.length > 0) status = 'failing';
+      const status =
+        RANK.find((rank) => ran.some((r) => r.status === rank)) ?? 'uncovered';
       return {
         resource,
         operation,
@@ -143,6 +158,11 @@ export function coverageTotals(coverage) {
  */
 export function formatCoverage(coverage, { partial = false } = {}) {
   const t = coverageTotals(coverage);
+  // A partial run leaves most operations unrun: counts and a short list.
+  const list = (items) =>
+    partial && items.length > PARTIAL_LIST_MAX
+      ? `${items.slice(0, PARTIAL_LIST_MAX).join(', ')}, … ${items.length - PARTIAL_LIST_MAX} more`
+      : items.join(', ');
   const names = (status) =>
     coverage.operations
       .filter((o) => o.status === status)
@@ -155,13 +175,51 @@ export function formatCoverage(coverage, { partial = false } = {}) {
     ['Failing', 'failing'],
     ['Known issue only', 'known'],
   ]) {
-    const list = names(status);
-    if (list.length) lines.push(`${label}: ${list.join(', ')}`);
+    const items = names(status);
+    if (items.length) lines.push(`${label}: ${list(items)}`);
   }
   const notHit = coverage.endpoints
     .filter((e) => e.status === 'not-hit')
     .map((e) => e.key);
   lines.push(`Spec endpoints hit: ${t.hit}/${t.endpoints}`);
-  if (notHit.length) lines.push(`Spec endpoints not hit: ${notHit.join(', ')}`);
+  if (notHit.length) {
+    lines.push(`Spec endpoints not hit: ${list(notHit)}`);
+  }
   return lines;
+}
+
+/**
+ * The coverage block as Markdown, the one format of `report.md` and the
+ * text output: a `## Coverage` heading and the lines in a code fence.
+ */
+export function coverageSection(coverage, { partial = false } = {}) {
+  return [
+    '## Coverage',
+    '',
+    '```',
+    ...formatCoverage(coverage, { partial }),
+    '```',
+    '',
+  ];
+}
+
+/**
+ * What `run.mjs` puts in the report: `{ coverage, partial? }`, `partial`
+ * (true) when `--only` or `--rerun-failed` narrowed the run.
+ */
+export function runCoverage({
+  description,
+  version,
+  specOperations,
+  results,
+  narrowed,
+}) {
+  return {
+    coverage: computeCoverage({
+      operations: listNodeOperations(description, version),
+      specOperations,
+      results,
+    }),
+    ...(narrowed ? { partial: true } : {}),
+  };
 }
