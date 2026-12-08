@@ -235,6 +235,12 @@ export function n8nSync(ctx, cliArgs, { timeoutMs = 120000 } = {}) {
 }
 
 /**
+ * How long one readiness request may take. A request that times out counts
+ * as "not ready yet"; the deadline cuts it short if it comes sooner.
+ */
+const READINESS_REQUEST_MS = 5000;
+
+/**
  * Starts `n8n start` and resolves with the child once n8n is ready. Its
  * output goes to `<runDir>/n8n-server.log`. `onSpawn(child)` sees the
  * child before readiness, so a caller can stop it on Ctrl+C.
@@ -253,7 +259,11 @@ export async function startN8n(ctx, { onSpawn, timeoutMs = 180000 } = {}) {
       throw new Error(`n8n exited before it was ready, see ${logFile}`);
     }
     try {
-      const r = await fetch(`http://127.0.0.1:${ctx.port}/healthz/readiness`);
+      const r = await fetch(`http://127.0.0.1:${ctx.port}/healthz/readiness`, {
+        signal: AbortSignal.timeout(
+          Math.min(READINESS_REQUEST_MS, deadline - Date.now()),
+        ),
+      });
       if (r.ok) return child;
     } catch {}
     await new Promise((r) => setTimeout(r, 100));

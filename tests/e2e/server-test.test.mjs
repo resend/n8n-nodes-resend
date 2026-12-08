@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import dns from 'node:dns';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createFake } from '../../e2e/fake/engine.mjs';
 import { signSvix } from '../../e2e/fake/webhooks.mjs';
 import { operationsOfWorkflows } from '../../e2e/runner/coverage.mjs';
 import { CASE_CALL_STEP } from '../../e2e/runner/expect.mjs';
-import { n8nRest } from '../../e2e/runner/n8n.mjs';
+import { n8nRest, startN8n } from '../../e2e/runner/n8n.mjs';
 import {
   createServerTest,
   failureOf,
@@ -860,5 +861,41 @@ describe('n8nRest', () => {
       url: '/api/v1/workflows/w1',
       headers: { 'x-n8n-api-key': 'k2' },
     });
+  });
+});
+
+describe('startN8n', () => {
+  it('gives up at its deadline when n8n accepts the readiness check and never answers', async () => {
+    const n8n = await receiver(never);
+    const runDir = mkdtempSync(join(tmpdir(), 'e2e-start-'));
+    const script = join(runDir, 'n8n.sh');
+    // Stands in for `n8n start`: runs, but never exits.
+    writeFileSync(script, 'exec sleep 30\n');
+    const ctx = {
+      node: '/bin/sh',
+      n8n: script,
+      runDir,
+      userFolder: runDir,
+      port: n8n.port,
+      fakeUrl: '',
+    };
+    let child;
+    try {
+      const started = Date.now();
+      const outcome = await settledWithin(
+        3000,
+        startN8n(ctx, {
+          timeoutMs: 300,
+          onSpawn: (spawned) => {
+            child = spawned;
+          },
+        }),
+      );
+      expect(outcome.error?.message).toMatch(/^n8n did not become ready/);
+      expect(Date.now() - started).toBeLessThan(1500);
+    } finally {
+      child?.kill('SIGKILL');
+      rmSync(runDir, { recursive: true, force: true });
+    }
   });
 });
