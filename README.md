@@ -86,7 +86,7 @@ pnpm run lint
 pnpm test
 ```
 
-- `pnpm run scan` runs n8n's community package scanner, the same check n8n runs on every release. CI runs it on every pull request, and a release can't be published while it fails.
+- `pnpm run scan` runs n8n's community package scanner, which has to pass for n8n to verify the node. CI runs it on every pull request and before publishing, so a release can't go out while it fails.
 - `pnpm test:e2e` runs the node in a real, local n8n against a fake Resend API built from Resend's OpenAPI spec. It never contacts Resend, and it needs Node.js 24. See the [e2e guide](https://github.com/resend/n8n-nodes-resend/blob/main/e2e/README.md).
 
 ![Test coverage](.github/media/test-coverage.svg)
