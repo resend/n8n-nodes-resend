@@ -11,9 +11,9 @@ import {
   byActivity,
   cursorPage,
   emailFolder,
-  emailView,
   findInbox,
   inboxAt,
+  inboxEmailView,
   insertInbox,
   insertThread,
   isRead,
@@ -492,12 +492,12 @@ export const overrides = {
   [`GET ${THREAD}/emails`](ctx) {
     const { thread, error } = threadAt(ctx);
     if (error) return error;
-    return cursorPage(ctx.query, thread.emails, emailView, 'an email');
+    return cursorPage(ctx.query, thread.emails, inboxEmailView, 'an email');
   },
 
   [`GET ${EMAIL}`](ctx) {
     const { email, error } = threadEmailAt(ctx);
-    return error ?? reply(200, emailView(email));
+    return error ?? reply(200, inboxEmailView(email));
   },
 
   /**

@@ -1,24 +1,31 @@
 import { notFound, validationError } from '../errors.mjs';
 import { isObject, listOf } from '../util.mjs';
 import {
-  AUTOMATIONS,
   automationListView,
   automationView,
-  cancelRun,
-  disableAutomation,
   graphError,
   graphOf,
   newAutomation,
+  STATUSES,
+  shapeError,
+  topicError,
+} from './automations-graph.mjs';
+import {
+  AUTOMATIONS,
+  cancelRun,
+  disableAutomation,
   RUN_STATUSES,
   runListView,
   runsPath,
   runView,
-  STATUSES,
-  shapeError,
   stopAutomation,
-  topicError,
 } from './automations-store.mjs';
-import { listReply, reply, UUID, unknownKey } from './contacts-store.mjs';
+import {
+  listReply,
+  reply,
+  seedIdError,
+  unknownKey,
+} from './contacts-store.mjs';
 import { settleContacts } from './settle.mjs';
 
 /**
@@ -32,7 +39,6 @@ import { settleContacts } from './settle.mjs';
 const automationMissing = () => notFound('Automation not found');
 const runMissing = () => notFound('Automation run not found');
 
-/** The automation the path names, or a 404. */
 function automationAt(ctx) {
   const automation = ctx.store
     .collection(AUTOMATIONS)
@@ -40,7 +46,6 @@ function automationAt(ctx) {
   return automation ? { automation } : { error: automationMissing() };
 }
 
-/** The run the path names, of the automation it names, or a 404. */
 function runAt(ctx) {
   const { automation, error } = automationAt(ctx);
   if (error) return { error };
@@ -229,15 +234,9 @@ function addSeeded(account, entry) {
   if (!isObject(entry)) return 'not an object';
   const unknown = unknownKey(entry, ENTRY_KEYS);
   if (unknown) return unknown;
-  if (entry.id !== undefined) {
-    // The spec: automation ids in paths are UUIDs.
-    if (typeof entry.id !== 'string' || !UUID.test(entry.id)) {
-      return 'id must be a UUID';
-    }
-    if (store.collection(AUTOMATIONS).has(entry.id)) {
-      return `the id ${entry.id} is used twice`;
-    }
-  }
+  // The spec: automation ids in paths are UUIDs.
+  const badId = seedIdError(store, AUTOMATIONS, entry.id);
+  if (badId) return badId;
   if (typeof entry.name !== 'string' || entry.name === '') {
     return 'needs a name';
   }

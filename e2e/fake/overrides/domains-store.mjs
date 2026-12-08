@@ -35,9 +35,8 @@ export const REGIONS = [
 export const TLS_MODES = ['opportunistic', 'enforced'];
 export const CAPABILITY_VALUES = ['enabled', 'disabled'];
 
-/** How long a check of a domain's records (or of a claim) takes. */
 // unverified: Resend checks asynchronously; a minute is the fake's choice.
-export const CHECK_MS = 60_000;
+const CHECK_MS = 60_000;
 /** How long a claim stays open (Resend's example expires 7 days on). */
 // unverified: the window; the docs show it, they don't state it.
 const CLAIM_MS = 7 * 24 * 60 * 60 * 1000;
@@ -190,7 +189,6 @@ function refresh(domain, ctx, at) {
   );
 }
 
-/** How a check of the domain's records ends. */
 const checkResult = (domain) => (domain.dnsOk ? 'verified' : 'failed');
 
 /** A record's status at `now`, counting a check that has ended by then. */
@@ -335,7 +333,7 @@ export function checkName(name) {
 
 // unverified: Resend's status (the plan's 422) and wording for a name the
 // account has already.
-export const alreadyExists = (name) =>
+const alreadyExists = (name) =>
   validationError(`The domain ${name} already exists.`);
 
 const DEFAULT_CAPABILITIES = { sending: 'enabled', receiving: 'disabled' };
@@ -514,8 +512,7 @@ export function checkClaim(domain, now) {
 
 // ---------- views ----------
 
-/** A record as the API shows it. */
-export function recordView(record) {
+function recordView(record) {
   const out = {
     record: record.record,
     name: record.name,
@@ -561,7 +558,6 @@ export const domainView = (domain) => ({
   tls: domain.tls,
 });
 
-/** The domain's claim as the claim endpoints answer it. */
 export function claimView(domain) {
   const { claim } = domain;
   return {

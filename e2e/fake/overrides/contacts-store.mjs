@@ -41,6 +41,14 @@ export function unknownKey(entry, keys) {
     : `unknown key "${key}" (known: ${keys.join(', ')})`;
 }
 
+/** Why a seeded entry's `id` can't be used in `path`, or undefined. */
+export function seedIdError(store, path, id) {
+  if (id === undefined) return undefined;
+  if (typeof id !== 'string' || !UUID.test(id)) return 'id must be a UUID';
+  if (store.collection(path).has(id)) return `the id ${id} is used twice`;
+  return undefined;
+}
+
 /**
  * A seeded time, in any form `Date` reads (an offset included), as ISO in
  * UTC; throws `<label> is not a time` otherwise.

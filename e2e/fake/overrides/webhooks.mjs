@@ -11,7 +11,7 @@ import {
   listReply,
   newId,
   reply,
-  UUID,
+  seedIdError,
   unknownKey,
 } from './contacts-store.mjs';
 import { settleAccount } from './settle.mjs';
@@ -26,7 +26,7 @@ import { settleAccount } from './settle.mjs';
 
 const webhookMissing = () => notFound('Webhook not found');
 // unverified: Resend's wording for an event the webhook doesn't have.
-const eventMissing = (id) => notFound(`Webhook event "${id}" not found`);
+const webhookEventMissing = (id) => notFound(`Webhook event "${id}" not found`);
 
 /** The event types Resend sends: the spec's webhooks. */
 const eventTypes = (spec) => new Set(Object.keys(spec.webhooks ?? {}));
@@ -59,7 +59,6 @@ function eventsError(spec, events) {
   return `Unknown event type(s): ${unknown.join(', ')}. See https://resend.com/docs/webhooks/event-types for the available types.`;
 }
 
-/** A new webhook, stored. */
 function addWebhook(store, fields, now) {
   const webhook = {
     id: fields.id ?? newId(),
@@ -98,16 +97,16 @@ const webhookListView = (w) => ({
   created_at: w.created_at,
 });
 
-const eventListView = (e) => ({
+const webhookEventListView = (e) => ({
   id: e.id,
   type: e.type,
   created_at: e.created_at,
   status: e.status,
 });
 
-const eventView = (e) => ({
+const webhookEventView = (e) => ({
   object: 'webhook_event',
-  ...eventListView(e),
+  ...webhookEventListView(e),
   next_attempt_at: e.next_attempt_at,
   payload: structuredClone(e.payload),
 });
@@ -137,7 +136,7 @@ function eventAt(ctx) {
   if (error) return { error };
   const id = ctx.params.event_id;
   const event = ctx.store.collection(eventsPath(webhook.id)).get(id);
-  return event ? { webhook, event } : { error: eventMissing(id) };
+  return event ? { webhook, event } : { error: webhookEventMissing(id) };
 }
 
 const handlers = {
@@ -217,12 +216,12 @@ const handlers = {
       ctx.store.collection(eventsPath(webhook.id)).values(),
       'created_at',
     );
-    return listReply(ctx.query, events, eventListView);
+    return listReply(ctx.query, events, webhookEventListView);
   },
 
   'GET /webhooks/{webhook_id}/events/{event_id}'(ctx) {
     const { event, error } = eventAt(ctx);
-    return error ?? reply(200, eventView(event));
+    return error ?? reply(200, webhookEventView(event));
   },
 
   'POST /webhooks/{webhook_id}/events/{event_id}/replay'(ctx) {
@@ -286,14 +285,8 @@ export function seed(account, setup, { spec }) {
     if (!isObject(entry)) fail('not an object');
     const unknown = unknownKey(entry, ENTRY_KEYS);
     if (unknown) fail(unknown);
-    if (entry.id !== undefined) {
-      if (typeof entry.id !== 'string' || !UUID.test(entry.id)) {
-        fail('id must be a UUID');
-      }
-      if (store.collection(WEBHOOKS).has(entry.id)) {
-        fail(`the id ${entry.id} is used twice`);
-      }
-    }
+    const badId = seedIdError(store, WEBHOOKS, entry.id);
+    if (badId) fail(badId);
     if (typeof entry.endpoint !== 'string') fail('needs an endpoint');
     const badEndpoint = endpointError(entry.endpoint);
     if (badEndpoint) fail(badEndpoint);

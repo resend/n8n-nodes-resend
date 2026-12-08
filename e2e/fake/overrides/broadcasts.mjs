@@ -45,7 +45,6 @@ import { settleContacts } from './settle.mjs';
 
 const broadcastMissing = () => notFound('Broadcast not found');
 
-/** The broadcast a path's `id` names, or a 404. */
 function broadcastAt(ctx) {
   const broadcast = ctx.store.collection(BROADCASTS).get(ctx.params.id);
   return broadcast ? { broadcast } : { error: broadcastMissing() };
@@ -270,7 +269,6 @@ const LINK_KEYS = ['url', 'clicks', 'unique_clicks'];
 
 const isCount = (value) => Number.isInteger(value) && value >= 0;
 
-/** The item at `path` with id or name `ref`. */
 const byIdOrName = (store, path, ref) =>
   store.collection(path).get(ref) ??
   [...store.collection(path).values()].find((item) => item.name === ref);

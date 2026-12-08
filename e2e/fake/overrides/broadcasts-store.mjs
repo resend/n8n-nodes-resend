@@ -62,9 +62,8 @@ export const BOUNCE_TYPES = ['permanent', 'transient', 'undetermined'];
  */
 // unverified: Resend sends a queued broadcast in the background, in a time
 // it doesn't document.
-export const QUEUE_MS = 1;
+const QUEUE_MS = 1;
 
-/** A new draft broadcast created at `now` (ISO) with nothing set. */
 export function newBroadcast(now, id = randomUUID()) {
   return {
     object: 'broadcast',
@@ -199,7 +198,7 @@ export function broadcastListView(b) {
 // unverified: a broadcast to a segment or a topic deleted since (or
 // without a segment) goes out to nobody and still counts as sent, as with
 // an empty segment.
-export function audienceOf(account, broadcast, at) {
+function audienceOf(account, broadcast, at) {
   if (broadcast.segment_id === null) return [];
   const members = segmentMembers(account, broadcast.segment_id, Date.parse(at));
   return members.filter((contact) =>
@@ -209,8 +208,7 @@ export function audienceOf(account, broadcast, at) {
 
 // ---------- what each recipient gets ----------
 
-const CONTACT_FIELDS = ['first_name', 'last_name', 'email'];
-/** The older placeholder names for the contact fields. */
+const MERGE_CONTACT_FIELDS = ['first_name', 'last_name', 'email'];
 const LEGACY_FIELDS = {
   FIRST_NAME: 'first_name',
   LAST_NAME: 'last_name',
@@ -240,7 +238,7 @@ function personalize(store, broadcast, contact, source) {
       LEGACY_FIELDS[key] ??
       (key.startsWith('contact.') ? key.slice('contact.'.length) : undefined);
     if (field === undefined) return inline;
-    const own = CONTACT_FIELDS.includes(field)
+    const own = MERGE_CONTACT_FIELDS.includes(field)
       ? contact[field]
       : contact.properties?.[field];
     if (own !== undefined && own !== null && own !== '') return own;
@@ -373,7 +371,6 @@ export function cancelQueued(broadcast) {
   broadcast.deliverAt = null;
 }
 
-/** Whether `broadcast` waits to go out at its `deliverAt`. */
 const isWaiting = (b) =>
   (b.status === 'queued' || b.status === 'scheduled') &&
   typeof b.deliverAt === 'string';
@@ -521,7 +518,6 @@ export function recipientView(type, row) {
   return view;
 }
 
-/** A clicked link as the list shows it. */
 export const clickedLinkView = (link) => ({
   id: link.id,
   url: link.url,

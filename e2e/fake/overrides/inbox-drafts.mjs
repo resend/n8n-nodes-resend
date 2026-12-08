@@ -29,7 +29,7 @@ import { addressesError, recipients, storeAttachment } from './outbox.mjs';
 // unverified: the length; the docs' example is a short text, whole.
 const SNIPPET_LENGTH = 100;
 
-const attachmentView = (a) => ({
+const draftAttachmentView = (a) => ({
   id: a.id,
   filename: a.filename,
   content_type: a.content_type,
@@ -51,7 +51,7 @@ const draftView = (d) => ({
   email_id: d.email_id,
   created_at: d.created_at,
   updated_at: d.updated_at,
-  attachments: d.attachments.map(attachmentView),
+  attachments: d.attachments.map(draftAttachmentView),
 });
 
 function draftListView(d) {
@@ -67,7 +67,7 @@ function draftListView(d) {
     thread_id: d.thread_id,
     reply_to_email_id: d.reply_to_email_id,
     updated_at: d.updated_at,
-    attachments: d.attachments.map(attachmentView),
+    attachments: d.attachments.map(draftAttachmentView),
   };
 }
 

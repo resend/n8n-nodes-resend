@@ -8,7 +8,7 @@ import {
   insertContact,
   listReply,
   reply,
-  UUID,
+  seedIdError,
   unknownKey,
 } from './contacts-store.mjs';
 import { settleContacts } from './settle.mjs';
@@ -261,14 +261,8 @@ export function seed(account, setup) {
     if (!isObject(entry)) fail('not an object');
     const unknown = unknownKey(entry, ENTRY_KEYS);
     if (unknown) fail(unknown);
-    if (entry.id !== undefined) {
-      if (typeof entry.id !== 'string' || !UUID.test(entry.id)) {
-        fail('id must be a UUID');
-      }
-      if (store.collection(EVENTS).has(entry.id)) {
-        fail(`the id ${entry.id} is used twice`);
-      }
-    }
+    const badId = seedIdError(store, EVENTS, entry.id);
+    if (badId) fail(badId);
     if (typeof entry.name !== 'string' || entry.name === '') {
       fail('needs a name');
     }

@@ -27,10 +27,10 @@ import {
   reply,
   SEGMENTS,
   SUPPRESSIONS,
+  seedIdError,
   segmentIdsOf,
   TOPICS,
   topicEventData,
-  UUID,
   updateContact,
 } from './contacts-store.mjs';
 import { settleContacts } from './settle.mjs';
@@ -52,7 +52,7 @@ function contactAt(ctx, param) {
   return contact ? { contact } : { error: contactMissing(ctx.params[param]) };
 }
 
-const CONTACT_FIELDS = [
+const CONTACT_BODY_FIELDS = [
   'email',
   'first_name',
   'last_name',
@@ -128,7 +128,7 @@ const handlers = {
 
   'POST /contacts'(ctx) {
     const fields = definedFields(ctx.body, [
-      ...CONTACT_FIELDS,
+      ...CONTACT_BODY_FIELDS,
       'segments',
       'topics',
     ]);
@@ -147,7 +147,7 @@ const handlers = {
     const bad = updateContact(
       ctx.store,
       contact,
-      definedFields(ctx.body, CONTACT_FIELDS),
+      definedFields(ctx.body, CONTACT_BODY_FIELDS),
     );
     return bad ?? reply(200, { object: 'contact', id: contact.id });
   },
@@ -497,14 +497,8 @@ export function seed(account, setup) {
         throw new Error(`setup.${field}[${i}]: ${why}`);
       };
       if (!isObject(entry)) fail('not an object');
-      if (entry.id !== undefined) {
-        if (typeof entry.id !== 'string' || !UUID.test(entry.id)) {
-          fail('id must be a UUID');
-        }
-        if (store.collection(add.path).has(entry.id)) {
-          fail(`the id ${entry.id} is used twice`);
-        }
-      }
+      const badId = seedIdError(store, add.path, entry.id);
+      if (badId) fail(badId);
       const error = add(entry);
       if (error) fail(typeof error === 'string' ? error : error.body.message);
     });
@@ -570,7 +564,7 @@ export function seed(account, setup) {
       if (!segment) return `no segment with the id or name "${ref}"`;
       segments.push({ id: segment.id });
     }
-    const fields = definedFields(c, [...CONTACT_FIELDS, 'id', 'topics']);
+    const fields = definedFields(c, [...CONTACT_BODY_FIELDS, 'id', 'topics']);
     return insertContact(store, clock, { ...fields, segments }).error;
   };
   addContact.path = CONTACTS;

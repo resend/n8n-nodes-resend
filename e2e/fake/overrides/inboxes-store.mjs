@@ -241,7 +241,6 @@ export const labelView = (label) => ({
   color: label.color,
 });
 
-/** A 404 for a label id the inbox doesn't have, as the docs word it. */
 export const labelNotFound = (id) => notFound(`Label "${id}" not found.`);
 
 /** The first of `ids` the inbox has no label for, if any. */
@@ -352,7 +351,7 @@ export const threadView = (store, inbox, thread) => ({
   read: isRead(thread),
 });
 
-export const emailView = (email) => ({
+export const inboxEmailView = (email) => ({
   id: email.id,
   direction: email.direction,
   from: email.from,
@@ -376,7 +375,7 @@ export const emailView = (email) => ({
 // ---------- sending ----------
 
 /** The lower-cased address of `a@b` or `Name <a@b>`, to compare. */
-export const addressOf = (value) =>
+const addressOf = (value) =>
   (parseAddress(value)?.email ?? String(value)).toLowerCase();
 
 /** `list` without the addresses in `seen` (lower-cased), each once. */

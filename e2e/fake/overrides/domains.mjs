@@ -37,7 +37,6 @@ import { settleContacts } from './settle.mjs';
 const domainMissing = () => notFound('Domain not found');
 const claimMissing = () => notFound('Domain claim not found');
 
-/** The domain a path's `domain_id` names, or a 404. */
 function domainAt(ctx) {
   const domain = ctx.store.collection(DOMAINS).get(ctx.params.domain_id);
   return domain ? { domain } : { error: domainMissing() };
@@ -190,7 +189,6 @@ const SEED_KEYS = [
 
 const oneOf = (field, values) => `${field} must be one of ${values.join(', ')}`;
 
-/** Why `entry` can't be seeded into `store`, or undefined. */
 function seedProblem(store, entry) {
   if (!isObject(entry)) return 'not an object';
   const unknown = unknownKey(entry, SEED_KEYS);
