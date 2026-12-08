@@ -706,6 +706,24 @@ describe('webhook after a signing secret rotation', () => {
     expect(staticData.webhookSigningSecret).toBe(SIGNING_SECRET);
   });
 
+  it('counts a failed request toward the once-a-minute limit', async () => {
+    const first = afterRotation('wh_down', {
+      requestError: { httpCode: '500' },
+    });
+    await trigger.webhook.call(first.context);
+    expect(first.httpRequest).toHaveBeenCalledTimes(1);
+
+    const second = afterRotation('wh_down', {
+      staticData: first.staticData,
+      requestError: { httpCode: '500' },
+    });
+    await expect(trigger.webhook.call(second.context)).resolves.toEqual({
+      noWebhookResponse: true,
+    });
+    expect(second.httpRequest).not.toHaveBeenCalled();
+    expect(second.response.statusCode).toBe(401);
+  });
+
   it('answers 401 and keeps the stored secret when the current one does not verify the delivery either', async () => {
     const otherSecret = `whsec_${Buffer.from('other-secret').toString('base64')}`;
     const { context, response, staticData } = afterRotation('wh_forged', {

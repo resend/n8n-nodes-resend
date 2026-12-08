@@ -170,7 +170,11 @@ function getWebhookSetup(
 }
 
 const SECRET_REFRESH_INTERVAL_MS = 60 * 1000;
-/** When this process last asked Resend for each webhook's signing secret. */
+/**
+ * The webhooks this process asked Resend about in the last minute, and
+ * when. Each n8n process that receives webhooks keeps its own: nodes get
+ * no shared store, so with several the limit is once a minute per process.
+ */
 const secretRefreshes = new Map<string, number>();
 
 /**
@@ -178,10 +182,10 @@ const secretRefreshes = new Map<string, number>();
  * the stored secret doesn't verify. A rotation (Webhook → Rotate Signing
  * Secret, or the dashboard) gives the webhook a new secret, and from 24
  * hours later Resend signs with that one only. Undefined with manual setup,
- * for a delivery outside the timestamp tolerance, when Resend was asked
- * about this webhook less than a minute ago, or when the request fails.
- * The once-a-minute limit keeps forged deliveries from turning into a
- * stream of API requests.
+ * for a delivery outside the timestamp tolerance, when this process asked
+ * Resend about this webhook less than a minute ago, or when the request
+ * fails. The once-a-minute limit keeps forged deliveries from turning into
+ * a stream of API requests.
  */
 async function fetchCurrentSigningSecret(
   context: IWebhookFunctions,
@@ -197,8 +201,12 @@ async function fetchCurrentSigningSecret(
     return undefined;
   }
   const now = Date.now();
-  const lastAsked = secretRefreshes.get(webhookId);
-  if (lastAsked !== undefined && now - lastAsked < SECRET_REFRESH_INTERVAL_MS) {
+  for (const [id, askedAt] of secretRefreshes) {
+    if (now - askedAt >= SECRET_REFRESH_INTERVAL_MS) {
+      secretRefreshes.delete(id);
+    }
+  }
+  if (secretRefreshes.has(webhookId)) {
     return undefined;
   }
   secretRefreshes.set(webhookId, now);
