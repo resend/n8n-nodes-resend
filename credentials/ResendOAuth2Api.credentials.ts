@@ -1,4 +1,8 @@
-import type { ICredentialType, INodeProperties } from 'n8n-workflow';
+import type {
+  ICredentialTestRequest,
+  ICredentialType,
+  INodeProperties,
+} from 'n8n-workflow';
 
 export class ResendOAuth2Api implements ICredentialType {
   name = 'resendOAuth2Api';
@@ -43,4 +47,23 @@ export class ResendOAuth2Api implements ICredentialType {
       default: true,
     },
   ];
+
+  /**
+   * n8n sends this request with the connection's access token and, on a
+   * 401, refreshes the token and sends it again (as n8n 2.50.8 does).
+   * Without a `test`, n8n only checks that the credential holds a token.
+   *
+   * Listing domains needs the `full_access` scope. Every connection made
+   * with this credential has it: n8n asks Resend for every scope Resend's
+   * metadata lists (`full_access emails:send`). A token with `emails:send`
+   * alone could pass no test short of sending an email.
+   */
+  test: ICredentialTestRequest = {
+    request: {
+      baseURL: 'https://api.resend.com',
+      url: '/domains',
+      method: 'GET',
+      headers: { 'User-Agent': 'n8n-nodes-resend' },
+    },
+  };
 }

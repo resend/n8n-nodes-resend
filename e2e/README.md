@@ -117,7 +117,7 @@ The runner sets `E2E_FAKE_URL` for n8n, and the integration test sets `E2E_TEST_
 
 ### How long it takes
 
-With n8n installed, a full run (91 cases today) takes about 45 s on a 16-core machine: a few seconds to build, about 11 s for n8n to start, and the cases run in parallel. One case with `--skip-build` takes about 13 s, nearly all of it n8n starting. The first run adds n8n's install, which takes a few minutes.
+With n8n installed, a full run (93 cases today) takes about 45 s on a 16-core machine: a few seconds to build, about 11 s for n8n to start, and the cases run in parallel. One case with `--skip-build` takes about 13 s, nearly all of it n8n starting. The first run adds n8n's install, which takes a few minutes.
 
 ## 3. Reading the report
 
@@ -1023,6 +1023,8 @@ export default {
 
 Account → Disconnect revokes the whole connection: every token stops working, the next step's 401 makes n8n try a refresh, which gets 400 `invalid_grant`, and the step fails with a message matching `/needs to be reconnected/` (`account/disconnect-oauth.mjs`). `keyPermission` doesn't apply to OAuth2 cases.
 
+The OAuth2 credential's own test (its `test` request, `GET /domains`) runs in a server case: `t.credential('resendOAuth2Api')` makes a connected credential and `t.testCredential()` has n8n test it. A 401 makes n8n refresh the token there too (`account/oauth-credential-test.mjs`), and once the connection is revoked the test fails with `/needs to be reconnected/` (`account/oauth-credential-test-revoked.mjs`).
+
 ### Server cases
 
 A server case has `kind: 'server'` and `async run(t)` instead of `steps`. `t` is a ServerTest (`e2e/runner/server.mjs`). The runner gives the case its own fake account, filled from `setup`, and checks `expect.requests`, `expect.state` and the checks every case gets once `run(t)` returns.
@@ -1030,7 +1032,8 @@ A server case has `kind: 'server'` and `async run(t)` instead of `steps`. `t` is
 | Member | What |
 | --- | --- |
 | `t.workflow(wf)` | Registers an n8n workflow (its JSON: `nodes`, `connections`, optional `id`, `name`, `settings`, `pinData` and `staticData`), inactive, and returns its id at once, while n8n saves it in the background. It refuses nodes that run code in n8n's task runner (Code, AI Transform, Code Tool, code sorting), because server cases don't wait for the runner's network guard. |
-| `await t.credential(type = 'resendApi', data)` | Creates an n8n credential and returns `{ id, name }`, as a node's `credentials` entry takes it. By default a `resendApi` credential holding the account's API key for the node. |
+| `await t.credential(type = 'resendApi', data)` | Creates an n8n credential and returns `{ id, name }`, as a node's `credentials` entry takes it. By default a `resendApi` credential holding the account's API key for the node. A `resendOAuth2Api` credential without `data` is connected, as in an `oAuth2` case: it holds a new access token of the account's OAuth connection and its refresh token. |
+| `await t.testCredential(credential)` | Tests a credential `t.credential()` made, with what n8n has stored (n8n's public API, `POST /api/v1/credentials/{id}/test`), and returns n8n's verdict, `{ status: 'OK' \| 'Error', message }`. A request n8n's test sends counts as the node's. |
 | `await t.activate()` / `await t.deactivate()` | Publishes, or unpublishes, every registered workflow and waits until n8n has (at most 10 s each). An active Resend Trigger registers its webhook with the fake. |
 | `await t.postSigned(path, { type, data, secret, tamper })` | POSTs a Svix-signed `{ type, created_at, data }` to `/webhook/<path>` (or to `path` when it starts with `/`), as Resend would deliver it. `secret` defaults to the signing secret of the account's webhook pointing there. `tamper: 'signature'`, `'body'` or `'timestamp'` (past Svix's 5-minute tolerance) sends a bad one. Returns n8n's `Response`. |
 | `await t.waitForExecution(id, { timeoutMs = 10000 })` | The workflow's next finished execution, after the one it returned last: `{ id, status, steps, error? }`, where `steps` maps each node name to `{ items, error? }`. Both `error` objects are n8n's decoded error `{ message, description?, httpCode?, itemIndex? }` (top-level `execution.error` also has `node?` for the failing node): notice it uses `httpCode`, with no `statusCode`, unlike `expect.steps[x].error`. It fails the case when none comes in time. |

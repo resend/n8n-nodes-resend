@@ -12,7 +12,13 @@ import {
 } from './executions.mjs';
 import { isAssertion, match } from './expect.mjs';
 import { untilAborted } from './n8n.mjs';
-import { CASE_WORKFLOW_PREFIX, WORKFLOW_SETTINGS } from './workflow.mjs';
+import {
+  CASE_WORKFLOW_PREFIX,
+  caseCredential,
+  E2E_OAUTH_CLIENT_ID,
+  refreshTokenOf,
+  WORKFLOW_SETTINGS,
+} from './workflow.mjs';
 
 /**
  * Server cases (`kind: 'server'`): a case's `run(t)` drives the running n8n
@@ -328,25 +334,48 @@ export function createServerTest({
 
     /**
      * An n8n credential of `type` (`resendApi` by default, holding the
-     * case's API key unless `data` says otherwise). Returns `{ id, name }`,
-     * as a node's `credentials` entry names it.
+     * case's API key unless `data` says otherwise). A `resendOAuth2Api`
+     * one without `data` is connected, as in an `oAuth2` case: it holds a
+     * new access token of the account's OAuth connection, `<node key>_oauth<n>`,
+     * and its refresh token. Returns `{ id, name }`, as a node's
+     * `credentials` entry names it.
      */
     async credential(type, data) {
       live('t.credential');
       const kind = type ?? 'resendApi';
-      const name = `e2e ${slug} ${kind} ${++credentials}`;
+      const n = ++credentials;
+      const name = `e2e ${slug} ${kind} ${n}`;
+      let body = { name, type: kind, data: data ?? {} };
+      if (data === undefined && kind === 'resendApi') {
+        body.data = { apiKey: nodeKey };
+      } else if (data === undefined && kind === 'resendOAuth2Api') {
+        const key = `${nodeKey}_oauth${n}`;
+        fake.registerKey(key, {
+          account,
+          kind: 'oauth',
+          refreshToken: refreshTokenOf(key),
+          clientId: E2E_OAUTH_CLIENT_ID,
+        });
+        body = caseCredential({ credential: 'oAuth2' }, { name, key });
+      }
       const created = await orStop(
         't.credential',
-        rest.createCredential(
-          {
-            name,
-            type: kind,
-            data: data ?? (kind === 'resendApi' ? { apiKey: nodeKey } : {}),
-          },
-          { signal },
-        ),
+        rest.createCredential(body, { signal }),
       );
       return { id: created.id, name };
+    },
+
+    /**
+     * Tests a credential `t.credential()` made, with what n8n has stored
+     * (n8n's public API, `POST /api/v1/credentials/{id}/test`). Resolves
+     * with n8n's verdict, `{ status: 'OK' | 'Error', message }`.
+     */
+    async testCredential({ id }) {
+      live('t.testCredential');
+      return await orStop(
+        't.testCredential',
+        rest.testCredential(id, { signal }),
+      );
     },
 
     /** Publishes every registered workflow not on yet; resolves once on. */

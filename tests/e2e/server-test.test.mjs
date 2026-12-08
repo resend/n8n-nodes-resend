@@ -15,6 +15,7 @@ import {
   runServerCase,
   ServerFailure,
 } from '../../e2e/runner/server.mjs';
+import { E2E_OAUTH_CLIENT_ID } from '../../e2e/runner/workflow.mjs';
 import { spec } from './helpers/fake.mjs';
 import {
   emptyUserFolder,
@@ -75,6 +76,13 @@ function mockRest({ failCreate, failPublish, onPublish, hang = [] } = {}) {
     async createCredential(credential, options) {
       calls.push(['createCredential', credential]);
       return answer('createCredential', options, () => ({ id: `cred${++n}` }));
+    },
+    async testCredential(id, options) {
+      calls.push(['testCredential', id]);
+      return answer('testCredential', options, () => ({
+        status: 'OK',
+        message: 'Connection successful!',
+      }));
     },
     async createWorkflow(workflow, options) {
       calls.push(['createWorkflow', workflow]);
@@ -253,6 +261,48 @@ describe('ServerTest', () => {
       ['resendApi', { apiKey: 're_node_key' }],
       ['resendWebhookSigningSecretApi', { webhookSigningSecret: SECRET }],
     ]);
+  });
+
+  it('creates a connected OAuth2 credential whose token the fake knows', async () => {
+    const { t, rest, fake, account } = setup();
+    expect(await t.credential('resendOAuth2Api')).toEqual({
+      id: 'cred1',
+      name: 'e2e e2e-c7 resendOAuth2Api 1',
+    });
+    const [[, created]] = rest.calls;
+    expect(created).toMatchObject({
+      name: 'e2e e2e-c7 resendOAuth2Api 1',
+      type: 'resendOAuth2Api',
+      data: {
+        serverUrl: 'https://api.resend.com',
+        useDynamicClientRegistration: true,
+        clientId: E2E_OAUTH_CLIENT_ID,
+        oauthTokenData: {
+          access_token: 're_node_key_oauth1',
+          refresh_token: 'rt_re_node_key_oauth1',
+        },
+      },
+    });
+    // The token signs in to the case's account, and its refresh token
+    // refreshes it for the client the credential names.
+    expect(fake.findRefreshToken('rt_re_node_key_oauth1')).toMatchObject({
+      accessToken: 're_node_key_oauth1',
+      clientId: E2E_OAUTH_CLIENT_ID,
+      entry: { account, kind: 'oauth' },
+    });
+    // With `data`, the credential holds that, and no token is made.
+    await t.credential('resendOAuth2Api', { serverUrl: 'x' });
+    expect(rest.calls[1][1].data).toEqual({ serverUrl: 'x' });
+    expect(fake.findRefreshToken('rt_re_node_key_oauth2')).toBeUndefined();
+  });
+
+  it('tests a credential through n8n and returns its verdict', async () => {
+    const { t, rest } = setup();
+    expect(await t.testCredential({ id: 'cred9', name: 'c' })).toEqual({
+      status: 'OK',
+      message: 'Connection successful!',
+    });
+    expect(rest.calls).toEqual([['testCredential', 'cred9']]);
   });
 
   it('posts signed events the node verifies, and tampered ones it refuses', async () => {
@@ -566,6 +616,7 @@ describe('stopping a server case', () => {
     expect(thrown).toMatchObject(stopped('workflow'));
     const calls = {
       credential: () => t.credential(),
+      testCredential: () => t.testCredential({ id: 'cred1' }),
       activate: () => t.activate(),
       deactivate: () => t.deactivate(),
       postSigned: () =>
@@ -824,8 +875,9 @@ describe('n8nRest', () => {
     const calls = {
       createCredential: rest.createCredential({ name: 'c' }, { signal }),
       activateWorkflow: rest.activateWorkflow('w1', 'v1', { signal }),
-      // Waits for the public API key first, which other cases share.
+      // Wait for the public API key first, which other cases share.
       saveStaticData: rest.saveStaticData({ id: 'w1' }, {}, { signal }),
+      testCredential: rest.testCredential('c1', { signal }),
     };
     await pause(50);
     const reason = new Error('t.activate: the case was stopped');
@@ -861,6 +913,34 @@ describe('n8nRest', () => {
       url: '/api/v1/workflows/w1',
       headers: { 'x-n8n-api-key': 'k2' },
     });
+  });
+
+  it('tests a stored credential through the public API', async () => {
+    const n8n = await slowN8n((request) => {
+      if (request.url === '/rest/api-keys') {
+        return [200, '{"data":{"rawApiKey":"k1"}}'];
+      }
+      if (request.url === '/api/v1/credentials/c1/test') {
+        return [200, '{"status":"OK","message":"Connection successful!"}'];
+      }
+      return [404, '{"message":"not found"}'];
+    });
+    const rest = await n8nRest(n8n.base, { timeoutMs: 1000 });
+    expect(await rest.testCredential('c1')).toEqual({
+      status: 'OK',
+      message: 'Connection successful!',
+    });
+    expect(n8n.received.find((r) => r.url === '/rest/api-keys')).toMatchObject({
+      body: expect.stringContaining('"credential:read"'),
+    });
+    expect(n8n.received.at(-1)).toMatchObject({
+      method: 'POST',
+      url: '/api/v1/credentials/c1/test',
+      headers: { 'x-n8n-api-key': 'k1' },
+    });
+    await expect(rest.testCredential('c2')).rejects.toThrow(
+      'n8n POST /api/v1/credentials/c2/test -> 404: {"message":"not found"}',
+    );
   });
 });
 

@@ -73,6 +73,25 @@ describe('ResendOAuth2Api credential', () => {
       'redirectUrlNotice',
     ]);
   });
+
+  it('tests the connection by listing domains with its token', () => {
+    // n8n signs the request with the OAuth2 token itself: no auth header.
+    expect(credential.test.request).toEqual({
+      baseURL: 'https://api.resend.com',
+      url: '/domains',
+      method: 'GET',
+      headers: { 'User-Agent': 'n8n-nodes-resend' },
+    });
+  });
+
+  it('keeps its fields: no scope of its own, so n8n requests every scope', () => {
+    expect(credential.properties.map((property) => property.name)).toEqual([
+      'versionNotice',
+      'redirectUrlNotice',
+      'serverUrl',
+      'useDynamicClientRegistration',
+    ]);
+  });
 });
 
 describe('ResendWebhookSigningSecretApi credential', () => {

@@ -344,8 +344,8 @@ export async function n8nRest(baseUrl, { timeoutMs = REST_TIMEOUT_MS } = {}) {
   let apiKey;
   const publicApiKey = () => {
     apiKey ??= call('POST', '/api-keys', {
-      label: 'e2e static data',
-      scopes: ['workflow:update'],
+      label: 'e2e public API',
+      scopes: ['workflow:update', 'credential:read'],
       expiresAt: null,
     }).then(
       (data) => data.rawApiKey,
@@ -365,6 +365,28 @@ export async function n8nRest(baseUrl, { timeoutMs = REST_TIMEOUT_MS } = {}) {
       call('POST', `/workflows/${id}/activate`, { versionId }, options),
     deactivateWorkflow: (id, options) =>
       call('POST', `/workflows/${id}/deactivate`, {}, options),
+    /**
+     * Tests the stored credential `id` through n8n's public API
+     * (`POST /api/v1/credentials/{id}/test`), which tests what n8n has
+     * stored, an OAuth2 credential's tokens too. Resolves with n8n's
+     * verdict, `{ status, message }`.
+     */
+    async testCredential(id, { signal } = {}) {
+      const key = await untilAborted(publicApiKey(), signal);
+      const path = `/api/v1/credentials/${id}/test`;
+      const { res, text } = await send(
+        'POST',
+        path,
+        { headers: { 'x-n8n-api-key': key } },
+        signal,
+      );
+      if (!res.ok) {
+        throw new Error(
+          `n8n POST ${path} -> ${res.status}: ${text.slice(0, 500)}`,
+        );
+      }
+      return JSON.parse(text);
+    },
     /**
      * Saves `staticData` (what a trigger keeps between activations, such as
      * the Resend Trigger's webhook id and secret) on `workflow`, created
