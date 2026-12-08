@@ -2,11 +2,11 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { loadSpec } from '../../e2e/spec/load.mjs';
 import {
   extractNodeEndpoints,
   scanNodeEndpoints,
 } from '../../scripts/node-endpoints.mjs';
+import { operations } from './helpers/fake.mjs';
 
 const norm = (path) => path.replace(/\{[^}]*\}/g, '{}');
 const endpoints = extractNodeEndpoints();
@@ -18,20 +18,20 @@ describe('extractNodeEndpoints', () => {
     expect(new Set(keys).size).toBe(keys.length);
   });
 
-  it('includes direct, helper-built and literal-URL calls', () => {
-    expect(keys).toContain('POST /emails');
-    expect(keys).toContain('DELETE /contacts/{}');
-    expect(keys).toContain('POST /oauth/revoke');
-    expect(keys).toContain('GET /inboxes/{}/threads/{}/emails/{}');
-    expect(keys).toContain('GET /contacts');
-    expect(keys).toContain('GET /segments/{}/contacts');
-    expect(keys).toContain('POST /webhooks');
+  it.each([
+    'POST /emails',
+    'DELETE /contacts/{}',
+    'POST /oauth/revoke',
+    'GET /inboxes/{}/threads/{}/emails/{}',
+    'GET /contacts',
+    'GET /segments/{}/contacts',
+    'POST /webhooks',
+  ])('includes the direct, helper-built or literal-URL call %s', (key) => {
+    expect(keys).toContain(key);
   });
 
   it('only names operations in the spec', () => {
-    const spec = new Set(
-      loadSpec().operations.map((o) => `${o.method} ${norm(o.path)}`),
-    );
+    const spec = new Set(operations.map((o) => `${o.method} ${norm(o.path)}`));
     const unknown = keys.filter((k) => {
       const [method, path] = k.split(' ');
       return !spec.has(`${method} ${norm(path)}`);
@@ -52,15 +52,13 @@ describe('extractNodeEndpoints', () => {
     expect(scanNodeEndpoints().unresolved).toEqual([]);
   });
 
-  it("finds the Trigger's own calls (resendApiRequest)", () => {
-    const trigger = 'nodes/Resend/ResendTrigger.node.ts';
-    const files = Object.fromEntries(
-      endpoints.map((e) => [`${e.method} ${e.path}`, e.file]),
-    );
-    expect(files['GET /webhooks/{}']).toBe(trigger);
-    expect(files['POST /webhooks']).toBe(trigger);
-    expect(files['DELETE /webhooks/{}']).toBe(trigger);
-  });
+  it.each(['GET /webhooks/{}', 'POST /webhooks', 'DELETE /webhooks/{}'])(
+    "finds the Trigger's own call %s (resendApiRequest)",
+    (key) => {
+      const found = endpoints.find((e) => `${e.method} ${e.path}` === key);
+      expect(found.file).toBe('nodes/Resend/ResendTrigger.node.ts');
+    },
+  );
 });
 
 describe('scanNodeEndpoints on other sources', () => {

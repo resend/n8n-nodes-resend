@@ -14,7 +14,7 @@ import {
   runServerCase,
   ServerFailure,
 } from '../../e2e/runner/server.mjs';
-import { loadSpec } from '../../e2e/spec/load.mjs';
+import { spec } from './helpers/fake.mjs';
 import {
   emptyUserFolder,
   outboxFolder,
@@ -22,7 +22,6 @@ import {
 } from './helpers/n8n-db.mjs';
 import { closeServers, receiver, triggerVerdict } from './helpers/servers.mjs';
 
-const { spec } = loadSpec();
 const SECRET = 'whsec_c2VydmVyLXRlc3Qtc2VjcmV0LWtleQ==';
 
 afterEach(closeServers);

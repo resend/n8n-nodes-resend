@@ -1,16 +1,12 @@
-import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createFake } from '../../e2e/fake/engine.mjs';
 import { listen } from '../../e2e/fake/server.mjs';
-import { loadSpec } from '../../e2e/spec/load.mjs';
+import { spec } from './helpers/fake.mjs';
+import { PRELOAD, runNode } from './helpers/preload.mjs';
 
-const { spec } = loadSpec();
-const PRELOAD = resolve(import.meta.dirname, '../../e2e/preload.mjs');
-/** `E2E_PRELOAD_NODE` runs the children on another Node (n8n's Node 24). */
-const NODE = process.env.E2E_PRELOAD_NODE || process.execPath;
 const BACKSTOP = resolve(import.meta.dirname, 'helpers/connect-backstop.mjs');
 const KEY = 're_preload_0001';
 const PROXY_VARS = [
@@ -78,31 +74,16 @@ globalThis.readAll = (res) => new Promise((ok, fail) => {
   for (const [name, value] of Object.entries(childEnv)) {
     if (value === undefined) delete childEnv[name];
   }
-  return new Promise((done, fail) => {
-    // A neutral cwd: `-e` frames are named after it.
-    const child = spawn(NODE, args, { env: childEnv, cwd: tmpdir() });
-    let stdout = '';
-    let stderr = '';
-    child.stdout.on('data', (c) => {
-      stdout += c;
-    });
-    child.stderr.on('data', (c) => {
-      stderr += c;
-    });
-    child.on('error', fail);
-    child.on('close', (code) => {
-      const lines = stdout.trim().split('\n').filter(Boolean);
-      if (code !== 0 || lines.length === 0) {
-        fail(new Error(`child exited ${code}\n${stdout}\n${stderr}`));
-        return;
-      }
-      const { value, leaks } = JSON.parse(lines.at(-1));
-      if (leaks.length > 0) {
-        fail(new Error(`connects got past the guard: ${leaks.join(', ')}`));
-        return;
-      }
-      done(withStderr ? { value, stderr } : value);
-    });
+  return runNode(args, childEnv).then(({ code, stdout, stderr }) => {
+    const lines = stdout.trim().split('\n').filter(Boolean);
+    if (code !== 0 || lines.length === 0) {
+      throw new Error(`child exited ${code}\n${stdout}\n${stderr}`);
+    }
+    const { value, leaks } = JSON.parse(lines.at(-1));
+    if (leaks.length > 0) {
+      throw new Error(`connects got past the guard: ${leaks.join(', ')}`);
+    }
+    return withStderr ? { value, stderr } : value;
   });
 }
 

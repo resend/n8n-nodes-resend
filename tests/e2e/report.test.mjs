@@ -152,33 +152,29 @@ describe('report', () => {
     expect(formatReport(report)).not.toContain('Run stopped');
   });
 
-  it('passes a run only when every case passed and nothing else failed it', () => {
+  describe('passes a run only when every case passed and nothing else failed it', () => {
     const passing = {
       cases: [{ status: 'passed' }, { status: 'known-issue' }],
       summary: { blocked: 0, fakeViolations: 0 },
       fakeViolations: [],
     };
-    expect(runPassed(passing)).toBe(true);
-    for (const status of [
-      'failed',
-      'case-error',
-      'fixed-known-issue',
-      'not-run',
-    ]) {
-      expect(runPassed({ ...passing, cases: [{ status }] })).toBe(false);
-    }
-    expect(
-      runPassed({ ...passing, summary: { blocked: 1, fakeViolations: 0 } }),
-    ).toBe(false);
-    expect(runPassed({ ...passing, fakeViolations: [{ message: 'x' }] })).toBe(
-      false,
-    );
-    expect(runPassed({ ...passing, unhandledRejections: ['Error: x'] })).toBe(
-      false,
-    );
-    expect(runPassed({ ...passing, error: 'interrupted (SIGINT)' })).toBe(
-      false,
-    );
+
+    it('passes cases that passed or have a known issue', () => {
+      expect(runPassed(passing)).toBe(true);
+    });
+
+    it.each([
+      ['a case that failed', { cases: [{ status: 'failed' }] }],
+      ['a case error', { cases: [{ status: 'case-error' }] }],
+      ['a fixed known issue', { cases: [{ status: 'fixed-known-issue' }] }],
+      ['a case that did not run', { cases: [{ status: 'not-run' }] }],
+      ['a blocked host', { summary: { blocked: 1, fakeViolations: 0 } }],
+      ['a fake violation', { fakeViolations: [{ message: 'x' }] }],
+      ['an unhandled rejection', { unhandledRejections: ['Error: x'] }],
+      ['a run that stopped', { error: 'interrupted (SIGINT)' }],
+    ])('fails on %s', (_, change) => {
+      expect(runPassed({ ...passing, ...change })).toBe(false);
+    });
   });
 
   it('report.json keeps objects shared between failures and requests', () => {

@@ -1,4 +1,3 @@
-import { spawn } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -8,7 +7,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createFake } from '../../e2e/fake/engine.mjs';
 import { listen } from '../../e2e/fake/server.mjs';
@@ -17,18 +16,14 @@ import {
   preloadCoverage,
   waitTrackerStatus,
 } from '../../e2e/runner/n8n.mjs';
-import { loadSpec } from '../../e2e/spec/load.mjs';
 import {
   N8N_MAIN,
   PATCHED_N8N_VERSION,
   patchWaitTracker,
   WAIT_POLL_MS,
 } from '../../e2e/wait-tracker-patch.mjs';
-
-const { spec } = loadSpec();
-const PRELOAD = resolve(import.meta.dirname, '../../e2e/preload.mjs');
-/** `E2E_PRELOAD_NODE` runs the children on another Node (n8n's Node 24). */
-const NODE = process.env.E2E_PRELOAD_NODE || process.execPath;
+import { spec } from './helpers/fake.mjs';
+import { PRELOAD, runNode } from './helpers/preload.mjs';
 
 /** `WaitTracker.prototype.startTracking` as n8n 2.50.8 ships it. */
 const START_TRACKING = `    startTracking() {
@@ -114,43 +109,20 @@ function n8nLayout({ version, waitTracker = waitTrackerModule() }) {
  * Runs `script` under the preload, after the `--import`s in `before`:
  * `{ delays, stderr }`.
  */
-function runUnderPreload(script, { before = [] } = {}) {
-  return new Promise((done, fail) => {
-    const imports = before.flatMap((url) => ['--import', url]);
-    const child = spawn(NODE, [...imports, '--import', PRELOAD, script], {
-      env: { ...process.env, E2E_FAKE_URL: server.url },
-      cwd: tmpdir(),
-    });
-    let stdout = '';
-    let stderr = '';
-    child.stdout.on('data', (c) => {
-      stdout += c;
-    });
-    child.stderr.on('data', (c) => {
-      stderr += c;
-    });
-    child.on('error', fail);
-    child.on('close', (code) => {
-      if (code !== 0) {
-        fail(new Error(`child exited ${code}\n${stdout}\n${stderr}`));
-        return;
-      }
-      done({ delays: JSON.parse(stdout.trim()), stderr });
-    });
-  });
+async function runUnderPreload(script, { before = [] } = {}) {
+  const imports = before.flatMap((url) => ['--import', url]);
+  const { code, stdout, stderr } = await runNode(
+    [...imports, '--import', PRELOAD, script],
+    { ...process.env, E2E_FAKE_URL: server.url },
+  );
+  if (code !== 0) throw new Error(`child exited ${code}\n${stdout}\n${stderr}`);
+  return { delays: JSON.parse(stdout.trim()), stderr };
 }
 
 /** `process.version` of the Node the children run on. */
-function nodeVersion() {
-  return new Promise((done, fail) => {
-    const child = spawn(NODE, ['-p', 'process.version']);
-    let out = '';
-    child.stdout.on('data', (c) => {
-      out += c;
-    });
-    child.on('error', fail);
-    child.on('close', () => done(out.trim()));
-  });
+async function nodeVersion() {
+  const { stdout } = await runNode(['-p', 'process.version']);
+  return stdout.trim();
 }
 
 async function startFake() {

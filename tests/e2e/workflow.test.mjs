@@ -12,12 +12,17 @@ const versions = new Resend().description.version;
 const latestVersion = Math.max(...versions);
 const credentialIdFor = (step) => `cred-${step}`;
 
-describe('buildCaseWorkflow', () => {
-  const wf = buildCaseWorkflow(topicsCrud, {
+/** `buildCaseWorkflow` with the usual options; `options` override them. */
+const build = (c, options = {}) =>
+  buildCaseWorkflow(c, {
     id: 'e2eCase000000001',
     credentialIdFor,
     latestVersion,
+    ...options,
   });
+
+describe('buildCaseWorkflow', () => {
+  const wf = build(topicsCrud);
   const resendNodes = wf.nodes.filter(
     (n) => n.type === 'n8n-nodes-resend.resend',
   );
@@ -49,13 +54,11 @@ describe('buildCaseWorkflow', () => {
   });
 
   it('uses the credential name it is given', () => {
-    const named = buildCaseWorkflow(topicsCrud, {
-      id: 'e2eCase000000003',
+    const named = build(topicsCrud, {
       credentialIdFor: (step) => ({
         id: `id-${step}`,
         name: `e2e 0.0 ${step}`,
       }),
-      latestVersion,
     });
     const node = named.nodes.find((n) => n.name === 'Create topic');
     expect(node.credentials).toEqual({
@@ -88,11 +91,7 @@ describe('buildCaseWorkflow', () => {
         },
       ],
     };
-    const built = buildCaseWorkflow(c, {
-      id: 'e2eCase000000002',
-      credentialIdFor,
-      latestVersion,
-    });
+    const built = build(c);
     const clock = built.nodes.find((n) => n.name === 'Wait a day');
     expect(clock.type).toBe('n8n-nodes-base.httpRequest');
     expect(clock.parameters.method).toBe('POST');
@@ -119,21 +118,18 @@ describe('buildCaseWorkflow', () => {
   });
 
   it('lets a step always output an item, so an empty list keeps the chain going', () => {
-    const built = buildCaseWorkflow(
-      {
-        name: 'empty list',
-        steps: [
-          {
-            name: 'List topics',
-            resource: 'topics',
-            operation: 'list',
-            alwaysOutputData: true,
-          },
-          { name: 'List again', resource: 'topics', operation: 'list' },
-        ],
-      },
-      { id: 'e2eCase000000004', credentialIdFor, latestVersion },
-    );
+    const built = build({
+      name: 'empty list',
+      steps: [
+        {
+          name: 'List topics',
+          resource: 'topics',
+          operation: 'list',
+          alwaysOutputData: true,
+        },
+        { name: 'List again', resource: 'topics', operation: 'list' },
+      ],
+    });
     const node = (name) => built.nodes.find((n) => n.name === name);
     expect(node('List topics').alwaysOutputData).toBe(true);
     expect(node('List again').alwaysOutputData).toBeUndefined();
@@ -141,24 +137,21 @@ describe('buildCaseWorkflow', () => {
 
   it("sets n8n's Retry On Fail on a step that asks for it", () => {
     const list = { resource: 'topics', operation: 'list' };
-    const built = buildCaseWorkflow(
-      {
-        name: 'retry',
-        steps: [
-          {
-            name: 'Tuned',
-            ...list,
-            retryOnFail: true,
-            maxTries: 2,
-            waitBetweenTries: 1500,
-            continueOnFail: false,
-          },
-          { name: 'Defaults', ...list, retryOnFail: true },
-          { name: 'Plain', ...list },
-        ],
-      },
-      { id: 'e2eCase000000006', credentialIdFor, latestVersion },
-    );
+    const built = build({
+      name: 'retry',
+      steps: [
+        {
+          name: 'Tuned',
+          ...list,
+          retryOnFail: true,
+          maxTries: 2,
+          waitBetweenTries: 1500,
+          continueOnFail: false,
+        },
+        { name: 'Defaults', ...list, retryOnFail: true },
+        { name: 'Plain', ...list },
+      ],
+    });
     const node = (name) => built.nodes.find((n) => n.name === name);
     expect(node('Tuned')).toMatchObject({
       retryOnFail: true,
@@ -178,20 +171,17 @@ describe('buildCaseWorkflow', () => {
 
   it("turns an input item's $binary into its binary data", () => {
     const file = { data: { data: 'YQ==', mimeType: 'text/csv' } };
-    const built = buildCaseWorkflow(
-      {
-        name: 'binary',
-        steps: [
-          {
-            name: 'Import',
-            resource: 'contacts',
-            operation: 'createImport',
-            input: [{ rows: 1, $binary: file }, { rows: 2 }],
-          },
-        ],
-      },
-      { id: 'e2eCase000000003', credentialIdFor, latestVersion },
-    );
+    const built = build({
+      name: 'binary',
+      steps: [
+        {
+          name: 'Import',
+          resource: 'contacts',
+          operation: 'createImport',
+          input: [{ rows: 1, $binary: file }, { rows: 2 }],
+        },
+      ],
+    });
     const code = built.nodes.find((n) => n.name === 'Import input');
     const run = new Function(code.parameters.jsCode);
     expect(run()).toEqual([
@@ -212,10 +202,8 @@ describe('OAuth2 cases', () => {
   };
 
   it('signs the Resend and clock nodes in with their OAuth2 credential', () => {
-    const built = buildCaseWorkflow(c, {
-      id: 'e2eCase000000005',
+    const built = build(c, {
       credentialIdFor: (step) => ({ id: `id-${step}`, name: `e2e ${step}` }),
-      latestVersion,
     });
     const node = (name) => built.nodes.find((n) => n.name === name);
     expect(node('Usage').parameters.authentication).toBe('oAuth2');

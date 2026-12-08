@@ -10,23 +10,17 @@ const ops = (version, resource) =>
     .sort();
 
 describe('listNodeOperations', () => {
-  it('lists every account operation at version 2.1', () => {
-    expect(ops(2.1, 'account')).toEqual([
-      'disconnect',
-      'getUsage',
-      'listGrants',
-      'revokeGrant',
-    ]);
-  });
-
-  it('lists the account operations at version 1 too', () => {
-    expect(ops(1, 'account')).toEqual([
-      'disconnect',
-      'getUsage',
-      'listGrants',
-      'revokeGrant',
-    ]);
-  });
+  it.each([2.1, 1])(
+    'lists every account operation at version %s',
+    (version) => {
+      expect(ops(version, 'account')).toEqual([
+        'disconnect',
+        'getUsage',
+        'listGrants',
+        'revokeGrant',
+      ]);
+    },
+  );
 
   it('gives each operation its label and covers every resource', () => {
     const all = listNodeOperations(description, 2.1);

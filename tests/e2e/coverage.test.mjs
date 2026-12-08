@@ -10,8 +10,8 @@ import {
 } from '../../e2e/runner/coverage.mjs';
 import { CASE_CALL_STEP } from '../../e2e/runner/expect.mjs';
 import { listNodeOperations } from '../../e2e/runner/node-description.mjs';
-import { loadSpec } from '../../e2e/spec/load.mjs';
 import { Resend } from '../../nodes/Resend/Resend.node';
+import { operations as specEndpoints } from './helpers/fake.mjs';
 
 const description = new Resend().description;
 const operations = [
@@ -227,7 +227,7 @@ describe('computeCoverage', () => {
   it('works on the real node and spec', () => {
     const c = computeCoverage({
       operations: listNodeOperations(description, 2.1),
-      specOperations: loadSpec().operations,
+      specOperations: specEndpoints,
       results: [],
     });
     expect(c.operations.length).toBeGreaterThan(100);
