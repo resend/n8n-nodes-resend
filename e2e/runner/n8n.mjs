@@ -34,7 +34,13 @@ const safeEnv = () =>
     Object.entries(process.env).filter(([key]) => !DROPPED.test(key)),
   );
 
-/** The Node 24 binary n8n runs on (`E2E_NODE_BIN`, else this Node). */
+/**
+ * The Node major n8n runs on: what n8n's Docker images ship, so what
+ * community nodes run on in production.
+ */
+export const N8N_NODE_MAJOR = 26;
+
+/** The Node 26 binary n8n runs on (`E2E_NODE_BIN`, else this Node). */
 export function nodeBin() {
   const bin = process.env.E2E_NODE_BIN ?? process.execPath;
   const major = Number(
@@ -42,20 +48,41 @@ export function nodeBin() {
       encoding: 'utf8',
     }).stdout?.trim(),
   );
-  if (major !== 24) {
+  if (major !== N8N_NODE_MAJOR) {
     throw new Error(
-      `n8n ${N8N_VERSION} needs Node 24 (found ${major || 'nothing'} at ${bin}). Set E2E_NODE_BIN to a Node 24 binary. See e2e/README.md.`,
+      `the e2e suite runs n8n ${N8N_VERSION} on Node ${N8N_NODE_MAJOR} (found ${major || 'nothing'} at ${bin}). Set E2E_NODE_BIN to a Node ${N8N_NODE_MAJOR} binary. See e2e/README.md.`,
     );
   }
   return bin;
 }
 
-/** The directory n8n is installed in (`E2E_N8N_DIR`, else the cache). */
+/**
+ * The directory n8n is installed in (`E2E_N8N_DIR`, else the cache). The
+ * default is per Node major: n8n's native modules are built for it.
+ */
 export const n8nDir = () =>
   process.env.E2E_N8N_DIR ??
-  join(homedir(), '.cache', 'n8n-nodes-resend-e2e', `n8n-${N8N_VERSION}`);
+  join(
+    homedir(),
+    '.cache',
+    'n8n-nodes-resend-e2e',
+    `n8n-${N8N_VERSION}-node${N8N_NODE_MAJOR}`,
+  );
 
-/** The n8n entry point, installing n8n into the cache on first use. */
+/**
+ * The native modules whose install scripts n8n needs: sqlite3 (its
+ * database), isolated-vm (its expression runtime) and msgpackr-extract.
+ * pnpm runs no dependency's install script it isn't told to.
+ */
+const N8N_BUILDS = ['sqlite3', 'isolated-vm', 'msgpackr-extract'];
+
+/**
+ * The n8n entry point, installing n8n into the cache on first use, with
+ * pnpm on `node`. The hoisted linker gives the flat `node_modules` n8n
+ * expects. The other dependencies' install scripts are skipped without
+ * failing the install (`strict-dep-builds=false`): n8n doesn't need them
+ * here.
+ */
 export function ensureN8n(node) {
   const dir = n8nDir();
   const entry = join(dir, 'node_modules', 'n8n', 'bin', 'n8n');
@@ -64,14 +91,19 @@ export function ensureN8n(node) {
     `installing n8n ${N8N_VERSION} into ${dir} (one time, takes a few minutes)`,
   );
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, 'package.json'), '{"private":true}\n');
+  writeFileSync(
+    join(dir, 'package.json'),
+    '{"name":"n8n-nodes-resend-e2e-n8n","private":true}\n',
+  );
   const res = spawnSync(
-    'npm',
+    'pnpm',
     [
-      'install',
+      'add',
       `n8n@${N8N_VERSION}`,
-      '--no-audit',
-      '--no-fund',
+      '--config.node-linker=hoisted',
+      '--config.strict-dep-builds=false',
+      ...N8N_BUILDS.map((name) => `--allow-build=${name}`),
+      '--reporter=append-only',
       '--loglevel=error',
     ],
     {
@@ -84,7 +116,9 @@ export function ensureN8n(node) {
     },
   );
   if (res.status !== 0 || !existsSync(entry)) {
-    throw new Error('n8n install failed');
+    throw new Error(
+      `n8n install failed${res.error ? `: ${res.error.message}` : ''}`,
+    );
   }
   return entry;
 }
@@ -136,7 +170,7 @@ export function freePort() {
 const shellQuote = (value) => `'${String(value).replace(/'/g, "'\\''")}'`;
 
 /**
- * Writes `<dir>/node`, a shim that runs Node 24 with the preload and the
+ * Writes `<dir>/node`, a shim that runs Node 26 with the preload and the
  * fake's URL. n8n starts its JS task runner (Code nodes) as `node` from
  * `PATH` with an allowlisted environment that drops `NODE_OPTIONS` and
  * `E2E_FAKE_URL`, so the shim, first on `PATH`, is what puts the preload
@@ -149,7 +183,7 @@ function writeNodeShim(dir, node, fakeUrl) {
     shim,
     [
       '#!/bin/sh',
-      '# Written by e2e/runner/n8n.mjs: Node 24 with the e2e preload.',
+      '# Written by e2e/runner/n8n.mjs: Node 26 with the e2e preload.',
       `E2E_FAKE_URL=${shellQuote(fakeUrl ?? '')}`,
       'export E2E_FAKE_URL',
       `exec ${shellQuote(node)} --import ${shellQuote(PRELOAD)} "$@"`,

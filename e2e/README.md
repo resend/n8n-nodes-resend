@@ -21,7 +21,7 @@ This guide is meant to be enough to add a case without reading the runner's code
 1. The runner, `e2e/run.mjs`, builds the node into `dist/` with tsdown (`--skip-build` skips this).
 2. It loads the case files in `e2e/cases/` and checks them. A file with a mistake in it, such as an unknown key, becomes a `case-error` and doesn't run.
 3. It starts the fake Resend API on 127.0.0.1. The fake is built from Resend's OpenAPI spec: `e2e/spec/resend.json`, a pinned copy, plus the corrections in `e2e/spec/overlay.json`. It checks every request and every answer against that spec.
-4. It starts n8n 2.50.8 on Node 24 with a new user folder, the built package installed as a community node, and the network guard `e2e/preload.mjs` loaded.
+4. It starts n8n 2.50.8 on Node 26 with a new user folder, the built package installed as a community node, and the network guard `e2e/preload.mjs` loaded.
 5. For each case it makes a fake Resend account, filled from the case's `setup`, and gives each step its own API key (its own OAuth2 token in an `oAuth2` case). That is how the fake knows which step sent a request.
 6. It creates the credentials and each case's workflow through n8n's REST API (a call n8n doesn't answer within 30 s fails), then runs the workflows through a dispatcher webhook (`POST /webhook/e2e-run`), `--concurrency` at a time.
 7. It reads each execution back from n8n's SQLite database. It checks the execution, and the requests the fake recorded for the case's account, against the case's `expect`.
@@ -52,21 +52,23 @@ The suite never contacts Resend. On the first run, when `E2E_N8N_DIR` has no n8n
 - **n8n's outbound features are off.** The runner switches off telemetry, version and news checks, templates, the community package registry, license renewal and the AI features in n8n's environment. It also drops proxy variables and any Resend credentials you have in your environment (`DROPPED` in `e2e/runner/n8n.mjs`).
 - **The fake delivers webhooks to loopback only.** It sends webhook events only to endpoints on `localhost`, 127.0.0.0/8 or `[::1]`. For any other endpoint it records a failed attempt without connecting (`http_status_code: 0`, response `fake: not delivered, the fake only delivers to loopback endpoints (<endpoint>)`) and retries on Resend's schedule, on the fake clock.
 
-The only network code in the e2e work is that one-time `npm install` of n8n and `pnpm spec:update`, which downloads the spec from GitHub (section 7) and is not part of the suite.
+The only network code in the e2e work is that one-time `pnpm add` of n8n and `pnpm spec:update`, which downloads the spec from GitHub (section 7) and is not part of the suite.
 
 ## 2. Running it
 
 ### What you need
 
 - The repository's dependencies: `pnpm install`.
-- **Node 24 for n8n.** n8n 2.50.8 needs it. The runner itself runs on the Node that runs pnpm, and runs n8n on the binary in `E2E_NODE_BIN`, or on its own Node when that isn't set. If that binary isn't Node 24, the run stops before anything starts (exit 2): `n8n 2.50.8 needs Node 24 (found 26 at /usr/bin/node). Set E2E_NODE_BIN to a Node 24 binary. See e2e/README.md.` To get a Node 24 binary without changing your default Node:
+- **Node 26 for n8n.** n8n's Docker images run n8n 2.50.8 on Node 26, so that is the Node community nodes run on in production, and the suite runs n8n on it too. The runner itself runs on the Node that runs pnpm, and runs n8n on the binary in `E2E_NODE_BIN`, or on its own Node when that isn't set. If that binary isn't Node 26, the run stops before anything starts (exit 2): `the e2e suite runs n8n 2.50.8 on Node 26 (found 24 at /usr/bin/node). Set E2E_NODE_BIN to a Node 26 binary. See e2e/README.md.` To get a Node 26 binary without changing your default Node, let pnpm download the official build for your OS and CPU (`node@runtime:26` works on Linux and macOS, x64 and arm64):
 
   ```bash
-  npm install --prefix "$HOME/.cache/node24" node@24
-  export E2E_NODE_BIN="$HOME/.cache/node24/node_modules/node/bin/node"
+  mkdir -p "$HOME/.cache/node26" && cd "$HOME/.cache/node26"
+  echo '{"name":"node26","private":true}' > package.json
+  pnpm add node@runtime:26
+  export E2E_NODE_BIN="$HOME/.cache/node26/node_modules/.bin/node"
   ```
 
-- **n8n 2.50.8.** n8n lives in `E2E_N8N_DIR`, by default `~/.cache/n8n-nodes-resend-e2e/n8n-2.50.8`. When that directory has no `node_modules/n8n/bin/n8n`, the runner first installs n8n there with `npm install n8n@2.50.8`, on Node 24. That happens once and takes a few minutes. Point `E2E_N8N_DIR` at an existing install to skip it.
+- **n8n 2.50.8.** n8n lives in `E2E_N8N_DIR`, by default `~/.cache/n8n-nodes-resend-e2e/n8n-2.50.8-node26`. When that directory has no `node_modules/n8n/bin/n8n`, the runner first installs n8n there with pnpm, on Node 26: `pnpm add n8n@2.50.8 --config.node-linker=hoisted --config.strict-dep-builds=false --allow-build=sqlite3 --allow-build=isolated-vm --allow-build=msgpackr-extract`. The hoisted linker gives the flat `node_modules` n8n expects, and the `--allow-build`s let the native modules n8n needs build (pnpm, like npm 12, runs no dependency's install script it isn't told to; without sqlite3's, n8n stops with "SQLite package has not been found installed"). The other dependencies' install scripts are skipped. That happens once and takes a minute or two. Point `E2E_N8N_DIR` at an existing install to skip it.
 
 ### Commands
 
@@ -97,13 +99,13 @@ Any other argument stops the run (exit 2).
 
 | Variable | What it does |
 | --- | --- |
-| `E2E_NODE_BIN` | The Node 24 binary n8n runs on. Default: the Node running the runner. |
-| `E2E_N8N_DIR` | The directory n8n is installed in (it holds `node_modules/n8n`). Default: `~/.cache/n8n-nodes-resend-e2e/n8n-<version>`. The runner installs n8n there when it's missing. |
+| `E2E_NODE_BIN` | The Node 26 binary n8n runs on. Default: the Node running the runner. |
+| `E2E_N8N_DIR` | The directory n8n is installed in (it holds `node_modules/n8n`). Default: `~/.cache/n8n-nodes-resend-e2e/n8n-<version>-node26`. The runner installs n8n there when it's missing. |
 | `E2E_N8N_VERSION` | The n8n version. Default: `2.50.8`, which the cases are written for. The patch that makes n8n look for waiting executions every 500 ms instead of every 60 s (`e2e/wait-tracker-patch.mjs`) applies to 2.50.8 only, so on another version a server case that calls `t.waitPollMs()` is a case error. |
 | `E2E_STRICT_HOSTS=1` | Blocked requests to n8n's own services fail the run too. |
 | `E2E_N8N_LOG_LEVEL` | n8n's log level in `n8n-server.log`. Default: `warn`. |
-| `E2E_INT=1` | `pnpm test` also runs `tests/e2e/runner.int.test.mjs`, which runs the real runner (about 15 s per run, and it needs Node 24 as above). |
-| `E2E_PRELOAD_NODE` | The Node binary the preload and WaitTracker unit tests start their child processes with. Set it to n8n's Node 24. Default: the Node running the tests. |
+| `E2E_INT=1` | `pnpm test` also runs `tests/e2e/runner.int.test.mjs`, which runs the real runner (about 15 s per run, and it needs Node 26 as above). |
+| `E2E_PRELOAD_NODE` | The Node binary the preload and WaitTracker unit tests start their child processes with. Set it to n8n's Node 26. Default: the Node running the tests. |
 
 The runner sets `E2E_FAKE_URL` for n8n, and the integration test sets `E2E_TEST_KILL_N8N_AFTER_MS`. Don't set either yourself.
 
@@ -113,7 +115,7 @@ The runner sets `E2E_FAKE_URL` for n8n, and the integration test sets `E2E_TEST_
 | --- | --- |
 | 0 | Every case is `passed` or `known-issue`, no blocked request failed the run, `fakeViolations` is empty, there were no unhandled rejections, and the run wasn't stopped. |
 | 1 | Anything else that reaches the report: a failed case, a case error, a known issue that passes now, a case that didn't run, a blocked request that failed the run, a fake response violation, an unhandled rejection in a case's async code (report.md lists these under "Unhandled rejections" while the run still finishes), or a run stopped part way (report.md then says `Run stopped: <why>` under its summary line). |
-| 2 | The run couldn't start: a bad option, no case matching `--only`, n8n's Node isn't 24, the n8n install or the build failed, `--skip-build` found no `dist/`, the fake refused to start over an unknown override key, or `--rerun-failed` found no earlier run. |
+| 2 | The run couldn't start: a bad option, no case matching `--only`, n8n's Node isn't 26, the n8n install or the build failed, `--skip-build` found no `dist/`, the fake refused to start over an unknown override key, or `--rerun-failed` found no earlier run. |
 
 ### How long it takes
 
@@ -130,7 +132,7 @@ Each run writes `e2e/.runs/<run id>/`. The run id is the start time in UTC and 4
 | `report.md` | The report to read: the summary, each failure with the request it concerns and a diff, known issues, blocked requests, fake violations, unhandled rejections, coverage, and every case's status and time. |
 | `report.json` | Everything in `report.md` and more, as JSON. |
 | `n8n-server.log` | n8n's own log. Look here when n8n doesn't start, or a node fails in a way the report doesn't explain. |
-| `bin/node` | The shim that runs Node 24 with the preload. |
+| `bin/node` | The shim that runs Node 26 with the preload. |
 | `n8n/` | n8n's user folder, with the SQLite database of executions. Only with `--keep`. |
 
 While it runs, the runner logs one line per case: `PASS topics/crud.mjs (1.4 s)`, or the status in capitals, such as `FAILED` or `KNOWN-ISSUE`. When the run doesn't pass (a failing case, a blocked request failed the run, a fake response violation, an unhandled rejection or the run stopped) or any case isn't `passed` (a known issue counts), it then prints report.md without its case list; otherwise it prints the coverage block. It ends with the summary line and the report's path:

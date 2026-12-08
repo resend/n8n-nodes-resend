@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 /**
- * Runs the real runner: a local n8n (Node 24, see e2e/README.md) against
+ * Runs the real runner: a local n8n (Node 26, see e2e/README.md) against
  * the fake. Only with `E2E_INT=1`; it takes about 15 s per run.
  */
 

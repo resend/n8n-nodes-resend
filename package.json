@@ -26,8 +26,8 @@
   },
   "packageManager": "pnpm@12.26.0",
   "engines": {
-    "node": ">=22.13",
-    "pnpm": ">=11.0.0"
+    "node": ">=24",
+    "pnpm": ">=12.26.0"
   },
   "scripts": {
     "clean": "rimraf dist",

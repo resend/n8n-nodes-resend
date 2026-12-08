@@ -8,7 +8,7 @@ import { PRELOAD } from '../../../e2e/runner/paths.mjs';
 
 export { PRELOAD };
 
-/** `E2E_PRELOAD_NODE` runs the children on another Node (n8n's Node 24). */
+/** `E2E_PRELOAD_NODE` runs the children on another Node (n8n's Node 26). */
 export const NODE = process.env.E2E_PRELOAD_NODE || process.execPath;
 
 /**

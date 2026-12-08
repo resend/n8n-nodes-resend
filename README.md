@@ -75,7 +75,7 @@ v3.0.0 has breaking changes. Existing Resend nodes show a notice linking here; n
 
 ## Development
 
-Requires [Node.js 22.13+](https://nodejs.org/) and [pnpm 12](https://pnpm.io/) (`corepack enable` recommended).
+Requires [Node.js 26](https://nodejs.org/) (the version in `.nvmrc`, which CI uses) and [pnpm 12.26+](https://pnpm.io/) (`corepack enable` recommended). Node.js 24 works for building, linting and the unit tests, but `pnpm test:e2e` runs n8n on a Node.js 26 binary (see [e2e/README.md](e2e/README.md#what-you-need)).
 
 ```bash
 git clone https://github.com/resend/n8n-nodes-resend.git
@@ -87,7 +87,7 @@ pnpm test
 ```
 
 - `pnpm run scan` runs n8n's community package scanner, which has to pass for n8n to verify the node. CI runs it on every pull request and before publishing, so a release can't go out while it fails.
-- `pnpm test:e2e` runs the node in a real, local n8n against a fake Resend API built from Resend's OpenAPI spec. It never contacts Resend, and it needs Node.js 24. See the [e2e guide](https://github.com/resend/n8n-nodes-resend/blob/main/e2e/README.md).
+- `pnpm test:e2e` runs the node in a real, local n8n against a fake Resend API built from Resend's OpenAPI spec. It never contacts Resend, and it runs n8n on Node.js 26, as n8n's Docker images do. See the [e2e guide](https://github.com/resend/n8n-nodes-resend/blob/main/e2e/README.md).
 
 ![Test coverage](.github/media/test-coverage.svg)
 
