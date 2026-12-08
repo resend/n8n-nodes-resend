@@ -1,5 +1,6 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { formatCoverage } from './coverage.mjs';
 
 /**
  * `report.json` and `report.md` for a run. The Markdown is for people and
@@ -162,6 +163,11 @@ export function formatReport(report, { caseList = true } = {}) {
       );
     }
     lines.push('');
+  }
+  if (report.coverage) {
+    lines.push('## Coverage', '', '```');
+    lines.push(...formatCoverage(report.coverage, { partial: report.partial }));
+    lines.push('```', '');
   }
   if (caseList) {
     lines.push('## Cases', '');

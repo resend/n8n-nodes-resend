@@ -152,6 +152,8 @@ export function createServerTest({
 }) {
   /** `{ id, versionId, active, ready, awaited }` per registered workflow. */
   const workflows = [];
+  /** Every workflow definition `t.workflow()` took, for coverage. */
+  const registered = [];
   /** The last execution `waitForExecution` returned, per workflow. */
   const cursors = new Map();
   let credentials = 0;
@@ -249,6 +251,7 @@ export function createServerTest({
       // Seen by activate() or finish(), never unhandled.
       entry.ready.catch(() => {});
       workflows.push(entry);
+      registered.push(wf);
       return id;
     },
 
@@ -469,5 +472,5 @@ export function createServerTest({
     return failures;
   }
 
-  return { test: t, finish };
+  return { test: t, finish, registered };
 }

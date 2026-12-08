@@ -26,6 +26,12 @@ import {
   knownIssueOf,
   loadCases,
 } from './runner/cases.mjs';
+import {
+  computeCoverage,
+  formatCoverage,
+  operationsOfSteps,
+  operationsOfWorkflows,
+} from './runner/coverage.mjs';
 import { readExecution, waitForPublished } from './runner/executions.mjs';
 import {
   CASE_CALL_STEP,
@@ -49,6 +55,7 @@ import {
 } from './runner/n8n.mjs';
 import {
   latestVersion,
+  listNodeOperations,
   loadNodeDescription,
 } from './runner/node-description.mjs';
 import {
@@ -67,6 +74,7 @@ import {
   refreshTokenOf,
   usesOAuth2,
 } from './runner/workflow.mjs';
+import { loadSpec } from './spec/load.mjs';
 
 const E2E = join(ROOT, 'e2e');
 const CASES_DIR = join(E2E, 'cases');
@@ -225,6 +233,7 @@ function prepareCase(fake, entry, ci) {
   }
   const newKey = (role) =>
     `re_e2e_${ci}_${role}_${randomBytes(6).toString('hex')}`;
+  if (c.kind !== 'server') result.ran = operationsOfSteps(c.steps);
   if (c.kind === 'server') {
     // One key for the node (the n8n credentials the case makes) and one
     // for the case's own calls (`t.call`), which the checks tell apart.
@@ -459,6 +468,13 @@ async function main() {
     },
     fakeViolations: fake.violations,
   };
+  report.coverage = computeCoverage({
+    operations: listNodeOperations(description, nodeLatest),
+    specOperations: loadSpec().operations,
+    results,
+  });
+  // `--only` and `--rerun-failed` leave most operations unrun.
+  if (only) report.partial = true;
   const stopped = [runError ?? run.reason, ...unhandled].filter(Boolean);
   if (stopped.length) report.error = stopped.join('; ');
   writeReport(runDir, report);
@@ -470,6 +486,11 @@ async function main() {
     const failing = results.some((r) => r.status !== 'passed');
     if (failing || report.summary.blocked || report.error) {
       out.write(`\n${formatReport(report, { caseList: false })}\n`);
+    } else {
+      const block = formatCoverage(report.coverage, {
+        partial: report.partial,
+      });
+      out.write(`\n${block.join('\n')}\n\n`);
     }
   }
   log(summaryLine(report));
@@ -767,7 +788,7 @@ async function runServerOne(ctx, n8n, entry) {
   const { c, result, account } = entry;
   const started = Date.now();
   const blockedFrom = fake.blocked.length;
-  const { test, finish } = createServerTest({
+  const { test, finish, registered } = createServerTest({
     fake,
     account,
     n8nUrl: n8n.url,
@@ -808,6 +829,7 @@ async function runServerOne(ctx, n8n, entry) {
     clearTimeout(timer);
   }
   failures.push(...(await finish()));
+  result.ran = operationsOfWorkflows(registered);
   if (run.aborted) return;
   fake.settle(account);
   await fake.whenDelivered(account);
