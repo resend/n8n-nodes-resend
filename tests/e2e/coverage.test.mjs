@@ -6,6 +6,7 @@ import {
   operationsOfSteps,
   operationsOfWorkflows,
   runCoverage,
+  triggerVersionsOfWorkflows,
 } from '../../e2e/runner/coverage.mjs';
 import { CASE_CALL_STEP } from '../../e2e/runner/expect.mjs';
 import { listNodeOperations } from '../../e2e/runner/node-description.mjs';
@@ -231,5 +232,27 @@ describe('computeCoverage', () => {
     });
     expect(c.operations.length).toBeGreaterThan(100);
     expect(c.endpoints.every((e) => e.status === 'not-hit')).toBe(true);
+  });
+});
+
+describe('triggerVersionsOfWorkflows', () => {
+  it('lists each Trigger version once and ignores other nodes', () => {
+    const trigger = (typeVersion) => ({
+      type: 'n8n-nodes-resend.resendTrigger',
+      typeVersion,
+    });
+    expect(
+      triggerVersionsOfWorkflows([
+        {
+          nodes: [
+            trigger(1),
+            { type: 'n8n-nodes-resend.resend', typeVersion: 2 },
+            { type: 'n8n-nodes-base.noOp', typeVersion: 1 },
+          ],
+        },
+        { nodes: [trigger(1.1), trigger(1)] },
+        {},
+      ]),
+    ).toEqual([{ version: 1 }, { version: 1.1 }]);
   });
 });

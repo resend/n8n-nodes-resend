@@ -173,6 +173,8 @@ pnpm run scan
 
 ![Test coverage](.github/media/test-coverage.svg)
 
+`pnpm coverage:map` regenerates both maps. The test map needs a local full `pnpm test:e2e` run, which CI doesn't have, so CI can refresh only the API map (`pnpm coverage:map --api-only`).
+
 npm provenance and attested-source checks only work on a published package. The publish workflow runs them on the new version right after it reaches npm. If they fail, the workflow fails, but the version is already published, and the fix has to ship in a new release.
 
 ## License

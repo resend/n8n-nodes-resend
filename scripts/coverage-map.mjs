@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Generates the README's two coverage maps as SVG files.
 //
-//   node scripts/coverage-map.mjs [--api-only]
+//   node scripts/coverage-map.mjs [--api-only] [--out <dir>] [--runs <dir>]
 //
 // .github/media/api-coverage.svg   which Resend API endpoints the node calls
 // .github/media/test-coverage.svg  which node operations the e2e suite passes
@@ -263,10 +263,19 @@ export function newestFullRun(runsDir = RUNS_DIR) {
   return undefined;
 }
 
-function main() {
-  const apiOnly = process.argv.includes('--api-only');
-  const report = newestFullRun();
-  mkdirSync(MEDIA_DIR, { recursive: true });
+/**
+ * Writes the maps into `outDir` (default `.github/media`), reading the test
+ * data from the runs in `runsDir` (default `e2e/.runs`). Returns the lines
+ * it would print.
+ */
+export function generate({
+  outDir = MEDIA_DIR,
+  runsDir = RUNS_DIR,
+  apiOnly = false,
+  log = console.log,
+} = {}) {
+  const report = newestFullRun(runsDir);
+  mkdirSync(outDir, { recursive: true });
   const { endpoints, unresolved } = scanNodeEndpoints(ROOT);
   for (const u of unresolved) {
     console.warn(`unresolved call: ${u.file}:${u.line} ${u.call}`);
@@ -278,12 +287,12 @@ function main() {
       .filter((e) => e.status === 'hit')
       .map((e) => e.key),
   });
-  writeFileSync(join(MEDIA_DIR, 'api-coverage.svg'), renderRows(api));
-  console.log(`wrote .github/media/api-coverage.svg: ${api.title}`);
+  writeFileSync(join(outDir, 'api-coverage.svg'), renderRows(api));
+  log(`wrote api-coverage.svg: ${api.title}`);
   if (apiOnly) return;
   if (!report) {
-    console.log(
-      'no test map: there is no full default e2e run (run `pnpm test:e2e` without --only, --rerun-failed or --chaos first)',
+    log(
+      'no test map written: the test map needs a local full `pnpm test:e2e` run (not --only, --rerun-failed or --chaos); CI has none, so it refreshes only the API map',
     );
     return;
   }
@@ -292,8 +301,23 @@ function main() {
     cases: report.cases,
     versions: triggerVersions(),
   });
-  writeFileSync(join(MEDIA_DIR, 'test-coverage.svg'), renderRows(test));
-  console.log(`wrote .github/media/test-coverage.svg: ${test.title}`);
+  writeFileSync(join(outDir, 'test-coverage.svg'), renderRows(test));
+  log(`wrote test-coverage.svg: ${test.title}`);
+}
+
+function main() {
+  const args = process.argv.slice(2);
+  const value = (flag) => {
+    const i = args.indexOf(flag);
+    if (i < 0) return undefined;
+    if (!args[i + 1]) throw new Error(`${flag} needs a directory`);
+    return resolve(args[i + 1]);
+  };
+  generate({
+    outDir: value('--out'),
+    runsDir: value('--runs'),
+    apiOnly: args.includes('--api-only'),
+  });
 }
 
 if (

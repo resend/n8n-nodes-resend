@@ -1,8 +1,15 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import {
   apiMap,
   newestFullRun,
@@ -191,18 +198,77 @@ describe('newestFullRun', () => {
 });
 
 describe('CLI', () => {
-  it('--api-only writes the same bytes twice', () => {
-    const run = () =>
-      execFileSync('node', ['scripts/coverage-map.mjs', '--api-only'], {
-        encoding: 'utf8',
-      });
-    const read = () =>
-      execFileSync('cat', ['.github/media/api-coverage.svg'], {
-        encoding: 'utf8',
-      });
-    run();
-    const first = read();
-    run();
-    expect(read()).toBe(first);
+  const tracked = ['api-coverage.svg', 'test-coverage.svg'].map((f) =>
+    join('.github', 'media', f),
+  );
+  const trackedBytes = () => tracked.map((f) => readFileSync(f, 'utf8'));
+  const before = trackedBytes();
+  const temp = [];
+  const tmp = () => {
+    const dir = mkdtempSync(join(tmpdir(), 'map-'));
+    temp.push(dir);
+    return dir;
+  };
+  afterAll(() => {
+    for (const dir of temp) rmSync(dir, { recursive: true, force: true });
+  });
+
+  const fixtureRuns = () => {
+    const dir = tmp();
+    mkdirSync(join(dir, '1'));
+    writeFileSync(
+      join(dir, '1', 'report.json'),
+      JSON.stringify({
+        coverage: {
+          operations: [
+            {
+              resource: 'email',
+              operation: 'send',
+              label: 'Send',
+              status: 'passing',
+            },
+          ],
+          endpoints: [{ key: 'POST /emails', status: 'hit' }],
+        },
+        cases: [],
+      }),
+    );
+    return dir;
+  };
+  const cli = (...args) =>
+    execFileSync('node', ['scripts/coverage-map.mjs', ...args], {
+      encoding: 'utf8',
+    });
+
+  it('writes both maps into --out, identically on a second run', () => {
+    const runs = fixtureRuns();
+    const a = tmp();
+    const b = tmp();
+    cli('--out', a, '--runs', runs);
+    cli('--out', b, '--runs', runs);
+    for (const f of ['api-coverage.svg', 'test-coverage.svg']) {
+      expect(readFileSync(join(a, f))).toEqual(readFileSync(join(b, f)));
+    }
+    expect(readFileSync(join(a, 'test-coverage.svg'), 'utf8')).toContain(
+      'Operations tested: 100% (1/1)',
+    );
+  });
+
+  it('--api-only writes no test map', () => {
+    const out = tmp();
+    cli('--api-only', '--out', out, '--runs', fixtureRuns());
+    expect(existsSync(join(out, 'api-coverage.svg'))).toBe(true);
+    expect(existsSync(join(out, 'test-coverage.svg'))).toBe(false);
+  });
+
+  it('without a full run, skips the test map and says so', () => {
+    const out = tmp();
+    const text = cli('--out', out, '--runs', join(tmp(), 'none'));
+    expect(existsSync(join(out, 'test-coverage.svg'))).toBe(false);
+    expect(text).toContain('needs a local full `pnpm test:e2e` run');
+  });
+
+  it('left the tracked SVGs untouched', () => {
+    expect(trackedBytes()).toEqual(before);
   });
 });
