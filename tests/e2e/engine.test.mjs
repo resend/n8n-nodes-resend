@@ -5,7 +5,14 @@ import { fakeError } from '../../e2e/fake/errors.mjs';
 import { combineAreas, setupKeys } from '../../e2e/fake/overrides/index.mjs';
 import { listOperations } from '../../e2e/spec/load.mjs';
 import { deref } from '../../e2e/spec/ref.mjs';
-import { at, expectError, fakeAccount, START, spec } from './helpers/fake.mjs';
+import {
+  at,
+  expectError,
+  fakeAccount,
+  MISSING,
+  START,
+  spec,
+} from './helpers/fake.mjs';
 
 /** A fake with one account behind `KEY` (step `step-1`) and `call`. */
 function setup(options = {}) {
@@ -237,8 +244,6 @@ describe('lists', () => {
 });
 
 describe('page size', () => {
-  const MISSING = '00000000-0000-4000-8000-000000000000';
-
   /** A fake account with `pageSize` and `n` seeded topics, `t0` oldest. */
   function pagedTopics(pageSize, n) {
     const fake = createFake({ spec });
