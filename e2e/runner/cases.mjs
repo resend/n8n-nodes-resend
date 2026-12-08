@@ -121,8 +121,13 @@ function validateStep(step, i, c, operationsAt) {
   return problems;
 }
 
-/** Problems with a case's `expect` block, each naming the field. */
-function validateExpect(expect, stepNames) {
+/**
+ * Problems with a case's `expect` block, each naming the field.
+ * `stepNames` are the steps `expect.steps` and `expect.requests[].step`
+ * may name; `outputs` the steps whose output `fromStep` may read (the
+ * same by default, none in a server case).
+ */
+function validateExpect(expect, stepNames, outputs = stepNames) {
   if (expect === undefined) return [];
   if (!isObject(expect)) return ['expect must be an object'];
   const problems = [];
@@ -167,9 +172,14 @@ function validateExpect(expect, stepNames) {
   }
   const refs = fromStepRefs([expect.steps, expect.requests]);
   for (const name of new Set(refs.map((ref) => ref.step))) {
-    if (!stepNames.has(name)) {
-      problems.push(`fromStep names a step that doesn't exist: ${quote(name)}`);
-    }
+    if (outputs.has(name)) continue;
+    // A reference that never resolves never matches, so inside a
+    // `count: 0` request it would pass whatever was sent.
+    problems.push(
+      outputs.size === 0
+        ? `fromStep(${quote(name)}): a server case has no step outputs to read; check values in run(t)`
+        : `fromStep names a step that doesn't exist: ${quote(name)}`,
+    );
   }
   return problems;
 }
@@ -307,11 +317,13 @@ export function validateCase(c, operationsAt) {
         'a server case has no steps to expect: check what n8n did in run(t)',
       );
     }
-    // Its requests are the node's, or with this step name the case's own.
+    // Its requests are the node's, or with this step name the case's own;
+    // no step has an output for `fromStep` to read.
     problems.push(
       ...validateExpect(
         isObject(c.expect) ? { ...c.expect, steps: undefined } : c.expect,
         new Set([CASE_CALL_STEP]),
+        new Set(),
       ),
     );
     return problems;

@@ -238,6 +238,50 @@ describe('loadCases', () => {
     }
   });
 
+  it("rejects fromStep in a server case, which has no step outputs to read, even CASE_CALL_STEP's", async () => {
+    const sub = mkdtempSync(join(tmpdir(), 'e2e-cases-srv-ref-'));
+    const helpers = pathToFileURL(
+      join(import.meta.dirname, '..', '..', 'e2e', 'cases', '_helpers.mjs'),
+    ).href;
+    // `count: 0` with a reference that never resolves would pass whatever
+    // the node sent, so the case must not load.
+    const withRef = (name, ref) =>
+      [
+        `import { CASE_CALL_STEP, fromStep } from ${JSON.stringify(helpers)};`,
+        `export default { name: ${JSON.stringify(name)}, kind: 'server', run: async () => {},`,
+        `  expect: { requests: [{ method: 'POST', path: '/emails', count: 0, body: { to: ${ref} } }] } };`,
+      ].join('\n');
+    try {
+      writeFileSync(
+        join(sub, 'call-step.mjs'),
+        withRef('call step', 'fromStep(CASE_CALL_STEP)'),
+      );
+      writeFileSync(
+        join(sub, 'other-step.mjs'),
+        withRef('other step', "fromStep('Send', 'to')"),
+      );
+      writeFileSync(
+        join(sub, 'call-request.mjs'),
+        withRef('call request', "'a@example.com'").replace(
+          "{ method: 'POST'",
+          "{ step: CASE_CALL_STEP, method: 'POST'",
+        ),
+      );
+      const results = await loadCases(sub, { description });
+      const errorOf = (file) => results.find((r) => r.file === file).error;
+      expect(errorOf('call-step.mjs')).toBe(
+        'fromStep("(server case)"): a server case has no step outputs to read; check values in run(t)',
+      );
+      expect(errorOf('other-step.mjs')).toBe(
+        'fromStep("Send"): a server case has no step outputs to read; check values in run(t)',
+      );
+      // CASE_CALL_STEP stays a request's step.
+      expect(errorOf('call-request.mjs')).toBeUndefined();
+    } finally {
+      rmSync(sub, { recursive: true, force: true });
+    }
+  });
+
   it('loads the real cases without errors', async () => {
     const results = await loadCases(
       join(import.meta.dirname, '../../e2e/cases'),

@@ -4,6 +4,10 @@ import { syncBuiltinESMExports } from 'node:module';
 import net from 'node:net';
 import { Duplex } from 'node:stream';
 import { fileURLToPath, urlToHttpOptions } from 'node:url';
+import {
+  installWaitTrackerPatch,
+  PATCHED_N8N_VERSION,
+} from './wait-tracker-patch.mjs';
 
 /**
  * Loaded into n8n with `node --import <abs>/e2e/preload.mjs`. Two layers:
@@ -25,10 +29,16 @@ import { fileURLToPath, urlToHttpOptions } from 'node:url';
  * Without a loopback `E2E_FAKE_URL` it fails closed: api.resend.com is
  * blocked too. Requests the preload itself makes use a no-proxy agent, so
  * Node's env proxy (`NODE_USE_ENV_PROXY`) can't carry them off the machine.
+ *
+ * In n8n's own process (its bin), it also shortens the WaitTracker's poll
+ * for waiting executions from 60 s (e2e/wait-tracker-patch.mjs) and tells
+ * the fake whether it could (`POST /__fake/patch`).
  */
 
 const RESEND_HOST = 'api.resend.com';
 const SELF = fileURLToPath(import.meta.url);
+/** n8n's own process: its bin, as `n8n start` runs it. */
+const N8N_MAIN = /[\\/]n8n[\\/]bin[\\/]n8n$/;
 /**
  * A stack frame inside a `n8n-nodes-resend` directory. A whole path segment,
  * so n8n's cache at `n8n-nodes-resend-e2e/` does not count.
@@ -149,20 +159,16 @@ function report(host, url, source) {
 }
 
 /**
- * Tells the fake this process loaded the preload (`POST /__fake/hello`), so
- * the runner can check that n8n and its task runner both have it. Its own
- * agent and an unref'd socket: it never keeps a process alive.
+ * Fire-and-forget `POST <path>` of `payload` to the fake, through the
+ * original `http.request`, on its own agent and an unref'd socket: it
+ * never keeps a process alive.
  */
-function announce() {
+function tell(path, payload) {
   if (!FAKE) return;
   try {
-    const body = JSON.stringify({
-      pid: process.pid,
-      argv0: process.argv0,
-      script: process.argv[1] ?? null,
-    });
+    const body = JSON.stringify(payload);
     const req = original.httpRequest(
-      new URL('/__fake/hello', FAKE),
+      new URL(path, FAKE),
       {
         method: 'POST',
         agent: new http.Agent({ keepAlive: false }),
@@ -177,6 +183,36 @@ function announce() {
     req.on('error', () => {});
     req.end(body);
   } catch {}
+}
+
+/**
+ * Tells the fake this process loaded the preload (`POST /__fake/hello`), so
+ * the runner can check that n8n and its task runner both have it.
+ */
+function announce() {
+  tell('/__fake/hello', {
+    pid: process.pid,
+    argv0: process.argv0,
+    script: process.argv[1] ?? null,
+  });
+}
+
+/**
+ * Says what became of the WaitTracker patch: in n8n's log, and to the fake
+ * (`POST /__fake/patch`), where the runner reads it.
+ */
+function reportWaitTracker({ applied, pollMs, reason }) {
+  process.stderr.write(
+    applied
+      ? `[e2e preload] n8n's WaitTracker polls every ${pollMs} ms (e2e patch for n8n ${PATCHED_N8N_VERSION})\n`
+      : `[e2e preload] warning: n8n's WaitTracker still polls every 60 s: ${reason}\n`,
+  );
+  tell('/__fake/patch', {
+    pid: process.pid,
+    name: 'waitTracker',
+    applied,
+    ...(applied ? { pollMs } : { reason }),
+  });
 }
 
 function blockedError(host) {
@@ -645,3 +681,6 @@ http.ClientRequest = ClientRequest;
 if (typeof original.fetch === 'function') globalThis.fetch = patchedFetch;
 syncBuiltinESMExports();
 announce();
+if (N8N_MAIN.test(process.argv[1] ?? '')) {
+  installWaitTrackerPatch(reportWaitTracker);
+}

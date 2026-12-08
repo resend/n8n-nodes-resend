@@ -160,6 +160,50 @@ describe('control endpoints', () => {
     expect(fake.records).toEqual([]);
   });
 
+  it('records what the preload did to n8n, such as its WaitTracker', async () => {
+    const { fake, post } = await start();
+    const applied = await post('/__fake/patch', {
+      pid: 4242,
+      name: 'waitTracker',
+      applied: true,
+      pollMs: 500,
+    });
+    expect(applied.status).toBe(200);
+    await post('/__fake/patch', {
+      pid: 4242,
+      name: 'waitTracker',
+      applied: false,
+      reason: 'n8n is 2.51.0',
+    });
+    expect(fake.patches).toEqual([
+      {
+        pid: 4242,
+        name: 'waitTracker',
+        applied: true,
+        pollMs: 500,
+        reason: null,
+      },
+      {
+        pid: 4242,
+        name: 'waitTracker',
+        applied: false,
+        pollMs: null,
+        reason: 'n8n is 2.51.0',
+      },
+    ]);
+    for (const bad of [
+      { name: 'waitTracker', applied: true },
+      { pid: 1, applied: true },
+      { pid: 1, name: 'waitTracker', applied: 'yes' },
+      { pid: 1, name: 'waitTracker', applied: true, pollMs: 'fast' },
+      { pid: 1, name: 'waitTracker', applied: false, reason: 7 },
+    ]) {
+      expect((await post('/__fake/patch', bad)).status).toBe(422);
+    }
+    expect(fake.patches).toHaveLength(2);
+    expect(fake.records).toEqual([]);
+  });
+
   it('404s an unknown control path', async () => {
     const { post } = await start();
     const res = await post('/__fake/nope', {}, 're_a_0001');

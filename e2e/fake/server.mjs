@@ -12,6 +12,9 @@ import { fakeError, notFound, validationError } from './errors.mjs';
  *   `fake.blocked`.
  * - `POST /__fake/hello` `{ pid, argv0, script }` (no key) appends to
  *   `fake.hellos`: a process announcing that it loaded the preload.
+ * - `POST /__fake/patch` `{ pid, name, applied, pollMs?, reason? }` (no
+ *   key) appends to `fake.patches`: what the preload did to n8n, such as
+ *   shortening its WaitTracker's poll (`name: 'waitTracker'`).
  */
 
 const CONTROL_PREFIX = '/__fake/';
@@ -72,10 +75,38 @@ function helloControl(fake, body) {
   return ok({ recorded: true });
 }
 
+function patchControl(fake, body) {
+  const { pid, name, applied, pollMs, reason } = body;
+  if (!Number.isInteger(pid) || pid <= 0) {
+    return validationError('`pid` must be a positive integer');
+  }
+  if (typeof name !== 'string' || name === '') {
+    return validationError('`name` is required');
+  }
+  if (typeof applied !== 'boolean') {
+    return validationError('`applied` must be true or false');
+  }
+  if (pollMs !== undefined && !(Number.isFinite(pollMs) && pollMs > 0)) {
+    return validationError('`pollMs` must be a positive number');
+  }
+  if (reason !== undefined && typeof reason !== 'string') {
+    return validationError('`reason` must be a string');
+  }
+  fake.patches.push({
+    pid,
+    name,
+    applied,
+    pollMs: pollMs ?? null,
+    reason: reason ?? null,
+  });
+  return ok({ recorded: true });
+}
+
 const CONTROL_ROUTES = new Set([
   'POST /__fake/clock',
   'POST /__fake/blocked',
   'POST /__fake/hello',
+  'POST /__fake/patch',
 ]);
 
 function control(fake, req, path, buffer) {
@@ -92,6 +123,7 @@ function control(fake, req, path, buffer) {
   }
   if (path === '/__fake/clock') return clockControl(fake, req, body);
   if (path === '/__fake/hello') return helloControl(fake, body);
+  if (path === '/__fake/patch') return patchControl(fake, body);
   return blockedControl(fake, body);
 }
 

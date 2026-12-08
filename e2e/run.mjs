@@ -44,6 +44,7 @@ import {
   preloadCoverage,
   ROOT,
   startN8n,
+  waitTrackerStatus,
 } from './runner/n8n.mjs';
 import {
   latestVersion,
@@ -433,7 +434,11 @@ async function main() {
     },
     cases: results,
     blockedHosts: blocked,
-    preload: { ...preloadCoverage(fake.hellos), processes: fake.hellos },
+    preload: {
+      ...preloadCoverage(fake.hellos),
+      waitTracker: waitTrackerStatus(fake.patches),
+      processes: fake.hellos,
+    },
     fakeViolations: fake.violations,
   };
   const stopped = [runError ?? run.reason, ...unhandled].filter(Boolean);
@@ -580,8 +585,9 @@ async function runCases(ctx) {
     `published ${published.length} case workflow(s) in ${((Date.now() - t1) / 1000).toFixed(1)} s`,
   );
   const runnableNow = await checkPreload(ctx, published);
+  const waitTracker = await checkWaitTracker(ctx);
 
-  const n8n = { rest, url: `http://localhost:${port}` };
+  const n8n = { rest, url: `http://localhost:${port}`, waitTracker };
   const toRun = [...runnableNow, ...serverCases].sort((a, b) => a.ci - b.ci);
   await pool(toRun, opts.concurrency, async (entry) => {
     if (run.aborted) return;
@@ -624,6 +630,32 @@ async function checkPreload(ctx, ready) {
     entry.result.failures.push({ kind: 'case-error', message });
   }
   return ready.filter((e) => !withCode.includes(e));
+}
+
+/**
+ * Whether the preload shortened the 60 s poll of n8n's WaitTracker
+ * (e2e/wait-tracker-patch.mjs), as `waitTrackerStatus` says. n8n loads the
+ * file as it starts, so the preload's report is in, or comes within 2 s.
+ * Without the patch the run goes on, and a server case that needs short
+ * waits errors (`t.waitPollMs()`).
+ */
+async function checkWaitTracker(ctx) {
+  const { fake, run, log } = ctx;
+  const deadline = Date.now() + 2000;
+  while (
+    !fake.patches.some((p) => p.name === 'waitTracker') &&
+    Date.now() < deadline
+  ) {
+    if (run.aborted) throw new Error(run.reason);
+    await pause(100);
+  }
+  const status = waitTrackerStatus(fake.patches);
+  if (!status.applied) {
+    log(
+      `warning: n8n's WaitTracker still polls every 60 s (${status.reason}); a server case that needs a short wait (t.waitPollMs()) will error`,
+    );
+  }
+  return status;
 }
 
 async function runOne(ctx, base, entry) {
@@ -704,7 +736,8 @@ const logResult = (log, result) => {
  * A server case: its `run(t)` drives n8n through a ServerTest
  * (runner/server.mjs); then, with the account settled and its webhook
  * deliveries done, the runner checks `expect` and what the fake saw.
- * `n8n` is `{ rest, url }`: the REST client and n8n's webhook base URL.
+ * `n8n` is `{ rest, url, waitTracker }`: the REST client, n8n's webhook
+ * base URL, and whether its WaitTracker polls fast (`checkWaitTracker`).
  */
 async function runServerOne(ctx, n8n, entry) {
   const { run, fake, log, userFolder } = ctx;
@@ -724,6 +757,7 @@ async function runServerOne(ctx, n8n, entry) {
     caseName: c.name,
     workflowIdBase: entry.workflowIdBase,
     signal: run.controller.signal,
+    waitTracker: n8n.waitTracker,
   });
   const failures = [];
   const timedOut = Symbol('timed out');

@@ -22,8 +22,8 @@ export default {
         subject: 'Approve?',
         message: 'Please approve',
         // An unreadable limit fails the step right after the email goes
-        // out, so the execution ends instead of waiting. Task 15 covers
-        // the waiting itself.
+        // out, so the execution ends instead of waiting. The server cases
+        // in send-and-wait/ cover the waiting itself.
         options: {
           limitWaitTime: {
             values: { limitType: 'atSpecifiedTime', maxDateAndTime: 'never' },

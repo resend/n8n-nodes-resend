@@ -63,6 +63,7 @@ function setup({
   rest = mockRest(),
   userFolder = '/nonexistent/e2e-user-folder',
   publishTimeoutMs,
+  waitTracker,
 } = {}) {
   const fake = createFake({ spec });
   const account = fake.createAccount({});
@@ -81,6 +82,7 @@ function setup({
     caseName: 'trigger: unit',
     workflowIdBase: 'e2eS00000007',
     publishTimeoutMs,
+    waitTracker,
   });
   return { fake, account, rest, t, finish };
 }
@@ -324,6 +326,10 @@ describe('ServerTest', () => {
     expect(() =>
       t.workflow(code('n8n-nodes-base.sort', { type: 'code' })),
     ).toThrow(/node "Shape" sorts by code .*task runner/);
+    // An AI agent's Code Tool runs its code in the task runner too.
+    expect(() => t.workflow(code('@n8n/n8n-nodes-langchain.toolCode'))).toThrow(
+      /node "Shape" is a Code Tool node \(@n8n\/n8n-nodes-langchain\.toolCode\), which n8n runs in its task runner/,
+    );
     expect(rest.calls).toEqual([]);
     // Sorting by fields, and the old Function node (vm2, in n8n itself),
     // stay in the process the preload covers.
@@ -332,6 +338,29 @@ describe('ServerTest', () => {
     );
     expect(t.workflow(code('n8n-nodes-base.function'))).toBe(
       'e2eS00000007w002',
+    );
+  });
+
+  it("waitPollMs() gives the WaitTracker's poll, or errors the case without the patch", () => {
+    expect(
+      setup({ waitTracker: { applied: true, pollMs: 500 } }).t.waitPollMs(),
+    ).toBe(500);
+    const refused = setup({
+      waitTracker: { applied: false, reason: 'n8n is 2.51.0' },
+    }).t;
+    let error;
+    try {
+      refused.waitPollMs();
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error.message).toBe(
+      "n8n's WaitTracker polls every 60 s in this run, too slow for a time limit to end while a server case runs: n8n is 2.51.0",
+    );
+    // A case error: the case proves nothing either way.
+    expect(failureOf(error).kind).toBe('case-error');
+    expect(() => setup().t.waitPollMs()).toThrow(
+      /polls every 60 s in this run.*: the runner did not say whether the e2e preload shortened it$/,
     );
   });
 

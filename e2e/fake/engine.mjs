@@ -265,6 +265,11 @@ export function createFake({
     /** Processes that loaded the preload: `{ pid, argv0, script }`. */
     hellos: [],
     /**
+     * What the preload changed in n8n (e2e/wait-tracker-patch.mjs):
+     * `{ pid, name, applied, pollMs, reason }`, `pollMs` or `reason` null.
+     */
+    patches: [],
+    /**
      * Middleware run after request validation and before dispatch:
      * `(ctx, next) => FakeResponse | Promise<FakeResponse>`. A hook may
      * answer itself or call `next()` and adjust the result. Defaults to

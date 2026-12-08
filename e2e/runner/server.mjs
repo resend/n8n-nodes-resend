@@ -38,6 +38,8 @@ const NULL_BODY = new Set([101, 204, 205, 304]);
 const TASK_RUNNER_NODES = new Map([
   ['n8n-nodes-base.code', 'is a Code node'],
   ['n8n-nodes-base.aiTransform', 'is an AI Transform node'],
+  // An AI agent's Code Tool: JsTaskRunnerSandbox or PythonTaskRunnerSandbox.
+  ['@n8n/n8n-nodes-langchain.toolCode', 'is a Code Tool node'],
 ]);
 /** Nodes that run code in the task runner when they sort by code. */
 const SORT_NODES = new Set(['n8n-nodes-base.sort', 'n8n-nodes-base.itemLists']);
@@ -128,7 +130,9 @@ const tamperSignature = (signature) => {
  * credentials hold, `callKey` the key `t.call` uses (registered with step
  * `CASE_CALL_STEP`); `workflowIdBase` 12 characters a workflow's id starts
  * with; `slug` a run-unique name for paths; `publishTimeoutMs` how long
- * `activate()` and `deactivate()` wait for n8n's outbox.
+ * `activate()` and `deactivate()` wait for n8n's outbox; `waitTracker`
+ * whether the preload shortened n8n's poll for waiting executions
+ * (`waitTrackerStatus` in n8n.mjs).
  */
 export function createServerTest({
   fake,
@@ -144,6 +148,7 @@ export function createServerTest({
   workflowIdBase,
   signal,
   publishTimeoutMs = PUBLISH_TIMEOUT_MS,
+  waitTracker,
 }) {
   /** `{ id, versionId, active, ready, awaited }` per registered workflow. */
   const workflows = [];
@@ -360,6 +365,19 @@ export function createServerTest({
     /** Every execution of `workflowId` so far: `{ id, status, finished }`. */
     async executions(workflowId) {
       return listExecutions({ userFolder, workflowId });
+    },
+
+    /**
+     * How often, in ms, n8n looks for waiting executions whose time limit
+     * is up: n8n's 60 s, which the preload shortens
+     * (e2e/wait-tracker-patch.mjs). Throws, a case error, when it could
+     * not: a time limit would then outlast the case.
+     */
+    waitPollMs() {
+      if (waitTracker?.applied) return waitTracker.pollMs;
+      throw new Error(
+        `n8n's WaitTracker polls every 60 s in this run, too slow for a time limit to end while a server case runs: ${waitTracker?.reason ?? 'the runner did not say whether the e2e preload shortened it'}`,
+      );
     },
 
     /** The account's emails, settled to its clock (copies). */

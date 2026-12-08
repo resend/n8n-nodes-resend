@@ -343,6 +343,25 @@ export async function n8nRest(baseUrl) {
 }
 
 /**
+ * Whether the preload shortened the poll of n8n's WaitTracker (it reports
+ * to the fake's `patches` as n8n loads the file, e2e/wait-tracker-patch.mjs):
+ * `{ applied: true, pollMs }` or `{ applied: false, reason }`.
+ */
+export function waitTrackerStatus(patches) {
+  const report = patches.find((p) => p.name === 'waitTracker');
+  if (!report) {
+    return {
+      applied: false,
+      reason:
+        'n8n never loaded dist/wait-tracker.js, which the e2e preload patches (e2e/wait-tracker-patch.mjs)',
+    };
+  }
+  return report.applied
+    ? { applied: true, pollMs: report.pollMs }
+    : { applied: false, reason: report.reason ?? 'no reason given' };
+}
+
+/**
  * Which n8n processes announced that they loaded the preload (the
  * preload's `POST /__fake/hello`): n8n itself and its JS task runner,
  * which runs Code nodes.
