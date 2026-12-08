@@ -1,19 +1,14 @@
 /**
  * Shared parts of the broadcast cases. Files starting with `_` are not cases.
  */
-import { rl } from '../_helpers.mjs';
+import { rl, step } from '../_helpers.mjs';
 
 /** A sender on `example.com`, the domain a fake account has verified. */
 export const FROM = 'n8n e2e <me@example.com>';
 
 /** A Broadcast step running `operation` with `params`; `step` adds fields. */
-export const broadcastStep = (name, operation, params = {}, step = {}) => ({
-  name,
-  resource: 'broadcasts',
-  operation,
-  params,
-  ...step,
-});
+export const broadcastStep = (name, operation, params = {}, extra = {}) =>
+  step(name, 'broadcasts', operation, params, extra);
 
 /** A Broadcast step on the broadcast `id` (a value or an expression). */
 export const onBroadcast = (name, operation, id, params = {}, step = {}) =>

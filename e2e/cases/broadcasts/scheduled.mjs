@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { fromStep, ref } from '../_helpers.mjs';
+import { fromStep, READERS_SEGMENT, ref } from '../_helpers.mjs';
 import {
   broadcastEmails,
   createBroadcast,
@@ -7,7 +7,6 @@ import {
   onBroadcast,
 } from './_common.mjs';
 
-const SEGMENT = '5e900000-0000-4000-8000-000000000001';
 const broadcast = ref('Create broadcast');
 // The fake clock starts at 10:00; "in 1 hour" is 11:00.
 const AT_11 = '2026-01-15T11:00:00.000Z';
@@ -15,14 +14,14 @@ const AT_11 = '2026-01-15T11:00:00.000Z';
 export default {
   name: 'broadcasts: a scheduled broadcast can be edited, and goes out at its time once the clock passes it',
   setup: {
-    segments: [{ id: SEGMENT, name: 'Readers' }],
+    segments: [{ id: READERS_SEGMENT, name: 'Readers' }],
     contacts: [
       { email: 'delivered+ada@resend.dev', segments: ['Readers'] },
       { email: 'bounced@resend.dev', segments: ['Readers'] },
     ],
   },
   steps: [
-    createBroadcast('Create broadcast', SEGMENT, {
+    createBroadcast('Create broadcast', READERS_SEGMENT, {
       broadcastCreateOptions: { name: 'later' },
     }),
     onBroadcast('Schedule broadcast', 'send', broadcast, {

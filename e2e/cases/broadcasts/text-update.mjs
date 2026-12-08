@@ -1,19 +1,18 @@
 import assert from 'node:assert/strict';
 import { isDeepStrictEqual } from 'node:util';
-import { absent, ref } from '../_helpers.mjs';
+import { absent, READERS_SEGMENT, ref } from '../_helpers.mjs';
 import { createBroadcast, onBroadcast } from './_common.mjs';
 
-const SEGMENT = '5e900000-0000-4000-8000-000000000001';
 const HTML = '<p>Hello &amp; welcome</p>';
 
 export default {
   name: 'broadcasts: an update with empty Text Content sends text "" and the email has no plain text (#218)',
   setup: {
-    segments: [{ id: SEGMENT, name: 'Readers' }],
+    segments: [{ id: READERS_SEGMENT, name: 'Readers' }],
     contacts: [{ email: 'delivered@resend.dev', segments: ['Readers'] }],
   },
   steps: [
-    createBroadcast('Create broadcast', SEGMENT, {
+    createBroadcast('Create broadcast', READERS_SEGMENT, {
       broadcastHtml: HTML,
       broadcastCreateOptions: { name: 'with text', text: 'plain words' },
     }),
@@ -22,7 +21,7 @@ export default {
     }),
     onBroadcast('Get cleared', 'get', ref('Create broadcast')),
     onBroadcast('Send cleared', 'send', ref('Create broadcast')),
-    createBroadcast('Create without text', SEGMENT, {
+    createBroadcast('Create without text', READERS_SEGMENT, {
       broadcastHtml: HTML,
       broadcastCreateOptions: { name: 'without text' },
     }),

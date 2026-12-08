@@ -1,4 +1,4 @@
-import { MISSING_ID, rl } from '../_helpers.mjs';
+import { MISSING_ID, rl, step } from '../_helpers.mjs';
 import {
   createTopic,
   listTopics,
@@ -29,12 +29,7 @@ export default {
   ],
   steps: [
     listTopics('List topics'),
-    {
-      name: 'Get topic',
-      resource: 'topics',
-      operation: 'get',
-      params: { topicId: rl(MISSING_ID) },
-    },
+    step('Get topic', 'topics', 'get', { topicId: rl(MISSING_ID) }),
     createTopic('Create topic', 'News'),
   ],
   expect: {

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { step } from '../_helpers.mjs';
 import { FROM } from './_common.mjs';
 
 const emails = Array.from({ length: 101 }, (_, i) => ({
@@ -11,12 +12,7 @@ const emails = Array.from({ length: 101 }, (_, i) => ({
 export default {
   name: 'emails: a batch of 101 gets 422 and sends nothing',
   steps: [
-    {
-      name: 'Send batch of 101',
-      resource: 'email',
-      operation: 'sendBatch',
-      params: { emails: { emails } },
-    },
+    step('Send batch of 101', 'email', 'sendBatch', { emails: { emails } }),
   ],
   expect: {
     steps: {

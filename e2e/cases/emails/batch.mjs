@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { any, fromStep, ref, rl } from '../_helpers.mjs';
+import { any, fromStep, ref, rl, step } from '../_helpers.mjs';
 import { FROM } from './_common.mjs';
 
 const plain = (subject, to = 'delivered@resend.dev') => ({
@@ -9,43 +9,29 @@ const plain = (subject, to = 'delivered@resend.dev') => ({
   html: '<p>batch</p>',
 });
 
-const batch = (name, emails, batchOptions = {}) => ({
-  name,
-  resource: 'email',
-  operation: 'sendBatch',
-  params: { emails: { emails }, batchOptions },
-});
+const batch = (name, emails, batchOptions = {}) =>
+  step(name, 'email', 'sendBatch', { emails: { emails }, batchOptions });
 
-const get = (name, path) => ({
-  name,
-  resource: 'email',
-  operation: 'retrieve',
-  params: { emailId: rl(`={{ $('Send batch').first().json.${path} }}`) },
-});
+const get = (name, path) =>
+  step(name, 'email', 'retrieve', {
+    emailId: rl(`={{ $('Send batch').first().json.${path} }}`),
+  });
 
 export default {
   name: 'emails: batch with a template, idempotency, strict and permissive validation, scheduling',
   steps: [
-    {
-      name: 'Create template',
-      resource: 'templates',
-      operation: 'create',
-      params: {
-        templateName: 'batch template',
-        templateFrom: FROM,
-        templateSubject: 'template subject',
-        templateHtml: '<p>Hello {{{NAME}}} from e2e</p>',
-        templateVariables: {
-          variables: [{ key: 'NAME', type: 'string', fallbackValue: 'friend' }],
-        },
+    step('Create template', 'templates', 'create', {
+      templateName: 'batch template',
+      templateFrom: FROM,
+      templateSubject: 'template subject',
+      templateHtml: '<p>Hello {{{NAME}}} from e2e</p>',
+      templateVariables: {
+        variables: [{ key: 'NAME', type: 'string', fallbackValue: 'friend' }],
       },
-    },
-    {
-      name: 'Publish template',
-      resource: 'templates',
-      operation: 'publish',
-      params: { templateIdPublish: rl(ref('Create template')) },
-    },
+    }),
+    step('Publish template', 'templates', 'publish', {
+      templateIdPublish: rl(ref('Create template')),
+    }),
     batch(
       'Send batch',
       [
@@ -104,14 +90,9 @@ export default {
         additionalOptions: { scheduledAt: '2026-01-15T12:00:00.000Z' },
       },
     ]),
-    {
-      name: 'Get batch scheduled',
-      resource: 'email',
-      operation: 'retrieve',
-      params: {
-        emailId: rl("={{ $('Send batch scheduled').first().json.data[0].id }}"),
-      },
-    },
+    step('Get batch scheduled', 'email', 'retrieve', {
+      emailId: rl("={{ $('Send batch scheduled').first().json.data[0].id }}"),
+    }),
   ],
   expect: {
     steps: {

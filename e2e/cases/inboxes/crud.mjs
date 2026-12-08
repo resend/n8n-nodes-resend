@@ -1,4 +1,12 @@
-import { any, exactly, fromStep, MISSING_ID, ref, rl } from '../_helpers.mjs';
+import {
+  any,
+  exactly,
+  fromStep,
+  MISSING_ID,
+  ref,
+  rl,
+  step,
+} from '../_helpers.mjs';
 
 const ADDRESS = 'support@example.com';
 const inboxId = rl(ref('Create inbox'));
@@ -19,26 +27,16 @@ const EMPTY_AGENT = exactly({
 export default {
   name: 'inboxes: create, get, update, list, agent, labels, delete',
   steps: [
-    {
-      name: 'Create inbox',
-      resource: 'inboxes',
-      operation: 'create',
-      params: {
-        inboxEmailAddress: ADDRESS,
-        inboxCreateFields: {
-          forwarding: true,
-          name: 'Support',
-          fromName: 'Ada from Support',
-        },
+    step('Create inbox', 'inboxes', 'create', {
+      inboxEmailAddress: ADDRESS,
+      inboxCreateFields: {
+        forwarding: true,
+        name: 'Support',
+        fromName: 'Ada from Support',
       },
-    },
+    }),
     inbox('Get inbox', { operation: 'get' }),
-    {
-      name: 'Get inbox by address',
-      resource: 'inboxes',
-      operation: 'get',
-      params: { inboxId: rl(ADDRESS) },
-    },
+    step('Get inbox by address', 'inboxes', 'get', { inboxId: rl(ADDRESS) }),
     inbox('Update inbox', {
       operation: 'update',
       params: {
@@ -58,27 +56,15 @@ export default {
       },
     }),
     inbox('Get cleared inbox', { operation: 'get' }),
-    {
-      name: 'Create second inbox',
-      resource: 'inboxes',
-      operation: 'create',
-      params: {
-        inboxEmailAddress: 'sales@example.com',
-        inboxCreateFields: { forwarding: true },
-      },
-    },
-    {
-      name: 'List inboxes limit 1',
-      resource: 'inboxes',
-      operation: 'list',
-      params: { returnAll: false, limit: 1 },
-    },
-    {
-      name: 'List inboxes',
-      resource: 'inboxes',
-      operation: 'list',
-      params: { returnAll: true },
-    },
+    step('Create second inbox', 'inboxes', 'create', {
+      inboxEmailAddress: 'sales@example.com',
+      inboxCreateFields: { forwarding: true },
+    }),
+    step('List inboxes limit 1', 'inboxes', 'list', {
+      returnAll: false,
+      limit: 1,
+    }),
+    step('List inboxes', 'inboxes', 'list', { returnAll: true }),
     inbox('Get agent', { operation: 'getAgent' }),
     inbox('Update agent', {
       operation: 'updateAgent',
@@ -143,12 +129,7 @@ export default {
       params: { inboxId, inboxLabelId: rl(ref('Create second label')) },
     }),
     inbox('List labels after delete', { operation: 'listLabels' }),
-    {
-      name: 'Get missing inbox',
-      resource: 'inboxes',
-      operation: 'get',
-      params: { inboxId: rl(MISSING_ID) },
-    },
+    step('Get missing inbox', 'inboxes', 'get', { inboxId: rl(MISSING_ID) }),
     inbox('Delete inbox', { operation: 'delete' }),
     inbox('Get deleted inbox', { operation: 'get' }),
   ],

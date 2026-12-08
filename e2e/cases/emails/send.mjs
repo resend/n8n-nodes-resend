@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { absent, any, fromStep, ref, rl } from '../_helpers.mjs';
+import { absent, any, fromStep, ref, rl, step } from '../_helpers.mjs';
 import { FROM, send } from './_common.mjs';
 
 const FULL = fromStep('Send full');
@@ -52,90 +52,45 @@ export default {
       html: '<p>x</p>',
     }),
     send('Send missing subject', { subject: '', html: '<p>x</p>' }),
-    {
-      name: 'Send template without id',
-      resource: 'email',
-      operation: 'send',
-      params: {
-        to: 'delivered@resend.dev',
-        useTemplate: true,
-        emailTemplateId: rl(''),
+    step('Send template without id', 'email', 'send', {
+      to: 'delivered@resend.dev',
+      useTemplate: true,
+      emailTemplateId: rl(''),
+    }),
+    step('Get full', 'email', 'retrieve', { emailId: rl(ref('Send full')) }),
+    step('Get text', 'email', 'retrieve', { emailId: rl(ref('Send text')) }),
+    step('Get both', 'email', 'retrieve', { emailId: rl(ref('Send both')) }),
+    step('List emails', 'email', 'list', { returnAll: false, limit: 10 }),
+    step('Share email', 'email', 'share', {
+      emailIdShare: rl(ref('Send full')),
+      expiresIn: '10m',
+    }),
+    step('Share default expiry', 'email', 'share', {
+      emailIdShare: rl(ref('Send text')),
+    }),
+    step('Share too long', 'email', 'share', {
+      emailIdShare: rl(ref('Send full')),
+      expiresIn: '72h',
+    }),
+    step('Get metrics', 'email', 'getMetrics', {
+      metricsOptions: {
+        emailIds: `${ref('Send full')}, {{ $('Send text').first().json.id }}`,
+        metrics: ['received', 'sent', 'delivered'],
       },
-    },
-    {
-      name: 'Get full',
-      resource: 'email',
-      operation: 'retrieve',
-      params: { emailId: rl(ref('Send full')) },
-    },
-    {
-      name: 'Get text',
-      resource: 'email',
-      operation: 'retrieve',
-      params: { emailId: rl(ref('Send text')) },
-    },
-    {
-      name: 'Get both',
-      resource: 'email',
-      operation: 'retrieve',
-      params: { emailId: rl(ref('Send both')) },
-    },
-    {
-      name: 'List emails',
-      resource: 'email',
-      operation: 'list',
-      params: { returnAll: false, limit: 10 },
-    },
-    {
-      name: 'Share email',
-      resource: 'email',
-      operation: 'share',
-      params: { emailIdShare: rl(ref('Send full')), expiresIn: '10m' },
-    },
-    {
-      name: 'Share default expiry',
-      resource: 'email',
-      operation: 'share',
-      params: { emailIdShare: rl(ref('Send text')) },
-    },
-    {
-      name: 'Share too long',
-      resource: 'email',
-      operation: 'share',
-      params: { emailIdShare: rl(ref('Send full')), expiresIn: '72h' },
-    },
-    {
-      name: 'Get metrics',
-      resource: 'email',
-      operation: 'getMetrics',
-      params: {
-        metricsOptions: {
-          emailIds: `${ref('Send full')}, {{ $('Send text').first().json.id }}`,
-          metrics: ['received', 'sent', 'delivered'],
-        },
+    }),
+    step('Get metrics by period', 'email', 'getMetrics', {
+      metricsOptions: {
+        dimensions: ['period'],
+        granularity: 'daily',
+        // The fake clock starts at 2026-01-15T10:00Z.
+        startDate: '2026-01-13',
+        endDate: '2026-01-15',
+        metrics: ['sent'],
       },
-    },
-    {
-      name: 'Get metrics by period',
-      resource: 'email',
-      operation: 'getMetrics',
-      params: {
-        metricsOptions: {
-          dimensions: ['period'],
-          granularity: 'daily',
-          // The fake clock starts at 2026-01-15T10:00Z.
-          startDate: '2026-01-13',
-          endDate: '2026-01-15',
-          metrics: ['sent'],
-        },
-      },
-    },
-    {
-      name: 'Get metrics bad combo',
-      resource: 'email',
-      operation: 'getMetrics',
-      params: { metricsOptions: { dimensions: ['email', 'broadcast'] } },
-    },
+    }),
+    step('Get metrics bad combo', 'email', 'getMetrics', {
+      metricsOptions: { dimensions: ['email', 'broadcast'] },
+    }),
   ],
   expect: {
     steps: {

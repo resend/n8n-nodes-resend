@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Workflow } from 'n8n-workflow';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { exactly, ref } from '../../e2e/cases/_helpers.mjs';
+import { exactly, ref, step } from '../../e2e/cases/_helpers.mjs';
 import { readable } from '../../e2e/cases/transport/_common.mjs';
 import htmlError from '../../e2e/cases/transport/html-error.mjs';
 import { createFake } from '../../e2e/fake/engine.mjs';
@@ -48,10 +48,10 @@ const valid = {
 };
 
 /** A case with a step `A` that settings can be added to. */
-const step = { name: 'A', resource: 'topics', operation: 'list' };
+const stepA = { name: 'A', resource: 'topics', operation: 'list' };
 const withStep = (name, settings, more = {}) => ({
   name,
-  steps: [{ ...step, ...settings }],
+  steps: [{ ...stepA, ...settings }],
   ...more,
 });
 
@@ -239,24 +239,24 @@ describe('case validation', () => {
     },
     {
       title: 'rejects expect.requests that is not an array',
-      case: { name: 'r', steps: [step], expect: { requests: {} } },
+      case: { name: 'r', steps: [stepA], expect: { requests: {} } },
       error: 'expect.requests must be an array',
     },
     {
       title: 'rejects an expect.requests entry that is not an object',
-      case: { name: 'e', steps: [step], expect: { requests: [null] } },
+      case: { name: 'e', steps: [stepA], expect: { requests: [null] } },
       error: 'expect.requests[0] must be an object',
     },
     {
       title: 'rejects expect.steps that is not an object',
-      case: { name: 's', steps: [step], expect: { steps: [] } },
+      case: { name: 's', steps: [stepA], expect: { steps: [] } },
       error: 'expect.steps must be an object keyed by step name',
     },
     {
       title: 'takes a request without a method, which is one of any method',
       case: {
         name: 'q',
-        steps: [step],
+        steps: [stepA],
         expect: { requests: [{ step: 'A', path: '/topics', count: 0 }] },
       },
     },
@@ -264,7 +264,7 @@ describe('case validation', () => {
       title: 'rejects a request method that is not a string',
       case: {
         name: 'q',
-        steps: [step],
+        steps: [stepA],
         expect: { requests: [{ method: 5, path: '/topics' }] },
       },
       error:
@@ -274,7 +274,7 @@ describe('case validation', () => {
       title: 'rejects a request without a path',
       case: {
         name: 'q',
-        steps: [step],
+        steps: [stepA],
         expect: { requests: [{ method: 'GET' }] },
       },
       error: 'expect.requests[0] needs a path',
@@ -531,7 +531,7 @@ describe('case validation', () => {
     itLoads([
       {
         title: 'takes a version the node has',
-        case: { name: 'ok', nodeVersion: 2, steps: [step] },
+        case: { name: 'ok', nodeVersion: 2, steps: [stepA] },
       },
       {
         // Once, for the case: not again for each step that takes it.
@@ -539,7 +539,7 @@ describe('case validation', () => {
         case: {
           name: 'bad',
           nodeVersion: 3,
-          steps: [step, { ...step, name: 'B' }],
+          steps: [stepA, { ...stepA, name: 'B' }],
         },
         error: `nodeVersion: the node has no version 3 ${has}`,
       },
@@ -555,7 +555,7 @@ describe('case validation', () => {
       },
       {
         title: "rejects a step's version it lacks",
-        case: { name: 'step', steps: [{ ...step, version: 3 }] },
+        case: { name: 'step', steps: [{ ...stepA, version: 3 }] },
         error: `step "A": the node has no version 3 ${has}`,
       },
     ]);
@@ -966,6 +966,43 @@ describe('case helpers', () => {
     expect(match({ a: 1, list: [{ b: 'x' }], extra: true })).toBe(false);
     expect(match({ a: 1, list: [{ b: 'x', c: 1 }] })).toBe(false);
     expect(match({ a: '1', list: [{ b: 'x' }] })).toBe(false);
+  });
+
+  it('step() builds a Resend step and passes step keys through', () => {
+    expect(
+      step(
+        'Get',
+        'contacts',
+        'get',
+        { a: 1 },
+        { alwaysOutputData: true, keyPermission: 'sending_access' },
+      ),
+    ).toEqual({
+      name: 'Get',
+      resource: 'contacts',
+      operation: 'get',
+      params: { a: 1 },
+      alwaysOutputData: true,
+      keyPermission: 'sending_access',
+    });
+    expect(step('List', 'topics', 'getAll')).toEqual({
+      name: 'List',
+      resource: 'topics',
+      operation: 'getAll',
+      params: {},
+    });
+  });
+
+  it('a case built with step() passes validation', async () => {
+    const body = {
+      name: 'built with step',
+      steps: [
+        step('Create topic', 'topics', 'create', { topicName: 'x' }),
+        step('List topics', 'topics', 'list', {}, { alwaysOutputData: true }),
+      ],
+      expect: { steps: { 'Create topic': { items: 1 } } },
+    };
+    expect(await errorOf(body)).toBeUndefined();
   });
 
   it("readable takes n8n's error for an HTML 500, not what a broken error shows", () => {

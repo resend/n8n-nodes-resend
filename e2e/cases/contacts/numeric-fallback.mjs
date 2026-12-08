@@ -1,4 +1,4 @@
-import { rl } from '../_helpers.mjs';
+import { rl, step } from '../_helpers.mjs';
 
 const SEATS = 'b6d24b8e-af0b-4c3c-be0c-359bbd97381e';
 
@@ -6,21 +6,13 @@ export default {
   name: 'contact properties: a numeric fallback string goes out as a number',
   setup: { contactProperties: [{ id: SEATS, key: 'seats', type: 'number' }] },
   steps: [
-    {
-      name: 'Update seats',
-      resource: 'contactProperties',
-      operation: 'update',
-      params: {
-        contactPropertyId: rl(SEATS),
-        contactPropertyUpdateFields: { fallbackValue: '5' },
-      },
-    },
-    {
-      name: 'Get seats',
-      resource: 'contactProperties',
-      operation: 'get',
-      params: { contactPropertyId: rl(SEATS) },
-    },
+    step('Update seats', 'contactProperties', 'update', {
+      contactPropertyId: rl(SEATS),
+      contactPropertyUpdateFields: { fallbackValue: '5' },
+    }),
+    step('Get seats', 'contactProperties', 'get', {
+      contactPropertyId: rl(SEATS),
+    }),
   ],
   expect: {
     steps: {

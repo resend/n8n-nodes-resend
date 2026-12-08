@@ -1,3 +1,5 @@
+import { step } from '../_helpers.mjs';
+
 /** 250 seeded contacts, `c0` oldest and `c249` newest. */
 const contacts = Array.from({ length: 250 }, (_, i) => ({
   email: `c${i}@example.com`,
@@ -7,18 +9,8 @@ export default {
   name: 'contacts: Return All pages through 250 contacts; a limit asks once',
   setup: { contacts },
   steps: [
-    {
-      name: 'List all',
-      resource: 'contacts',
-      operation: 'list',
-      params: { returnAll: true },
-    },
-    {
-      name: 'List 5',
-      resource: 'contacts',
-      operation: 'list',
-      params: { returnAll: false, limit: 5 },
-    },
+    step('List all', 'contacts', 'list', { returnAll: true }),
+    step('List 5', 'contacts', 'list', { returnAll: false, limit: 5 }),
   ],
   expect: {
     steps: {

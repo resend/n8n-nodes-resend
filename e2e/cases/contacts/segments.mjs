@@ -1,4 +1,4 @@
-import { any, fromStep, ref, rl } from '../_helpers.mjs';
+import { any, fromStep, ref, rl, step } from '../_helpers.mjs';
 
 const segmentId = rl(ref('Create segment'));
 const CREATED = fromStep('Create segment');
@@ -9,105 +9,48 @@ const inSegment = {
 export default {
   name: 'segments: create, get, rename, list, members, metrics, delete',
   steps: [
-    {
-      name: 'Create segment',
-      resource: 'segments',
-      operation: 'create',
-      params: { segmentName: 'Segment' },
-    },
-    {
-      name: 'Get segment',
-      resource: 'segments',
-      operation: 'get',
-      params: { segmentId },
-    },
-    {
-      name: 'Update segment',
-      resource: 'segments',
-      operation: 'update',
-      params: { segmentId, segmentUpdateName: 'Segment renamed' },
-    },
-    {
-      name: 'Get after update',
-      resource: 'segments',
-      operation: 'get',
-      params: { segmentId },
-    },
-    {
-      name: 'List segments',
-      resource: 'segments',
-      operation: 'list',
-      params: { returnAll: true },
-    },
-    {
-      name: 'List 1 segment',
-      resource: 'segments',
-      operation: 'list',
-      params: { returnAll: false, limit: 1 },
-    },
-    {
-      name: 'Create contact 1',
-      resource: 'contacts',
-      operation: 'create',
-      params: { email: 'seg1@example.com', contactCreateFields: inSegment },
-    },
-    {
-      name: 'Create contact 2',
-      resource: 'contacts',
-      operation: 'create',
-      params: {
-        email: 'seg2@example.com',
-        contactCreateFields: { unsubscribed: true, ...inSegment },
+    step('Create segment', 'segments', 'create', { segmentName: 'Segment' }),
+    step('Get segment', 'segments', 'get', { segmentId }),
+    step('Update segment', 'segments', 'update', {
+      segmentId,
+      segmentUpdateName: 'Segment renamed',
+    }),
+    step('Get after update', 'segments', 'get', { segmentId }),
+    step('List segments', 'segments', 'list', { returnAll: true }),
+    step('List 1 segment', 'segments', 'list', { returnAll: false, limit: 1 }),
+    step('Create contact 1', 'contacts', 'create', {
+      email: 'seg1@example.com',
+      contactCreateFields: inSegment,
+    }),
+    step('Create contact 2', 'contacts', 'create', {
+      email: 'seg2@example.com',
+      contactCreateFields: { unsubscribed: true, ...inSegment },
+    }),
+    step('List contacts', 'segments', 'listContacts', {
+      segmentId,
+      returnAll: true,
+    }),
+    step('List 1 contact', 'segments', 'listContacts', {
+      segmentId,
+      returnAll: false,
+      limit: 1,
+    }),
+    step('Get metrics', 'segments', 'getMetrics', {
+      segmentMetricsOptions: {
+        dimensions: ['segment'],
+        metrics: ['all_contacts', 'subscribers', 'unsubscribers'],
+        segmentIds: ref('Create segment'),
       },
-    },
-    {
-      name: 'List contacts',
-      resource: 'segments',
-      operation: 'listContacts',
-      params: { segmentId, returnAll: true },
-    },
-    {
-      name: 'List 1 contact',
-      resource: 'segments',
-      operation: 'listContacts',
-      params: { segmentId, returnAll: false, limit: 1 },
-    },
-    {
-      name: 'Get metrics',
-      resource: 'segments',
-      operation: 'getMetrics',
-      params: {
-        segmentMetricsOptions: {
-          dimensions: ['segment'],
-          metrics: ['all_contacts', 'subscribers', 'unsubscribers'],
-          segmentIds: ref('Create segment'),
-        },
-      },
-    },
-    {
-      name: 'Create with invalid filter',
-      resource: 'segments',
-      operation: 'create',
-      params: { segmentName: 'Bad filter', segmentFilter: '{not json' },
-    },
-    {
-      name: 'Get missing segment',
-      resource: 'segments',
-      operation: 'get',
-      params: { segmentId: rl('00000000-0000-0000-0000-000000000000') },
-    },
-    {
-      name: 'Delete segment',
-      resource: 'segments',
-      operation: 'delete',
-      params: { segmentId },
-    },
-    {
-      name: 'Get deleted segment',
-      resource: 'segments',
-      operation: 'get',
-      params: { segmentId },
-    },
+    }),
+    step('Create with invalid filter', 'segments', 'create', {
+      segmentName: 'Bad filter',
+      segmentFilter: '{not json',
+    }),
+    step('Get missing segment', 'segments', 'get', {
+      segmentId: rl('00000000-0000-0000-0000-000000000000'),
+    }),
+    step('Delete segment', 'segments', 'delete', { segmentId }),
+    step('Get deleted segment', 'segments', 'get', { segmentId }),
   ],
   expect: {
     steps: {

@@ -1,14 +1,10 @@
-import { any } from '../_helpers.mjs';
+import { any, step } from '../_helpers.mjs';
 
 const ACTIVE = '650e8400-e29b-41d4-a716-446655440001';
 const REVOKED = '650e8400-e29b-41d4-a716-446655440002';
 const CLIENT = '430eed87-632a-4ea6-90db-0aace67ec228';
-const revoke = (name) => ({
-  name,
-  resource: 'account',
-  operation: 'revokeGrant',
-  params: { oauthGrantId: ACTIVE },
-});
+const revoke = (name) =>
+  step(name, 'account', 'revokeGrant', { oauthGrantId: ACTIVE });
 
 export default {
   name: 'account: list OAuth grants, revoke one, which stays listed revoked',
@@ -32,25 +28,13 @@ export default {
     ],
   },
   steps: [
-    {
-      name: 'List grants',
-      resource: 'account',
-      operation: 'listGrants',
-      params: { returnAll: true },
-    },
-    {
-      name: 'List grants limit 1',
-      resource: 'account',
-      operation: 'listGrants',
-      params: { returnAll: false, limit: 1 },
-    },
+    step('List grants', 'account', 'listGrants', { returnAll: true }),
+    step('List grants limit 1', 'account', 'listGrants', {
+      returnAll: false,
+      limit: 1,
+    }),
     revoke('Revoke grant'),
-    {
-      name: 'List after revoke',
-      resource: 'account',
-      operation: 'listGrants',
-      params: { returnAll: true },
-    },
+    step('List after revoke', 'account', 'listGrants', { returnAll: true }),
     revoke('Revoke grant again'),
   ],
   expect: {

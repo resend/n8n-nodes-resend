@@ -1,5 +1,12 @@
 import assert from 'node:assert/strict';
-import { absent, any, fromStep, ref } from '../_helpers.mjs';
+import {
+  ADA_CONTACT,
+  absent,
+  any,
+  fromStep,
+  READERS_SEGMENT,
+  ref,
+} from '../_helpers.mjs';
 import {
   broadcastEmails,
   createBroadcast,
@@ -8,9 +15,7 @@ import {
   onBroadcast,
 } from './_common.mjs';
 
-const SEGMENT = '5e900000-0000-4000-8000-000000000001';
 const NEWS = '70c10000-0000-4000-8000-000000000001';
-const ADA = 'c0000000-0000-4000-8000-00000000000a';
 const CY = 'c0000000-0000-4000-8000-00000000000c';
 const BROADCAST = fromStep('Create broadcast');
 const broadcast = ref('Create broadcast');
@@ -26,11 +31,11 @@ export default {
     contactProperties: [
       { key: 'company', type: 'string', fallback_value: 'your company' },
     ],
-    segments: [{ id: SEGMENT, name: 'Readers' }],
+    segments: [{ id: READERS_SEGMENT, name: 'Readers' }],
     topics: [{ id: NEWS, name: 'News' }],
     contacts: [
       {
-        id: ADA,
+        id: ADA_CONTACT,
         email: 'delivered+ada@resend.dev',
         first_name: 'Ada',
         properties: { company: 'Acme' },
@@ -53,7 +58,7 @@ export default {
     ],
   },
   steps: [
-    createBroadcast('Create broadcast', SEGMENT, {
+    createBroadcast('Create broadcast', READERS_SEGMENT, {
       broadcastSubject: 'Hi {{{contact.first_name|there}}}',
       broadcastHtml:
         '<p>Hi {{{contact.first_name|there}}} from {{{contact.company}}}</p><a href="{{{RESEND_UNSUBSCRIBE_URL}}}">Unsubscribe</a>',
@@ -61,7 +66,7 @@ export default {
     }),
     onBroadcast('Send broadcast', 'send', broadcast),
     onBroadcast('Get queued broadcast', 'get', broadcast),
-    createBroadcast('Create broadcast to cancel', SEGMENT, {
+    createBroadcast('Create broadcast to cancel', READERS_SEGMENT, {
       broadcastCreateOptions: { name: 'stopped' },
     }),
     onBroadcast('Send broadcast to cancel', 'send', stopped),
@@ -110,12 +115,12 @@ export default {
       // Bob unsubscribed, Dee opted out of News, Eve is not in the segment.
       'List sent': {
         json: [
-          { contact_id: ADA, email: 'delivered+ada@resend.dev' },
+          { contact_id: ADA_CONTACT, email: 'delivered+ada@resend.dev' },
           { contact_id: CY, email: 'bounced@resend.dev' },
         ],
       },
       'List delivered': {
-        json: [{ contact_id: ADA, email: 'delivered+ada@resend.dev' }],
+        json: [{ contact_id: ADA_CONTACT, email: 'delivered+ada@resend.dev' }],
       },
       'List bounced': {
         json: [{ email: 'bounced@resend.dev', bounce_type: 'permanent' }],
@@ -151,7 +156,7 @@ export default {
         step: 'Create broadcast',
         method: 'POST',
         path: '/broadcasts',
-        body: { segment_id: SEGMENT, topic_id: NEWS, send: absent },
+        body: { segment_id: READERS_SEGMENT, topic_id: NEWS, send: absent },
         count: 1,
       },
       {
@@ -195,7 +200,7 @@ export default {
       const [ada, cy] = account.outbox;
       assert.equal(
         ada.html,
-        `<p>Hi Ada from Acme</p><a href="https://fake.resend.invalid/unsubscribe/${sent.id}/${ADA}">Unsubscribe</a>`,
+        `<p>Hi Ada from Acme</p><a href="https://fake.resend.invalid/unsubscribe/${sent.id}/${ADA_CONTACT}">Unsubscribe</a>`,
       );
       assert.equal(ada.text, 'Hi Ada from Acme\nUnsubscribe');
       assert.match(cy.html, /^<p>Hi there from your company<\/p>/);

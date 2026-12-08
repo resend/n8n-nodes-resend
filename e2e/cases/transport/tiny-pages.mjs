@@ -1,4 +1,4 @@
-import { absent, fromStep } from '../_helpers.mjs';
+import { absent, fromStep, step } from '../_helpers.mjs';
 import { listTopics } from './_common.mjs';
 
 /**
@@ -33,12 +33,7 @@ export default {
   },
   steps: [
     listTopics('List all'),
-    {
-      name: 'List 2',
-      resource: 'topics',
-      operation: 'list',
-      params: { returnAll: false, limit: 2 },
-    },
+    step('List 2', 'topics', 'list', { returnAll: false, limit: 2 }),
   ],
   expect: {
     steps: {

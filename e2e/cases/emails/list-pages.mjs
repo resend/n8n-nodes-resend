@@ -1,4 +1,4 @@
-import { absent, any, fromStep } from '../_helpers.mjs';
+import { absent, any, fromStep, step } from '../_helpers.mjs';
 import { send } from './_common.mjs';
 
 /** Expected list rows, newest first: `page 100` down to `page 0`. */
@@ -37,24 +37,9 @@ export default {
       { subject: '=page {{ $json.n }}', html: '<p>x</p>' },
       { input: Array.from({ length: 101 }, (_, n) => ({ n })) },
     ),
-    {
-      name: 'List 101 emails',
-      resource: 'email',
-      operation: 'list',
-      params: { returnAll: false, limit: 101 },
-    },
-    {
-      name: 'List all emails',
-      resource: 'email',
-      operation: 'list',
-      params: { returnAll: true },
-    },
-    {
-      name: 'List 101 logs',
-      resource: 'logs',
-      operation: 'list',
-      params: { returnAll: false, limit: 101 },
-    },
+    step('List 101 emails', 'email', 'list', { returnAll: false, limit: 101 }),
+    step('List all emails', 'email', 'list', { returnAll: true }),
+    step('List 101 logs', 'logs', 'list', { returnAll: false, limit: 101 }),
   ],
   expect: {
     steps: {

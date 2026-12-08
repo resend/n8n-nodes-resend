@@ -1,4 +1,4 @@
-import { absent, any, fromStep, ref, rl } from '../_helpers.mjs';
+import { absent, any, fromStep, ref, rl, step } from '../_helpers.mjs';
 
 const contactId = rl(ref('Create contact'));
 const CREATED = fromStep('Create contact');
@@ -22,161 +22,81 @@ const cleared = (p) => p === undefined || p === null || p.value == null;
 export default {
   name: 'contacts: create, get and update by id or email, list, delete',
   steps: [
-    {
-      name: 'Create company property',
-      resource: 'contactProperties',
-      operation: 'create',
-      params: { contactPropertyKey: 'company', contactPropertyType: 'string' },
-    },
-    {
-      name: 'Create seats property',
-      resource: 'contactProperties',
-      operation: 'create',
-      params: { contactPropertyKey: 'seats', contactPropertyType: 'number' },
-    },
-    {
-      name: 'Create contact',
-      resource: 'contacts',
-      operation: 'create',
-      params: {
-        email: ONE,
-        contactCreateFields: {
-          firstName: 'E2E',
-          lastName: 'One',
-          unsubscribed: false,
-          properties: props(
-            ['company', 'string', 'Acme'],
-            ['seats', 'number', '3'],
-          ),
-        },
+    step('Create company property', 'contactProperties', 'create', {
+      contactPropertyKey: 'company',
+      contactPropertyType: 'string',
+    }),
+    step('Create seats property', 'contactProperties', 'create', {
+      contactPropertyKey: 'seats',
+      contactPropertyType: 'number',
+    }),
+    step('Create contact', 'contacts', 'create', {
+      email: ONE,
+      contactCreateFields: {
+        firstName: 'E2E',
+        lastName: 'One',
+        unsubscribed: false,
+        properties: props(
+          ['company', 'string', 'Acme'],
+          ['seats', 'number', '3'],
+        ),
       },
-    },
-    {
-      name: 'Get by id',
-      resource: 'contacts',
-      operation: 'get',
-      params: { contactIdentifier: contactId },
-    },
-    {
-      name: 'Get by email',
-      resource: 'contacts',
-      operation: 'get',
-      params: { contactIdentifier: rl(ONE) },
-    },
-    {
-      name: 'Update by id',
-      resource: 'contacts',
-      operation: 'update',
-      params: {
-        updateBy: 'id',
-        contactId,
-        contactUpdateFields: {
-          firstName: 'Renamed',
-          properties: props(
-            ['company', 'string', 'Globex'],
-            ['seats', 'number', '7'],
-          ),
-        },
+    }),
+    step('Get by id', 'contacts', 'get', { contactIdentifier: contactId }),
+    step('Get by email', 'contacts', 'get', { contactIdentifier: rl(ONE) }),
+    step('Update by id', 'contacts', 'update', {
+      updateBy: 'id',
+      contactId,
+      contactUpdateFields: {
+        firstName: 'Renamed',
+        properties: props(
+          ['company', 'string', 'Globex'],
+          ['seats', 'number', '7'],
+        ),
       },
-    },
-    {
-      name: 'Get after id update',
-      resource: 'contacts',
-      operation: 'get',
-      params: { contactIdentifier: contactId },
-    },
-    {
-      name: 'Update by email',
-      resource: 'contacts',
-      operation: 'update',
-      params: {
-        updateBy: 'email',
-        contactEmail: ONE,
-        contactUpdateFields: { lastName: 'ByEmail', unsubscribed: true },
+    }),
+    step('Get after id update', 'contacts', 'get', {
+      contactIdentifier: contactId,
+    }),
+    step('Update by email', 'contacts', 'update', {
+      updateBy: 'email',
+      contactEmail: ONE,
+      contactUpdateFields: { lastName: 'ByEmail', unsubscribed: true },
+    }),
+    step('Get after email update', 'contacts', 'get', {
+      contactIdentifier: contactId,
+    }),
+    step('Clear property', 'contacts', 'update', {
+      updateBy: 'id',
+      contactId,
+      contactUpdateFields: { properties: props(['company', 'null', '']) },
+    }),
+    step('Get after clear', 'contacts', 'get', {
+      contactIdentifier: contactId,
+    }),
+    step('Create second contact', 'contacts', 'create', { email: TWO }),
+    step('List 1 contact', 'contacts', 'list', { returnAll: false, limit: 1 }),
+    step('List 2 contacts', 'contacts', 'list', { returnAll: false, limit: 2 }),
+    step('List contacts', 'contacts', 'list', { returnAll: false, limit: 100 }),
+    step('Update with bad number', 'contacts', 'update', {
+      updateBy: 'id',
+      contactId,
+      contactUpdateFields: {
+        properties: props(['seats', 'number', 'many']),
       },
-    },
-    {
-      name: 'Get after email update',
-      resource: 'contacts',
-      operation: 'get',
-      params: { contactIdentifier: contactId },
-    },
-    {
-      name: 'Clear property',
-      resource: 'contacts',
-      operation: 'update',
-      params: {
-        updateBy: 'id',
-        contactId,
-        contactUpdateFields: { properties: props(['company', 'null', '']) },
-      },
-    },
-    {
-      name: 'Get after clear',
-      resource: 'contacts',
-      operation: 'get',
-      params: { contactIdentifier: contactId },
-    },
-    {
-      name: 'Create second contact',
-      resource: 'contacts',
-      operation: 'create',
-      params: { email: TWO },
-    },
-    {
-      name: 'List 1 contact',
-      resource: 'contacts',
-      operation: 'list',
-      params: { returnAll: false, limit: 1 },
-    },
-    {
-      name: 'List 2 contacts',
-      resource: 'contacts',
-      operation: 'list',
-      params: { returnAll: false, limit: 2 },
-    },
-    {
-      name: 'List contacts',
-      resource: 'contacts',
-      operation: 'list',
-      params: { returnAll: false, limit: 100 },
-    },
-    {
-      name: 'Update with bad number',
-      resource: 'contacts',
-      operation: 'update',
-      params: {
-        updateBy: 'id',
-        contactId,
-        contactUpdateFields: {
-          properties: props(['seats', 'number', 'many']),
-        },
-      },
-    },
-    {
-      name: 'Get missing contact',
-      resource: 'contacts',
-      operation: 'get',
-      params: { contactIdentifier: rl('missing@example.com') },
-    },
-    {
-      name: 'Delete second by email',
-      resource: 'contacts',
-      operation: 'delete',
-      params: { contactIdentifier: rl(TWO) },
-    },
-    {
-      name: 'Delete contact by id',
-      resource: 'contacts',
-      operation: 'delete',
-      params: { contactIdentifier: contactId },
-    },
-    {
-      name: 'Get deleted contact',
-      resource: 'contacts',
-      operation: 'get',
-      params: { contactIdentifier: contactId },
-    },
+    }),
+    step('Get missing contact', 'contacts', 'get', {
+      contactIdentifier: rl('missing@example.com'),
+    }),
+    step('Delete second by email', 'contacts', 'delete', {
+      contactIdentifier: rl(TWO),
+    }),
+    step('Delete contact by id', 'contacts', 'delete', {
+      contactIdentifier: contactId,
+    }),
+    step('Get deleted contact', 'contacts', 'get', {
+      contactIdentifier: contactId,
+    }),
   ],
   expect: {
     steps: {

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
+import { CLOCK_START } from '../_helpers.mjs';
 import { FROM, TRIGGER, triggerWorkflow } from './_common.mjs';
 
 const EVENTS = ['email.sent', 'email.delivered'];
-const AT = '2026-01-15T10:00:00.000Z';
 
 export default {
   name: 'trigger: an email to delivered@resend.dev runs the workflow for email.sent and email.delivered',
@@ -43,7 +43,7 @@ export default {
     t.check(
       runs,
       EVENTS.map((type) => {
-        const event = { type, created_at: AT, data };
+        const event = { type, created_at: CLOCK_START, data };
         return {
           status: 'success',
           steps: { [TRIGGER]: { items: [event] }, NoOp: { items: [event] } },

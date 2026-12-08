@@ -6,19 +6,15 @@ import {
   fromStep,
   ref,
   rl,
+  step,
   textFile,
 } from '../_helpers.mjs';
 
 const inboxId = rl(ref('Create inbox'));
 const FIRST = fromStep('Create draft');
 const SECOND = fromStep('Create second draft');
-const draft = (name, operation, params = {}, extra = {}) => ({
-  name,
-  resource: 'inboxDrafts',
-  operation,
-  params: { inboxId, ...params },
-  ...extra,
-});
+const draft = (name, operation, params = {}, extra = {}) =>
+  step(name, 'inboxDrafts', operation, { inboxId, ...params }, extra);
 const first = { inboxDraftId: ref('Create draft') };
 const second = { inboxDraftId: ref('Create second draft') };
 const FIELDS = {
@@ -32,15 +28,10 @@ const FIELDS = {
 export default {
   name: 'inbox drafts: create, update, attach, list, send once, delete',
   steps: [
-    {
-      name: 'Create inbox',
-      resource: 'inboxes',
-      operation: 'create',
-      params: {
-        inboxEmailAddress: 'drafts@example.com',
-        inboxCreateFields: { forwarding: true },
-      },
-    },
+    step('Create inbox', 'inboxes', 'create', {
+      inboxEmailAddress: 'drafts@example.com',
+      inboxCreateFields: { forwarding: true },
+    }),
     draft('Create draft', 'create', { inboxDraftFields: FIELDS }),
     // The same idempotency key gets the same draft back.
     draft('Create draft again', 'create', { inboxDraftFields: FIELDS }),
@@ -100,12 +91,7 @@ export default {
     ),
     // What an inbox sends counts as any send.
     { name: 'Get usage', resource: 'account', operation: 'getUsage' },
-    {
-      name: 'Delete inbox',
-      resource: 'inboxes',
-      operation: 'delete',
-      params: { inboxId },
-    },
+    step('Delete inbox', 'inboxes', 'delete', { inboxId }),
   ],
   expect: {
     steps: {

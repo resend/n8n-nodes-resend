@@ -6,7 +6,7 @@ const SENT = fromStep('Send draft');
 const EMAIL = fromStep('List emails');
 const A = fromStep('Create label A');
 const B = fromStep('Create label B');
-const step = (name, resource, operation, params = {}, extra = {}) => ({
+const inboxStep = (name, resource, operation, params = {}, extra = {}) => ({
   name,
   resource,
   operation,
@@ -14,7 +14,7 @@ const step = (name, resource, operation, params = {}, extra = {}) => ({
   ...extra,
 });
 const thread = (name, operation, params = {}, extra = {}) =>
-  step(
+  inboxStep(
     name,
     'inboxThreads',
     operation,
@@ -25,7 +25,7 @@ const email = { inboxEmailId: ref('List emails') };
 const labels = (label) => `={{ [$('${label}').first().json.id] }}`;
 /** Searches the Sent folder for the thread the draft started. */
 const findThread = (name) =>
-  step(name, 'inboxThreads', 'search', {
+  inboxStep(name, 'inboxThreads', 'search', {
     inboxThreadSearchQuery: 'hello',
     returnAll: false,
     limit: 5,
@@ -44,24 +44,26 @@ export default {
         inboxCreateFields: { forwarding: true, name: 'Threads' },
       },
     },
-    step('Create label A', 'inboxes', 'createLabel', {
+    inboxStep('Create label A', 'inboxes', 'createLabel', {
       inboxLabelName: 'A',
       inboxLabelCreateFields: { color: '#E93D82' },
     }),
-    step('Create label B', 'inboxes', 'createLabel', { inboxLabelName: 'B' }),
+    inboxStep('Create label B', 'inboxes', 'createLabel', {
+      inboxLabelName: 'B',
+    }),
     // A sent draft starts a thread, in Sent.
-    step('Create draft', 'inboxDrafts', 'create', {
+    inboxStep('Create draft', 'inboxDrafts', 'create', {
       inboxDraftFields: {
         to: 'delivered@resend.dev',
         subject: 'Zebra report',
         text: 'hello from the zebra report',
       },
     }),
-    step('Send draft', 'inboxDrafts', 'send', {
+    inboxStep('Send draft', 'inboxDrafts', 'send', {
       inboxDraftId: ref('Create draft'),
     }),
     findThread('Find thread'),
-    step(
+    inboxStep(
       'Search no match',
       'inboxThreads',
       'search',
@@ -72,7 +74,7 @@ export default {
       },
       { alwaysOutputData: true },
     ),
-    step('Search by sender', 'inboxThreads', 'search', {
+    inboxStep('Search by sender', 'inboxThreads', 'search', {
       inboxThreadSearchQuery: '',
       returnAll: true,
       inboxThreadSearchFilters: {
@@ -82,11 +84,11 @@ export default {
         startDate: '2020-01-01',
       },
     }),
-    step('Search bad date', 'inboxThreads', 'search', {
+    inboxStep('Search bad date', 'inboxThreads', 'search', {
       inboxThreadSearchQuery: 'x',
       inboxThreadSearchFilters: { startDate: 'not-a-date' },
     }),
-    step('List sent threads', 'inboxThreads', 'list', {
+    inboxStep('List sent threads', 'inboxThreads', 'list', {
       returnAll: false,
       limit: 1,
       inboxThreadFilters: { folders: ['sent'] },
@@ -94,21 +96,21 @@ export default {
     thread('Get thread', 'get'),
     thread('List emails', 'listEmails', { returnAll: true }),
     thread('Get email', 'getEmail', email),
-    step('Create reply draft', 'inboxDrafts', 'create', {
+    inboxStep('Create reply draft', 'inboxDrafts', 'create', {
       inboxDraftFields: {
         threadId: ref('Find thread'),
         replyToEmailId: ref('List emails'),
         text: 'draft reply',
       },
     }),
-    step('Get reply draft', 'inboxDrafts', 'get', {
+    inboxStep('Get reply draft', 'inboxDrafts', 'get', {
       inboxDraftId: ref('Create reply draft'),
     }),
     findThread('Get thread with draft'),
-    step('Reply draft missing email', 'inboxDrafts', 'create', {
+    inboxStep('Reply draft missing email', 'inboxDrafts', 'create', {
       inboxDraftFields: { threadId: ref('Find thread'), text: 'x' },
     }),
-    step('Delete reply draft', 'inboxDrafts', 'delete', {
+    inboxStep('Delete reply draft', 'inboxDrafts', 'delete', {
       inboxDraftId: ref('Create reply draft'),
     }),
     thread('Mark unread', 'update', {
@@ -118,7 +120,7 @@ export default {
     thread('Archive thread', 'update', {
       inboxThreadUpdateFields: { folder: 'archive', read: true },
     }),
-    step(
+    inboxStep(
       'List archived unread',
       'inboxThreads',
       'list',
@@ -128,7 +130,7 @@ export default {
       },
       { alwaysOutputData: true },
     ),
-    step('List archived read', 'inboxThreads', 'list', {
+    inboxStep('List archived read', 'inboxThreads', 'list', {
       returnAll: true,
       inboxThreadFilters: { folders: ['archive'], read: 'true' },
     }),
@@ -139,7 +141,7 @@ export default {
       inboxThreadLabelIds: labels('Create label B'),
     }),
     // A label filter looks in Inbox, Archive and Sent.
-    step('List by label B', 'inboxThreads', 'list', {
+    inboxStep('List by label B', 'inboxThreads', 'list', {
       returnAll: true,
       inboxThreadFilters: { labels: labels('Create label B') },
     }),
@@ -179,7 +181,7 @@ export default {
     thread('Delete thread again', 'delete'),
     // The draft, the reply and the forward: three sends.
     { name: 'Get usage', resource: 'account', operation: 'getUsage' },
-    step('Delete inbox', 'inboxes', 'delete'),
+    inboxStep('Delete inbox', 'inboxes', 'delete'),
   ],
   expect: {
     steps: {

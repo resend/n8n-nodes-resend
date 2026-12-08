@@ -1,10 +1,9 @@
-import { fromStep, ref } from '../_helpers.mjs';
+import { ADA_CONTACT, fromStep, ref } from '../_helpers.mjs';
 import { sendEvent } from '../events/_common.mjs';
 import { delay, link, onAutomation, sendEmail, trigger } from './_common.mjs';
 
 const QUICK = 'a0000000-0000-4000-8000-000000000001';
 const SLOW = 'a0000000-0000-4000-8000-000000000002';
-const ADA = 'c0000000-0000-4000-8000-00000000000a';
 
 const T0 = '2026-01-15T10:00:00.000Z';
 const T1 = '2026-01-15T10:00:01.000Z';
@@ -16,7 +15,7 @@ export default {
   name: 'automations: a run completes once its steps are done; a done run is not cancelled; disabling ends the next step',
   setup: {
     contacts: [
-      { id: ADA, email: 'delivered+ada@resend.dev', first_name: 'Ada' },
+      { id: ADA_CONTACT, email: 'delivered+ada@resend.dev', first_name: 'Ada' },
     ],
     automations: [
       {
@@ -39,7 +38,7 @@ export default {
     sendEvent('Send event', {
       eventName: 'user.created',
       identifyBy: 'contactId',
-      contactId: ADA,
+      contactId: ADA_CONTACT,
     }),
     onAutomation('List quick runs', 'listRuns', QUICK, {
       returnAll: false,

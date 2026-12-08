@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
-import { absent, any, fromStep } from '../_helpers.mjs';
+import { absent, any, CLOCK_START, fromStep } from '../_helpers.mjs';
 import { ENDPOINT, webhookOf, webhookStep } from './_common.mjs';
 
 const webhookId = webhookOf('Create webhook');
 const FIRST = fromStep('Create webhook');
 const SECOND = fromStep('Create second webhook');
 const SECRET = /^whsec_[A-Za-z0-9+/]+={0,2}$/;
-const AT = '2026-01-15T10:00:00.000Z';
 const HTTPS_ONLY = { message: /HTTPS/ };
 
 export default {
@@ -65,7 +64,7 @@ export default {
           endpoint: ENDPOINT,
           events: ['email.sent', 'email.delivered'],
           status: 'enabled',
-          created_at: AT,
+          created_at: CLOCK_START,
           signing_secret: fromStep('Create webhook', 'signing_secret'),
         },
       },
@@ -89,7 +88,7 @@ export default {
             endpoint: `${ENDPOINT}/second`,
             events: ['email.sent'],
             status: 'enabled',
-            created_at: AT,
+            created_at: CLOCK_START,
             signing_secret: absent,
           },
           {

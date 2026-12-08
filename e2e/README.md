@@ -33,7 +33,7 @@ This guide is meant to be enough to add a case without reading the runner's code
 | --- | --- |
 | `e2e/run.mjs` | The runner and its options. |
 | `e2e/cases/<area>/*.mjs` | The cases, one per file. Files and folders whose names start with `_` or `.` are helpers, not cases. |
-| `e2e/cases/_helpers.mjs` | Helpers for any case: `rl`, `ref`, `textFile`, the matchers, `MISSING_ID`, `PIXEL`, `CASE_CALL_STEP`, `E2E_OAUTH_CLIENT_ID` and `escapeRegex` (text escaped for `new RegExp`, to match it as is). |
+| `e2e/cases/_helpers.mjs` | Helpers for any case: `step`, `rl`, `ref`, `textFile`, the matchers, `MISSING_ID`, `PIXEL`, `CASE_CALL_STEP`, `E2E_OAUTH_CLIENT_ID`, the shared ids (`READERS_SEGMENT`, `ADA_CONTACT`, `CLOCK_START`) and `escapeRegex` (text escaped for `new RegExp`, to match it as is). |
 | `e2e/cases/<area>/_common.mjs` | Helpers for one area's cases, such as `transport/_common.mjs` (`listTopics`, `createTopic`, `resendError`) and `trigger/_common.mjs` (`triggerWorkflow`, `expectCall`). |
 | `e2e/runner/` | Loading and checking case files (`cases.mjs`), building workflows (`workflow.mjs`), the checks (`expect.mjs`), server cases (`server.mjs`), reports and coverage. |
 | `e2e/fake/` | The fake API: the request pipeline and generic handlers (`engine.mjs`), faults, rate limit and idempotency (`hooks.mjs`), the `Setup` reference (`store.mjs`), Resend's behavior per area (`overrides/<area>.mjs`). |
@@ -510,6 +510,24 @@ A step is an object with these keys. A clock step is different: it takes only `n
 | `keyPermission` | `'full_access'` (default) or `'sending_access'` | The permission of the step's API key. A sending key may only send email (single and batch sends, and inbox replies, forwards and drafts); anything else gets 401 `restricted_api_key`. Not in an `oAuth2` case. |
 | `clock` | `{ advance }` or `{ set }` | Makes this a clock step. |
 
+#### Writing a step: `step()` or an object
+
+`step(name, resource, operation, params = {}, extra = {})` from `_helpers.mjs` builds that object: `extra` holds the other step keys (`alwaysOutputData`, `retryOnFail`, `keyPermission` and so on). These two steps are the same:
+
+```js
+step('List topics', 'topics', 'list', { returnAll: true }, { alwaysOutputData: true }),
+
+{
+  name: 'List topics',
+  resource: 'topics',
+  operation: 'list',
+  params: { returnAll: true },
+  alwaysOutputData: true,
+},
+```
+
+Use `step()` for an ordinary step. Write the object for a step with `input`, a clock step, or when you want every key on its own line. A step with no `params` at all is an object too: `step()` gives it `params: {}`.
+
 #### Resource, operation and params
 
 The Resource values are `account`, `automations`, `broadcasts`, `contacts`, `contactProperties`, `domains`, `email`, `events`, `inboxes`, `inboxDrafts`, `inboxThreads`, `logs`, `receivingEmails`, `segments`, `suppressions`, `templates`, `topics` and `webhooks`. To list every operation of the built node (139 at version 2.1) as `resource operation label`:
@@ -558,6 +576,8 @@ The helpers in `e2e/cases/_helpers.mjs`:
 - `rl(value)` is a resource locator in ID mode, `{ __rl: true, mode: 'id', value }`, the way the node's ID fields take one.
 - `ref(step, path = 'id')` is the expression `={{ $("<step>").first().json.<path> }}`: a value from an earlier step's first output item. The step name goes in as a JSON string, with `}}` escaped, so any name works; `path` goes in as it is. For another item, write the expression yourself: `rl("={{ $('List topics').all()[1].json.id }}")`.
 - `MISSING_ID` is a UUID no fake account has, for not-found cases.
+- `step(name, resource, operation, params, extra)` builds a step (see [Writing a step](#writing-a-step-step-or-an-object)).
+- Ids that three or more cases share, each the same value with the same meaning: `READERS_SEGMENT`, the "Readers" segment of the broadcast cases' `setup`; `ADA_CONTACT`, the id of the contact Ada in the cases that set her up; `CLOCK_START`, `'2026-01-15T10:00:00.000Z'`, where the fake clock starts. A case that needs its own id writes it in the case.
 
 #### Input items and binary data
 

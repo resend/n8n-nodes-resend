@@ -1,4 +1,4 @@
-import { absent, exactly, ref, rl } from '../_helpers.mjs';
+import { absent, exactly, ref, rl, step } from '../_helpers.mjs';
 import {
   json,
   link,
@@ -73,12 +73,7 @@ export default {
     onAutomation('Get run', 'getRun', AUTOMATION, {
       runId: ref('List runs'),
     }),
-    {
-      name: 'Get contact',
-      resource: 'contacts',
-      operation: 'get',
-      params: { contactIdentifier: rl(NEW) },
-    },
+    step('Get contact', 'contacts', 'get', { contactIdentifier: rl(NEW) }),
   ],
   expect: {
     steps: {

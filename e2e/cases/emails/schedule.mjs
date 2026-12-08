@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { fromStep, MISSING_ID, ref, rl } from '../_helpers.mjs';
+import { fromStep, MISSING_ID, ref, rl, step } from '../_helpers.mjs';
 import { send } from './_common.mjs';
 
 // The fake clock starts at 2026-01-15T10:00:00.000Z (a Thursday), so every
@@ -8,12 +8,8 @@ const SCHEDULED = fromStep('Send scheduled');
 const NATURAL = fromStep('Send scheduled natural');
 const scheduled = rl(ref('Send scheduled'));
 
-const get = (name, step) => ({
-  name,
-  resource: 'email',
-  operation: 'retrieve',
-  params: { emailId: rl(ref(step)) },
-});
+const get = (name, stepName) =>
+  step(name, 'email', 'retrieve', { emailId: rl(ref(stepName)) });
 
 export default {
   name: 'emails: schedule by date or in words, reschedule, cancel; a sent or canceled email stays put',
@@ -30,45 +26,26 @@ export default {
     }),
     get('Get scheduled', 'Send scheduled'),
     get('Get scheduled natural', 'Send scheduled natural'),
-    {
-      name: 'Update schedule',
-      resource: 'email',
-      operation: 'update',
-      params: { emailId: scheduled, scheduledAt: '2026-01-15T15:00:00.000Z' },
-    },
+    step('Update schedule', 'email', 'update', {
+      emailId: scheduled,
+      scheduledAt: '2026-01-15T15:00:00.000Z',
+    }),
     get('Get updated', 'Send scheduled'),
-    {
-      name: 'Update natural language',
-      resource: 'email',
-      operation: 'update',
-      params: { emailId: scheduled, scheduledAt: 'in 4 hours' },
-    },
+    step('Update natural language', 'email', 'update', {
+      emailId: scheduled,
+      scheduledAt: 'in 4 hours',
+    }),
     get('Get natural', 'Send scheduled'),
-    {
-      name: 'Cancel natural',
-      resource: 'email',
-      operation: 'cancel',
-      params: { emailId: rl(ref('Send scheduled natural')) },
-    },
-    {
-      name: 'Cancel email',
-      resource: 'email',
-      operation: 'cancel',
-      params: { emailId: scheduled },
-    },
+    step('Cancel natural', 'email', 'cancel', {
+      emailId: rl(ref('Send scheduled natural')),
+    }),
+    step('Cancel email', 'email', 'cancel', { emailId: scheduled }),
     get('Get canceled', 'Send scheduled'),
-    {
-      name: 'Update canceled',
-      resource: 'email',
-      operation: 'update',
-      params: { emailId: scheduled, scheduledAt: '2026-01-15T16:00:00.000Z' },
-    },
-    {
-      name: 'Get missing',
-      resource: 'email',
-      operation: 'retrieve',
-      params: { emailId: rl(MISSING_ID) },
-    },
+    step('Update canceled', 'email', 'update', {
+      emailId: scheduled,
+      scheduledAt: '2026-01-15T16:00:00.000Z',
+    }),
+    step('Get missing', 'email', 'retrieve', { emailId: rl(MISSING_ID) }),
     send('Send tomorrow', {
       subject: 'tomorrow',
       html: '<p>tomorrow</p>',
@@ -77,15 +54,10 @@ export default {
     get('Get tomorrow', 'Send tomorrow'),
     { name: 'Wait a day', clock: { advance: '24h' } },
     get('Get delivered', 'Send tomorrow'),
-    {
-      name: 'Update delivered',
-      resource: 'email',
-      operation: 'update',
-      params: {
-        emailId: rl(ref('Send tomorrow')),
-        scheduledAt: '2026-01-17T09:00:00.000Z',
-      },
-    },
+    step('Update delivered', 'email', 'update', {
+      emailId: rl(ref('Send tomorrow')),
+      scheduledAt: '2026-01-17T09:00:00.000Z',
+    }),
   ],
   expect: {
     steps: {

@@ -2,6 +2,7 @@
  * Shared parts of the automation cases. Files starting with `_` are not
  * cases.
  */
+import { step } from '../_helpers.mjs';
 
 /** A template id; Send Email steps send nothing in the fake. */
 export const TEMPLATE = '7e000000-0000-4000-8000-000000000001';
@@ -39,13 +40,8 @@ export const typed = (connections) =>
 export const json = (value) => JSON.stringify(value, null, 2);
 
 /** An Automation step running `operation` with `params`. */
-export const automationStep = (name, operation, params = {}, step = {}) => ({
-  name,
-  resource: 'automations',
-  operation,
-  params,
-  ...step,
-});
+export const automationStep = (name, operation, params = {}, extra = {}) =>
+  step(name, 'automations', operation, params, extra);
 
 /** An Automation step on the automation `id` (a value or an expression). */
 export const onAutomation = (name, operation, id, params = {}, step = {}) =>

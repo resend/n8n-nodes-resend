@@ -1,16 +1,16 @@
-import { MISSING_ID, PIXEL, rl } from '../_helpers.mjs';
+import { MISSING_ID, PIXEL, rl, step } from '../_helpers.mjs';
 
 const R1 = '33333333-3333-4333-8333-333333333333';
 const R2 = '44444444-4444-4444-8444-444444444444';
 const R3 = '55555555-5555-4555-8555-555555555555';
 const LOGO = '66666666-6666-4666-8666-666666666666';
 
-const list = (name, params) => ({
-  name,
-  resource: 'receivingEmails',
-  operation: 'list',
-  params: { returnAll: false, limit: 5, ...params },
-});
+const list = (name, params) =>
+  step(name, 'receivingEmails', 'list', {
+    returnAll: false,
+    limit: 5,
+    ...params,
+  });
 
 const filtered = (name, receivingEmailListFilters) =>
   list(name, { receivingEmailListFilters });
@@ -71,58 +71,37 @@ export default {
     filtered('List too many to', {
       to: Array.from({ length: 21 }, (_, i) => `x${i}@example.com`).join(', '),
     }),
-    {
-      name: 'Get received cid',
-      resource: 'receivingEmails',
-      operation: 'get',
-      params: {
-        receivedEmailId: rl(R1),
-        receivedEmailOptions: { htmlFormat: 'cid' },
-      },
-    },
-    {
-      name: 'Get received',
-      resource: 'receivingEmails',
-      operation: 'get',
-      params: { receivedEmailId: rl(R1) },
-    },
-    {
-      name: 'List attachments',
-      resource: 'receivingEmails',
-      operation: 'listAttachments',
-      params: { receivedEmailId: rl(R1), returnAll: false, limit: 5 },
-    },
-    {
-      name: 'Get attachment',
-      resource: 'receivingEmails',
-      operation: 'getAttachment',
-      params: { receivedEmailId: rl(R1), receivedAttachmentId: LOGO },
-    },
-    {
-      name: 'Get attachment missing',
-      resource: 'receivingEmails',
-      operation: 'getAttachment',
-      params: { receivedEmailId: rl(R2), receivedAttachmentId: LOGO },
-    },
-    {
-      name: 'Get missing',
-      resource: 'receivingEmails',
-      operation: 'get',
-      params: { receivedEmailId: rl(MISSING_ID) },
-    },
+    step('Get received cid', 'receivingEmails', 'get', {
+      receivedEmailId: rl(R1),
+      receivedEmailOptions: { htmlFormat: 'cid' },
+    }),
+    step('Get received', 'receivingEmails', 'get', { receivedEmailId: rl(R1) }),
+    step('List attachments', 'receivingEmails', 'listAttachments', {
+      receivedEmailId: rl(R1),
+      returnAll: false,
+      limit: 5,
+    }),
+    step('Get attachment', 'receivingEmails', 'getAttachment', {
+      receivedEmailId: rl(R1),
+      receivedAttachmentId: LOGO,
+    }),
+    step('Get attachment missing', 'receivingEmails', 'getAttachment', {
+      receivedEmailId: rl(R2),
+      receivedAttachmentId: LOGO,
+    }),
+    step('Get missing', 'receivingEmails', 'get', {
+      receivedEmailId: rl(MISSING_ID),
+    }),
     // The old workflow's checks for an account with no received email.
-    {
-      name: 'List attachments of missing',
-      resource: 'receivingEmails',
-      operation: 'listAttachments',
-      params: { receivedEmailId: rl(MISSING_ID), returnAll: false, limit: 5 },
-    },
-    {
-      name: 'Get attachment of missing',
-      resource: 'receivingEmails',
-      operation: 'getAttachment',
-      params: { receivedEmailId: rl(MISSING_ID), receivedAttachmentId: LOGO },
-    },
+    step('List attachments of missing', 'receivingEmails', 'listAttachments', {
+      receivedEmailId: rl(MISSING_ID),
+      returnAll: false,
+      limit: 5,
+    }),
+    step('Get attachment of missing', 'receivingEmails', 'getAttachment', {
+      receivedEmailId: rl(MISSING_ID),
+      receivedAttachmentId: LOGO,
+    }),
     // Last: a list with no rows outputs no items, so nothing runs after it.
     filtered('List to nobody', {
       to: 'nobody@example.com',

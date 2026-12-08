@@ -6,6 +6,7 @@ import {
   PIXEL,
   ref,
   rl,
+  step,
   textFile,
 } from '../_helpers.mjs';
 import { send } from './_common.mjs';
@@ -61,34 +62,25 @@ export default {
         ],
       },
     ),
-    {
-      name: 'List attachments',
-      resource: 'email',
-      operation: 'listAttachments',
-      params: { emailId, returnAll: false, limit: 10 },
-    },
-    {
-      name: 'List attachments limit 1',
-      resource: 'email',
-      operation: 'listAttachments',
-      params: { emailId, returnAll: false, limit: 1 },
-    },
-    {
-      name: 'Get attachment',
-      resource: 'email',
-      operation: 'getAttachment',
-      params: {
-        emailId,
-        attachmentId:
-          "={{ $('List attachments').all().find((i) => i.json.filename === 'e2e-note.txt')?.json.id }}",
-      },
-    },
-    {
-      name: 'Get attachment missing',
-      resource: 'email',
-      operation: 'getAttachment',
-      params: { emailId, attachmentId: MISSING_ID },
-    },
+    step('List attachments', 'email', 'listAttachments', {
+      emailId,
+      returnAll: false,
+      limit: 10,
+    }),
+    step('List attachments limit 1', 'email', 'listAttachments', {
+      emailId,
+      returnAll: false,
+      limit: 1,
+    }),
+    step('Get attachment', 'email', 'getAttachment', {
+      emailId,
+      attachmentId:
+        "={{ $('List attachments').all().find((i) => i.json.filename === 'e2e-note.txt')?.json.id }}",
+    }),
+    step('Get attachment missing', 'email', 'getAttachment', {
+      emailId,
+      attachmentId: MISSING_ID,
+    }),
     send('Send missing binary', {
       subject: 'missing binary',
       html: '<p>x</p>',

@@ -1,4 +1,4 @@
-import { absent, any, fromStep, MISSING_ID, ref } from '../_helpers.mjs';
+import { absent, any, fromStep, MISSING_ID, ref, step } from '../_helpers.mjs';
 import { eventStep, sendEvent } from '../events/_common.mjs';
 import {
   automationStep,
@@ -34,12 +34,9 @@ export default {
   name: 'automations: runs from events, list and filter runs, get, cancel twice, stop cancels the rest',
   steps: [
     eventStep('Create event', 'create', { eventName: EVENT }),
-    {
-      name: 'Create contact',
-      resource: 'contacts',
-      operation: 'create',
-      params: { email: 'delivered+runs@resend.dev' },
-    },
+    step('Create contact', 'contacts', 'create', {
+      email: 'delivered+runs@resend.dev',
+    }),
     automationStep('Create automation', 'create', {
       automationName: 'runs automation',
       automationSteps: json([trigger(EVENT), delay('1 day')]),

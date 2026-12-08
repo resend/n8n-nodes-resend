@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
+import { READERS_SEGMENT } from '../_helpers.mjs';
 import { createBroadcast } from './_common.mjs';
-
-const SEGMENT = '5e900000-0000-4000-8000-000000000001';
 
 export default {
   name: 'broadcasts: a create with empty Text Content sends text "" to opt out of the generated plain text',
@@ -12,9 +11,9 @@ export default {
     // request, wrong `name`, etc.) still fails the case.
     match: /^Broadcast Create did not send text "" \(got null\)(?:\n|$)/,
   },
-  setup: { segments: [{ id: SEGMENT, name: 'Readers' }] },
+  setup: { segments: [{ id: READERS_SEGMENT, name: 'Readers' }] },
   steps: [
-    createBroadcast('Create without plain text', SEGMENT, {
+    createBroadcast('Create without plain text', READERS_SEGMENT, {
       broadcastCreateOptions: { name: 'no plain text', text: '' },
     }),
   ],

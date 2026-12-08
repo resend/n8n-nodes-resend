@@ -1,4 +1,4 @@
-import { any, fromStep, ref, rl } from '../_helpers.mjs';
+import { any, fromStep, ref, rl, step } from '../_helpers.mjs';
 
 const contactId = (field) => ({ [field]: rl(ref('Create contact')) });
 const SEGMENT_A = fromStep('Create segment A');
@@ -9,159 +9,90 @@ const CONTACT = fromStep('Create contact');
 export default {
   name: 'contacts: segment membership and topic subscriptions',
   steps: [
-    {
-      name: 'Create segment A',
-      resource: 'segments',
-      operation: 'create',
-      params: { segmentName: 'Segment A' },
-    },
-    {
-      name: 'Create segment B',
-      resource: 'segments',
-      operation: 'create',
-      params: { segmentName: 'Segment B' },
-    },
-    {
-      name: 'Create topic',
-      resource: 'topics',
-      operation: 'create',
-      params: {
-        topicName: 'Contacts topic',
-        topicDefaultSubscription: 'opt_out',
-      },
-    },
-    {
-      name: 'Create contact',
-      resource: 'contacts',
-      operation: 'create',
-      params: {
-        email: 'seg@example.com',
-        contactCreateFields: {
-          segments: { segments: [{ id: ref('Create segment A') }] },
-          topics: {
-            topics: [{ id: ref('Create topic'), subscription: 'opt_in' }],
-          },
+    step('Create segment A', 'segments', 'create', {
+      segmentName: 'Segment A',
+    }),
+    step('Create segment B', 'segments', 'create', {
+      segmentName: 'Segment B',
+    }),
+    step('Create topic', 'topics', 'create', {
+      topicName: 'Contacts topic',
+      topicDefaultSubscription: 'opt_out',
+    }),
+    step('Create contact', 'contacts', 'create', {
+      email: 'seg@example.com',
+      contactCreateFields: {
+        segments: { segments: [{ id: ref('Create segment A') }] },
+        topics: {
+          topics: [{ id: ref('Create topic'), subscription: 'opt_in' }],
         },
       },
-    },
+    }),
     // Stays in segment A, so the list of A after the removal isn't empty.
-    {
-      name: 'Create other contact',
-      resource: 'contacts',
-      operation: 'create',
-      params: {
-        email: 'other@example.com',
-        contactCreateFields: {
-          segments: { segments: [{ id: ref('Create segment A') }] },
-        },
+    step('Create other contact', 'contacts', 'create', {
+      email: 'other@example.com',
+      contactCreateFields: {
+        segments: { segments: [{ id: ref('Create segment A') }] },
       },
-    },
-    {
-      name: 'List segments initially',
-      resource: 'contacts',
-      operation: 'listSegments',
-      params: { ...contactId('contactIdListSegments'), returnAll: true },
-    },
-    {
-      name: 'Add to segment B',
-      resource: 'contacts',
-      operation: 'addToSegment',
-      params: {
-        ...contactId('contactIdAddSegment'),
-        segmentIdAdd: rl(ref('Create segment B')),
+    }),
+    step('List segments initially', 'contacts', 'listSegments', {
+      ...contactId('contactIdListSegments'),
+      returnAll: true,
+    }),
+    step('Add to segment B', 'contacts', 'addToSegment', {
+      ...contactId('contactIdAddSegment'),
+      segmentIdAdd: rl(ref('Create segment B')),
+    }),
+    step('List segments after add', 'contacts', 'listSegments', {
+      ...contactId('contactIdListSegments'),
+      returnAll: true,
+    }),
+    step('List 1 segment', 'contacts', 'listSegments', {
+      ...contactId('contactIdListSegments'),
+      returnAll: false,
+      limit: 1,
+    }),
+    step('Remove from segment A', 'contacts', 'removeFromSegment', {
+      ...contactId('contactIdRemoveSegment'),
+      segmentIdRemove: rl(ref('Create segment A')),
+    }),
+    step('List contacts in A', 'contacts', 'list', {
+      returnAll: true,
+      segmentIdFilter: rl(ref('Create segment A')),
+    }),
+    step('List segments after remove', 'contacts', 'listSegments', {
+      ...contactId('contactIdListSegments'),
+      returnAll: true,
+    }),
+    step('List contacts in B', 'contacts', 'list', {
+      returnAll: true,
+      segmentIdFilter: rl(ref('Create segment B')),
+    }),
+    step('Get topics', 'contacts', 'getTopics', {
+      ...contactId('contactIdGetTopics'),
+      returnAll: true,
+    }),
+    step('Update topics', 'contacts', 'updateTopics', {
+      ...contactId('contactIdUpdateTopics'),
+      topicsToUpdate: {
+        topics: [{ id: ref('Create topic'), subscription: 'opt_out' }],
       },
-    },
-    {
-      name: 'List segments after add',
-      resource: 'contacts',
-      operation: 'listSegments',
-      params: { ...contactId('contactIdListSegments'), returnAll: true },
-    },
-    {
-      name: 'List 1 segment',
-      resource: 'contacts',
-      operation: 'listSegments',
-      params: {
-        ...contactId('contactIdListSegments'),
-        returnAll: false,
-        limit: 1,
-      },
-    },
-    {
-      name: 'Remove from segment A',
-      resource: 'contacts',
-      operation: 'removeFromSegment',
-      params: {
-        ...contactId('contactIdRemoveSegment'),
-        segmentIdRemove: rl(ref('Create segment A')),
-      },
-    },
-    {
-      name: 'List contacts in A',
-      resource: 'contacts',
-      operation: 'list',
-      params: { returnAll: true, segmentIdFilter: rl(ref('Create segment A')) },
-    },
-    {
-      name: 'List segments after remove',
-      resource: 'contacts',
-      operation: 'listSegments',
-      params: { ...contactId('contactIdListSegments'), returnAll: true },
-    },
-    {
-      name: 'List contacts in B',
-      resource: 'contacts',
-      operation: 'list',
-      params: { returnAll: true, segmentIdFilter: rl(ref('Create segment B')) },
-    },
-    {
-      name: 'Get topics',
-      resource: 'contacts',
-      operation: 'getTopics',
-      params: { ...contactId('contactIdGetTopics'), returnAll: true },
-    },
-    {
-      name: 'Update topics',
-      resource: 'contacts',
-      operation: 'updateTopics',
-      params: {
-        ...contactId('contactIdUpdateTopics'),
-        topicsToUpdate: {
-          topics: [{ id: ref('Create topic'), subscription: 'opt_out' }],
-        },
-      },
-    },
-    {
-      name: 'Get topics after update',
-      resource: 'contacts',
-      operation: 'getTopics',
-      params: {
-        ...contactId('contactIdGetTopics'),
-        returnAll: false,
-        limit: 10,
-      },
-    },
-    {
-      name: 'Add to missing segment',
-      resource: 'contacts',
-      operation: 'addToSegment',
-      params: {
-        ...contactId('contactIdAddSegment'),
-        segmentIdAdd: rl('00000000-0000-0000-0000-000000000000'),
-      },
-    },
-    {
-      name: 'Delete contact',
-      resource: 'contacts',
-      operation: 'delete',
-      params: { contactIdentifier: rl(ref('Create contact')) },
-    },
-    {
-      name: 'Delete topic',
-      resource: 'topics',
-      operation: 'delete',
-      params: { topicId: rl(ref('Create topic')) },
-    },
+    }),
+    step('Get topics after update', 'contacts', 'getTopics', {
+      ...contactId('contactIdGetTopics'),
+      returnAll: false,
+      limit: 10,
+    }),
+    step('Add to missing segment', 'contacts', 'addToSegment', {
+      ...contactId('contactIdAddSegment'),
+      segmentIdAdd: rl('00000000-0000-0000-0000-000000000000'),
+    }),
+    step('Delete contact', 'contacts', 'delete', {
+      contactIdentifier: rl(ref('Create contact')),
+    }),
+    step('Delete topic', 'topics', 'delete', {
+      topicId: rl(ref('Create topic')),
+    }),
   ],
   expect: {
     steps: {

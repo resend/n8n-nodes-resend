@@ -1,16 +1,12 @@
-import { any, fromStep, ref, rl } from '../_helpers.mjs';
+import { any, fromStep, ref, rl, step } from '../_helpers.mjs';
 
 const S = (n) => `s${n}@example.com`;
 const CREATED = fromStep('Create suppression');
 /** The batch answers in the order of the emails: s2, then s3. */
 const S2 = fromStep('Batch add', 'data[0].id');
 const S3 = fromStep('Batch add', 'data[1].id');
-const get = (name, value) => ({
-  name,
-  resource: 'suppressions',
-  operation: 'get',
-  params: { suppressionIdentifier: rl(value) },
-});
+const get = (name, value) =>
+  step(name, 'suppressions', 'get', { suppressionIdentifier: rl(value) });
 
 export default {
   name: 'suppressions: add, get by id or email, filter, batch, delete',
@@ -18,81 +14,47 @@ export default {
     suppressions: [{ email: 'bounced@example.com', origin: 'bounce' }],
   },
   steps: [
-    {
-      name: 'Create suppression',
-      resource: 'suppressions',
-      operation: 'create',
-      params: { suppressionEmail: S(1) },
-    },
+    step('Create suppression', 'suppressions', 'create', {
+      suppressionEmail: S(1),
+    }),
     get('Get by id', ref('Create suppression')),
     get('Get by email', S(1)),
-    {
-      name: 'List manual',
-      resource: 'suppressions',
-      operation: 'list',
-      params: { returnAll: false, limit: 100, suppressionOrigin: 'manual' },
-    },
-    {
-      name: 'List bounces',
-      resource: 'suppressions',
-      operation: 'list',
-      params: { returnAll: false, limit: 100, suppressionOrigin: 'bounce' },
-    },
-    {
-      name: 'List 1',
-      resource: 'suppressions',
-      operation: 'list',
-      params: { returnAll: false, limit: 1 },
-    },
-    {
-      name: 'Batch add',
-      resource: 'suppressions',
-      operation: 'batchAdd',
-      params: { suppressionEmails: `${S(2)}, ${S(3)}` },
-    },
+    step('List manual', 'suppressions', 'list', {
+      returnAll: false,
+      limit: 100,
+      suppressionOrigin: 'manual',
+    }),
+    step('List bounces', 'suppressions', 'list', {
+      returnAll: false,
+      limit: 100,
+      suppressionOrigin: 'bounce',
+    }),
+    step('List 1', 'suppressions', 'list', { returnAll: false, limit: 1 }),
+    step('Batch add', 'suppressions', 'batchAdd', {
+      suppressionEmails: `${S(2)}, ${S(3)}`,
+    }),
     get('Get batch added', S(2)),
-    {
-      name: 'Batch remove by email',
-      resource: 'suppressions',
-      operation: 'batchRemove',
-      params: { suppressionRemoveBy: 'emails', suppressionEmails: S(2) },
-    },
+    step('Batch remove by email', 'suppressions', 'batchRemove', {
+      suppressionRemoveBy: 'emails',
+      suppressionEmails: S(2),
+    }),
     get('Get after batch remove', S(2)),
-    {
-      name: 'Batch remove by id',
-      resource: 'suppressions',
-      operation: 'batchRemove',
-      params: {
-        suppressionRemoveBy: 'ids',
-        suppressionIds:
-          "={{ $('Batch add').first().json.data.find((x) => x.id !== $('Get batch added').first().json.id).id }}",
-      },
-    },
+    step('Batch remove by id', 'suppressions', 'batchRemove', {
+      suppressionRemoveBy: 'ids',
+      suppressionIds:
+        "={{ $('Batch add').first().json.data.find((x) => x.id !== $('Get batch added').first().json.id).id }}",
+    }),
     get('Get after id remove', S(3)),
-    {
-      name: 'Batch add nothing',
-      resource: 'suppressions',
-      operation: 'batchAdd',
-      params: { suppressionEmails: ' , ' },
-    },
-    {
-      name: 'Create second',
-      resource: 'suppressions',
-      operation: 'create',
-      params: { suppressionEmail: S(4) },
-    },
-    {
-      name: 'Delete by email',
-      resource: 'suppressions',
-      operation: 'delete',
-      params: { suppressionIdentifier: rl(S(4)) },
-    },
-    {
-      name: 'Delete by id',
-      resource: 'suppressions',
-      operation: 'delete',
-      params: { suppressionIdentifier: rl(ref('Create suppression')) },
-    },
+    step('Batch add nothing', 'suppressions', 'batchAdd', {
+      suppressionEmails: ' , ',
+    }),
+    step('Create second', 'suppressions', 'create', { suppressionEmail: S(4) }),
+    step('Delete by email', 'suppressions', 'delete', {
+      suppressionIdentifier: rl(S(4)),
+    }),
+    step('Delete by id', 'suppressions', 'delete', {
+      suppressionIdentifier: rl(ref('Create suppression')),
+    }),
     get('Get deleted', ref('Create suppression')),
   ],
   expect: {

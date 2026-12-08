@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { absent, exactly, fromStep, ref } from '../_helpers.mjs';
+import { absent, exactly, fromStep, ref, step } from '../_helpers.mjs';
 import {
   automationStep,
   delay,
@@ -42,12 +42,7 @@ export default {
   name: 'events: send by email or contact id, idempotency keys, an unknown event name',
   steps: [
     eventStep('Create event', 'create', { eventName: EVENT }),
-    {
-      name: 'Create contact',
-      resource: 'contacts',
-      operation: 'create',
-      params: { email: EMAIL },
-    },
+    step('Create contact', 'contacts', 'create', { email: EMAIL }),
     automationStep('Create automation', 'create', {
       automationName: 'send automation',
       automationSteps: json([trigger(EVENT), delay('1 day')]),

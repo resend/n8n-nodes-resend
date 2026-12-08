@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { step } from '../_helpers.mjs';
 import { send } from './_common.mjs';
 
 const TO = [
@@ -16,12 +17,7 @@ export default {
       { to: '={{ $json.to }}', subject: '={{ $json.to }}', html: '<p>x</p>' },
       { input: TO.map((to) => ({ to })) },
     ),
-    {
-      name: 'List emails',
-      resource: 'email',
-      operation: 'list',
-      params: { returnAll: false, limit: 4 },
-    },
+    step('List emails', 'email', 'list', { returnAll: false, limit: 4 }),
   ],
   expect: {
     steps: {

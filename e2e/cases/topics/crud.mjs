@@ -1,4 +1,4 @@
-import { absent, any, fromStep, ref, rl } from '../_helpers.mjs';
+import { absent, any, fromStep, ref, rl, step } from '../_helpers.mjs';
 
 const topicId = rl(ref('Create topic'));
 const CREATED = fromStep('Create topic');
@@ -6,46 +6,19 @@ const CREATED = fromStep('Create topic');
 export default {
   name: 'topics: create, get, update, list, delete',
   steps: [
-    {
-      name: 'Create topic',
-      resource: 'topics',
-      operation: 'create',
-      params: {
-        topicName: 'Product updates',
-        topicDefaultSubscription: 'opt_in',
-        topicCreateOptions: { description: 'Monthly product news' },
-      },
-    },
-    {
-      name: 'Get topic',
-      resource: 'topics',
-      operation: 'get',
-      params: { topicId },
-    },
-    {
-      name: 'Update topic',
-      resource: 'topics',
-      operation: 'update',
-      params: { topicId, topicUpdateFields: { name: 'Product news' } },
-    },
-    {
-      name: 'List topics',
-      resource: 'topics',
-      operation: 'list',
-      params: { returnAll: true },
-    },
-    {
-      name: 'Delete topic',
-      resource: 'topics',
-      operation: 'delete',
-      params: { topicId },
-    },
-    {
-      name: 'Get deleted topic',
-      resource: 'topics',
-      operation: 'get',
-      params: { topicId },
-    },
+    step('Create topic', 'topics', 'create', {
+      topicName: 'Product updates',
+      topicDefaultSubscription: 'opt_in',
+      topicCreateOptions: { description: 'Monthly product news' },
+    }),
+    step('Get topic', 'topics', 'get', { topicId }),
+    step('Update topic', 'topics', 'update', {
+      topicId,
+      topicUpdateFields: { name: 'Product news' },
+    }),
+    step('List topics', 'topics', 'list', { returnAll: true }),
+    step('Delete topic', 'topics', 'delete', { topicId }),
+    step('Get deleted topic', 'topics', 'get', { topicId }),
   ],
   expect: {
     steps: {

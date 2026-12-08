@@ -3,6 +3,7 @@
  * retries, slow or odd responses, paging and restricted keys. Files
  * starting with `_` are not cases.
  */
+import { step } from '../_helpers.mjs';
 
 /** Resend's error body, exactly `{ statusCode, name, message }`. */
 export const resendError = (statusCode, name, message) => ({
@@ -27,22 +28,18 @@ export const MISSING_FIELD = resendError(
 export const REQUESTS_PER_401 = 2;
 
 /** A Topics → List step with Return All; `step` adds step fields. */
-export const listTopics = (name, step = {}) => ({
-  name,
-  resource: 'topics',
-  operation: 'list',
-  params: { returnAll: true },
-  ...step,
-});
+export const listTopics = (name, extra = {}) =>
+  step(name, 'topics', 'list', { returnAll: true }, extra);
 
 /** A Topics → Create step for `topicName`; `step` adds step fields. */
-export const createTopic = (name, topicName, step = {}) => ({
-  name,
-  resource: 'topics',
-  operation: 'create',
-  params: { topicName, topicDefaultSubscription: 'opt_in' },
-  ...step,
-});
+export const createTopic = (name, topicName, extra = {}) =>
+  step(
+    name,
+    'topics',
+    'create',
+    { topicName, topicDefaultSubscription: 'opt_in' },
+    extra,
+  );
 
 /**
  * Matches error text a person can read: words, and none of what a broken

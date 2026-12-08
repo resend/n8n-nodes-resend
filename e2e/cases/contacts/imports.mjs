@@ -1,25 +1,16 @@
-import { any, fromStep, ref, rl, textFile } from '../_helpers.mjs';
+import { any, fromStep, ref, rl, step, textFile } from '../_helpers.mjs';
 
 const CSV = 'Email,First Name\nimp1@example.com,Imp1\nimp2@example.com,Imp2\n';
 const importId = ref('Create import');
 const CREATED = fromStep('Create import');
 
-const getImport = (name) => ({
-  name,
-  resource: 'contacts',
-  operation: 'getImport',
-  params: { contactImportId: importId },
-});
+const getImport = (name) =>
+  step(name, 'contacts', 'getImport', { contactImportId: importId });
 
 export default {
   name: 'contacts: import a CSV, follow its status, list imports',
   steps: [
-    {
-      name: 'Create segment',
-      resource: 'segments',
-      operation: 'create',
-      params: { segmentName: 'Imported' },
-    },
+    step('Create segment', 'segments', 'create', { segmentName: 'Imported' }),
     {
       name: 'Create import',
       resource: 'contacts',
@@ -45,52 +36,32 @@ export default {
     getImport('Get running import'),
     { name: 'Wait 10 s more', clock: { advance: '10s' } },
     getImport('Get import'),
-    {
-      name: 'List imports',
-      resource: 'contacts',
-      operation: 'listImports',
-      params: { returnAll: false, limit: 5 },
-    },
-    {
-      name: 'List completed imports',
-      resource: 'contacts',
-      operation: 'listImports',
-      params: {
-        returnAll: false,
-        limit: 5,
-        contactImportFilters: { status: 'completed' },
-      },
-    },
-    {
-      name: 'List 1 import',
-      resource: 'contacts',
-      operation: 'listImports',
-      params: { returnAll: false, limit: 1 },
-    },
-    {
-      name: 'List segment contacts',
-      resource: 'contacts',
-      operation: 'list',
-      params: { returnAll: true, segmentIdFilter: rl(ref('Create segment')) },
-    },
-    {
-      name: 'Get imported contact',
-      resource: 'contacts',
-      operation: 'get',
-      params: { contactIdentifier: rl('imp1@example.com') },
-    },
-    {
-      name: 'Get missing import',
-      resource: 'contacts',
-      operation: 'getImport',
-      params: { contactImportId: '00000000-0000-0000-0000-000000000000' },
-    },
-    {
-      name: 'Import without file',
-      resource: 'contacts',
-      operation: 'createImport',
-      params: { contactImportBinaryProperty: 'nope' },
-    },
+    step('List imports', 'contacts', 'listImports', {
+      returnAll: false,
+      limit: 5,
+    }),
+    step('List completed imports', 'contacts', 'listImports', {
+      returnAll: false,
+      limit: 5,
+      contactImportFilters: { status: 'completed' },
+    }),
+    step('List 1 import', 'contacts', 'listImports', {
+      returnAll: false,
+      limit: 1,
+    }),
+    step('List segment contacts', 'contacts', 'list', {
+      returnAll: true,
+      segmentIdFilter: rl(ref('Create segment')),
+    }),
+    step('Get imported contact', 'contacts', 'get', {
+      contactIdentifier: rl('imp1@example.com'),
+    }),
+    step('Get missing import', 'contacts', 'getImport', {
+      contactImportId: '00000000-0000-0000-0000-000000000000',
+    }),
+    step('Import without file', 'contacts', 'createImport', {
+      contactImportBinaryProperty: 'nope',
+    }),
   ],
   expect: {
     steps: {

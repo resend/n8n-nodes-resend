@@ -21,6 +21,32 @@ export const MISSING_ID = '00000000-0000-4000-8000-000000000000';
 export const PIXEL =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
+/**
+ * The ids two or more cases of a fake account share: where a case's `setup`
+ * creates the thing, and its steps and expectations name it.
+ */
+// The "Readers" segment the broadcast cases send to.
+export const READERS_SEGMENT = '5e900000-0000-4000-8000-000000000001';
+// The contact Ada, in the cases that set up contacts for her.
+export const ADA_CONTACT = 'c0000000-0000-4000-8000-00000000000a';
+// When the fake clock starts: what a case's first created items are stamped.
+export const CLOCK_START = '2026-01-15T10:00:00.000Z';
+
+/**
+ * A Resend step: `resource` and `operation` as the node has them, `params`
+ * its parameters, and `extra` the step's other keys (`alwaysOutputData`,
+ * `continueOnFail`, `retryOnFail`, `maxTries`, `waitBetweenTries`,
+ * `keyPermission`, `version` and so on; see the guide). It builds the same
+ * object as writing the step out in full.
+ */
+export const step = (name, resource, operation, params = {}, extra = {}) => ({
+  name,
+  resource,
+  operation,
+  params,
+  ...extra,
+});
+
 /** A resource locator in `id` mode, the way the node's id fields take it. */
 export const rl = (value) => ({ __rl: true, mode: 'id', value });
 

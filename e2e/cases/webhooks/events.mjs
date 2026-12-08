@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
-import { any, fromStep, ref, rl } from '../_helpers.mjs';
+import { any, CLOCK_START, fromStep, ref, rl, step } from '../_helpers.mjs';
 import { ENDPOINT, webhookOf, webhookStep } from './_common.mjs';
 
 const webhookId = webhookOf('Create webhook');
 const webhookEventId = ref('List events');
 const TOPIC = fromStep('Create topic');
 const EVENT = fromStep('List events');
-const AT = '2026-01-15T10:00:00.000Z';
 const EVENT_ID = /^msg_[0-9A-Za-z]{27}$/;
 /**
  * What the fake records for an endpoint off loopback, which it never
@@ -25,31 +24,18 @@ export default {
       webhookEndpoint: `${ENDPOINT}/events`,
       webhookEvents: ['topic.created', 'topic.updated', 'topic.deleted'],
     }),
-    {
-      name: 'Create topic',
-      resource: 'topics',
-      operation: 'create',
-      params: {
-        topicName: 'Webhook topic',
-        topicDefaultSubscription: 'opt_in',
-        topicCreateOptions: {},
-      },
-    },
-    {
-      name: 'Update topic',
-      resource: 'topics',
-      operation: 'update',
-      params: {
-        topicId: rl(ref('Create topic')),
-        topicUpdateFields: { name: 'Webhook topic renamed' },
-      },
-    },
-    {
-      name: 'Delete topic',
-      resource: 'topics',
-      operation: 'delete',
-      params: { topicId: rl(ref('Create topic')) },
-    },
+    step('Create topic', 'topics', 'create', {
+      topicName: 'Webhook topic',
+      topicDefaultSubscription: 'opt_in',
+      topicCreateOptions: {},
+    }),
+    step('Update topic', 'topics', 'update', {
+      topicId: rl(ref('Create topic')),
+      topicUpdateFields: { name: 'Webhook topic renamed' },
+    }),
+    step('Delete topic', 'topics', 'delete', {
+      topicId: rl(ref('Create topic')),
+    }),
     webhookStep('List events', 'listEvents', {
       webhookId,
       returnAll: false,
@@ -92,7 +78,7 @@ export default {
           {
             id: EVENT_ID,
             type: 'topic.deleted',
-            created_at: AT,
+            created_at: CLOCK_START,
             status: 'attempting',
           },
           { id: EVENT_ID, type: 'topic.updated', status: 'attempting' },
@@ -113,19 +99,19 @@ export default {
           object: 'webhook_event',
           id: EVENT,
           type: 'topic.deleted',
-          created_at: AT,
+          created_at: CLOCK_START,
           ...NOT_REACHED,
           payload: {
             type: 'topic.deleted',
-            created_at: AT,
+            created_at: CLOCK_START,
             data: {
               id: TOPIC,
               name: 'Webhook topic renamed',
               description: null,
               default_subscription: 'opt_in',
               deleted: true,
-              created_at: AT,
-              updated_at: AT,
+              created_at: CLOCK_START,
+              updated_at: CLOCK_START,
             },
           },
         },
@@ -136,7 +122,7 @@ export default {
             id: /^atmpt_[0-9A-Za-z]{27}$/,
             http_status_code: 0,
             response: /only delivers to loopback endpoints/,
-            sent_at: AT,
+            sent_at: CLOCK_START,
           },
         ],
       },
@@ -144,7 +130,7 @@ export default {
       // The replay is one more attempt, newest first.
       'List attempts after replay': {
         json: [
-          { id: /^atmpt_/, http_status_code: 0, sent_at: AT },
+          { id: /^atmpt_/, http_status_code: 0, sent_at: CLOCK_START },
           { id: fromStep('List event attempts'), http_status_code: 0 },
         ],
       },

@@ -1,4 +1,4 @@
-import { any, fromStep, ref, rl } from '../_helpers.mjs';
+import { any, fromStep, ref, rl, step } from '../_helpers.mjs';
 
 const stringId = rl(ref('Create string property'));
 const numberId = rl(ref('Create number property'));
@@ -8,123 +8,64 @@ const NUMBER = fromStep('Create number property');
 export default {
   name: 'contact properties: typed fallbacks, update, list, delete',
   steps: [
-    {
-      name: 'Create string property',
-      resource: 'contactProperties',
-      operation: 'create',
-      params: {
-        contactPropertyKey: 'str',
-        contactPropertyType: 'string',
-        contactPropertyFallbackValue: 'orig',
-      },
-    },
-    {
-      name: 'Create number property',
-      resource: 'contactProperties',
-      operation: 'create',
-      params: {
-        contactPropertyKey: 'num',
-        contactPropertyType: 'number',
-        contactPropertyFallbackValue: '5',
-      },
-    },
-    {
-      name: 'Get string property',
-      resource: 'contactProperties',
-      operation: 'get',
-      params: { contactPropertyId: stringId },
-    },
-    {
-      name: 'Get number property',
-      resource: 'contactProperties',
-      operation: 'get',
-      params: { contactPropertyId: numberId },
-    },
-    {
-      name: 'Update string property',
-      resource: 'contactProperties',
-      operation: 'update',
-      params: {
-        contactPropertyId: stringId,
-        contactPropertyUpdateFields: { fallbackValue: 'changed' },
-      },
-    },
-    {
-      name: 'Get string after update',
-      resource: 'contactProperties',
-      operation: 'get',
-      params: { contactPropertyId: stringId },
-    },
-    {
-      name: 'Update number property',
-      resource: 'contactProperties',
-      operation: 'update',
-      params: {
-        contactPropertyId: numberId,
-        contactPropertyUpdateFields: { fallbackValue: '42' },
-      },
-    },
-    {
-      name: 'Get number after update',
-      resource: 'contactProperties',
-      operation: 'get',
-      params: { contactPropertyId: numberId },
-    },
-    {
-      name: 'List all properties',
-      resource: 'contactProperties',
-      operation: 'list',
-      params: { returnAll: true },
-    },
-    {
-      name: 'List 1 property',
-      resource: 'contactProperties',
-      operation: 'list',
-      params: { returnAll: false, limit: 1 },
-    },
-    {
-      name: 'Create with bad number fallback',
-      resource: 'contactProperties',
-      operation: 'create',
-      params: {
-        contactPropertyKey: 'bad',
-        contactPropertyType: 'number',
-        contactPropertyFallbackValue: 'abc',
-      },
-    },
-    {
-      name: 'Create with invalid key',
-      resource: 'contactProperties',
-      operation: 'create',
-      params: {
-        contactPropertyKey: 'has spaces',
-        contactPropertyType: 'string',
-      },
-    },
-    {
-      name: 'Get missing property',
-      resource: 'contactProperties',
-      operation: 'get',
-      params: { contactPropertyId: rl('00000000-0000-0000-0000-000000000000') },
-    },
-    {
-      name: 'Delete string property',
-      resource: 'contactProperties',
-      operation: 'delete',
-      params: { contactPropertyId: stringId },
-    },
-    {
-      name: 'Delete number property',
-      resource: 'contactProperties',
-      operation: 'delete',
-      params: { contactPropertyId: numberId },
-    },
-    {
-      name: 'Get deleted property',
-      resource: 'contactProperties',
-      operation: 'get',
-      params: { contactPropertyId: stringId },
-    },
+    step('Create string property', 'contactProperties', 'create', {
+      contactPropertyKey: 'str',
+      contactPropertyType: 'string',
+      contactPropertyFallbackValue: 'orig',
+    }),
+    step('Create number property', 'contactProperties', 'create', {
+      contactPropertyKey: 'num',
+      contactPropertyType: 'number',
+      contactPropertyFallbackValue: '5',
+    }),
+    step('Get string property', 'contactProperties', 'get', {
+      contactPropertyId: stringId,
+    }),
+    step('Get number property', 'contactProperties', 'get', {
+      contactPropertyId: numberId,
+    }),
+    step('Update string property', 'contactProperties', 'update', {
+      contactPropertyId: stringId,
+      contactPropertyUpdateFields: { fallbackValue: 'changed' },
+    }),
+    step('Get string after update', 'contactProperties', 'get', {
+      contactPropertyId: stringId,
+    }),
+    step('Update number property', 'contactProperties', 'update', {
+      contactPropertyId: numberId,
+      contactPropertyUpdateFields: { fallbackValue: '42' },
+    }),
+    step('Get number after update', 'contactProperties', 'get', {
+      contactPropertyId: numberId,
+    }),
+    step('List all properties', 'contactProperties', 'list', {
+      returnAll: true,
+    }),
+    step('List 1 property', 'contactProperties', 'list', {
+      returnAll: false,
+      limit: 1,
+    }),
+    step('Create with bad number fallback', 'contactProperties', 'create', {
+      contactPropertyKey: 'bad',
+      contactPropertyType: 'number',
+      contactPropertyFallbackValue: 'abc',
+    }),
+    step('Create with invalid key', 'contactProperties', 'create', {
+      contactPropertyKey: 'has spaces',
+      contactPropertyType: 'string',
+    }),
+    step('Get missing property', 'contactProperties', 'get', {
+      contactPropertyId: rl('00000000-0000-0000-0000-000000000000'),
+    }),
+    step('Delete string property', 'contactProperties', 'delete', {
+      contactPropertyId: stringId,
+    }),
+    step('Delete number property', 'contactProperties', 'delete', {
+      contactPropertyId: numberId,
+    }),
+    step('Get deleted property', 'contactProperties', 'get', {
+      contactPropertyId: stringId,
+    }),
   ],
   expect: {
     steps: {

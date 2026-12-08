@@ -1,9 +1,8 @@
+import { ADA_CONTACT, READERS_SEGMENT } from '../_helpers.mjs';
 import { FROM, listClickedLinks, listRecipients } from './_common.mjs';
 
-const SEGMENT = '5e900000-0000-4000-8000-000000000001';
 const SENT = 'b0000000-0000-4000-8000-000000000001';
 const DRAFT = 'b0000000-0000-4000-8000-000000000002';
-const ADA = 'c0000000-0000-4000-8000-00000000000a';
 const BOB = 'c0000000-0000-4000-8000-00000000000b';
 const SALE = 'https://example.com/sale';
 const FAQ = 'https://example.com/faq';
@@ -11,9 +10,9 @@ const FAQ = 'https://example.com/faq';
 export default {
   name: 'broadcasts: recipients by type, email and bounce type, limits, and clicked links',
   setup: {
-    segments: [{ id: SEGMENT, name: 'Readers' }],
+    segments: [{ id: READERS_SEGMENT, name: 'Readers' }],
     contacts: [
-      { id: ADA, email: 'ada@example.com', segments: ['Readers'] },
+      { id: ADA_CONTACT, email: 'ada@example.com', segments: ['Readers'] },
       { id: BOB, email: 'bob@example.com', segments: ['Readers'] },
     ],
     broadcasts: [
@@ -87,7 +86,7 @@ export default {
     steps: {
       'List delivered': {
         json: [
-          { contact_id: ADA, email: 'ada@example.com' },
+          { contact_id: ADA_CONTACT, email: 'ada@example.com' },
           { contact_id: BOB, email: 'bob@example.com' },
           { contact_id: null, email: 'carol@example.org' },
         ],
@@ -96,7 +95,7 @@ export default {
         json: [{ email: 'ada@example.com' }, { email: 'bob@example.com' }],
       },
       'List opened': {
-        json: [{ contact_id: ADA, email: 'ada@example.com', count: 4 }],
+        json: [{ contact_id: ADA_CONTACT, email: 'ada@example.com', count: 4 }],
       },
       'List clicked': {
         json: [

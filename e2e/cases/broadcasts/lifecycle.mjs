@@ -6,6 +6,7 @@ import {
   fromStep,
   MISSING_ID,
   ref,
+  step,
 } from '../_helpers.mjs';
 import {
   createBroadcast,
@@ -25,24 +26,14 @@ const IN_3_DAYS = '2026-01-18T10:00:00.000Z';
 export default {
   name: 'broadcasts: create, get, update, list, duplicate, schedule, cancel, empty recipient lists, delete',
   steps: [
-    {
-      name: 'Create segment',
-      resource: 'segments',
-      operation: 'create',
-      params: { segmentName: 'broadcasts' },
-    },
-    {
-      name: 'Create contact',
-      resource: 'contacts',
-      operation: 'create',
-      params: {
-        email: 'delivered+broadcast@resend.dev',
-        contactCreateFields: {
-          firstName: 'Ada',
-          segments: { segments: [{ id: segment }] },
-        },
+    step('Create segment', 'segments', 'create', { segmentName: 'broadcasts' }),
+    step('Create contact', 'contacts', 'create', {
+      email: 'delivered+broadcast@resend.dev',
+      contactCreateFields: {
+        firstName: 'Ada',
+        segments: { segments: [{ id: segment }] },
       },
-    },
+    }),
     createBroadcast('Create broadcast', segment, {
       broadcastSubject: 'broadcast subject',
       broadcastHtml:
@@ -66,12 +57,7 @@ export default {
       },
     }),
     onBroadcast('Get updated broadcast', 'get', broadcast),
-    {
-      name: 'List broadcasts',
-      resource: 'broadcasts',
-      operation: 'list',
-      params: {},
-    },
+    step('List broadcasts', 'broadcasts', 'list', {}),
     onBroadcast('Duplicate broadcast', 'duplicate', broadcast),
     onBroadcast('Get duplicate broadcast', 'get', ref('Duplicate broadcast')),
     onBroadcast('Schedule broadcast', 'send', broadcast, {

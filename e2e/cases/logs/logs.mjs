@@ -1,51 +1,26 @@
-import { any, fromStep, MISSING_ID } from '../_helpers.mjs';
+import { any, fromStep, MISSING_ID, step } from '../_helpers.mjs';
 
 export default {
   name: 'logs: every request is logged, newest first, with its bodies',
   steps: [
-    {
-      name: 'Send marker',
-      resource: 'email',
-      operation: 'send',
-      params: {
-        from: 'n8n e2e <me@example.com>',
-        to: 'delivered@resend.dev',
-        subject: 'logs marker',
-        html: '<p>logs</p>',
-        additionalOptions: {
-          headers: {
-            headers: [{ name: 'X-Entity-Ref-ID', value: 'logs-marker' }],
-          },
+    step('Send marker', 'email', 'send', {
+      from: 'n8n e2e <me@example.com>',
+      to: 'delivered@resend.dev',
+      subject: 'logs marker',
+      html: '<p>logs</p>',
+      additionalOptions: {
+        headers: {
+          headers: [{ name: 'X-Entity-Ref-ID', value: 'logs-marker' }],
         },
       },
-    },
-    {
-      name: 'List logs',
-      resource: 'logs',
-      operation: 'list',
-      params: { returnAll: false, limit: 10 },
-    },
-    {
-      name: 'Get log',
-      resource: 'logs',
-      operation: 'retrieve',
-      params: {
-        logId:
-          "={{ $('List logs').all().find((i) => i.json.endpoint === '/emails' && i.json.method === 'POST')?.json.id }}",
-      },
-    },
-    {
-      name: 'Get log missing',
-      resource: 'logs',
-      operation: 'retrieve',
-      params: { logId: MISSING_ID },
-    },
-    {
-      name: 'List newest logs',
-      resource: 'logs',
-      operation: 'list',
-      params: { returnAll: false, limit: 3 },
-    },
+    }),
+    step('List logs', 'logs', 'list', { returnAll: false, limit: 10 }),
+    step('Get log', 'logs', 'retrieve', {
+      logId:
+        "={{ $('List logs').all().find((i) => i.json.endpoint === '/emails' && i.json.method === 'POST')?.json.id }}",
+    }),
+    step('Get log missing', 'logs', 'retrieve', { logId: MISSING_ID }),
+    step('List newest logs', 'logs', 'list', { returnAll: false, limit: 3 }),
   ],
   expect: {
     steps: {

@@ -1,15 +1,11 @@
 /**
  * Shared parts of the domain cases. Files starting with `_` are not cases.
  */
-import { rl } from '../_helpers.mjs';
+import { rl, step } from '../_helpers.mjs';
 
 /** A Domain step running `operation` with `params`. */
-export const domainStep = (name, operation, params = {}) => ({
-  name,
-  resource: 'domains',
-  operation,
-  params,
-});
+export const domainStep = (name, operation, params = {}) =>
+  step(name, 'domains', operation, params);
 
 /** A Domain step on the domain `id` (a value or an expression). */
 export const onDomain = (name, operation, id, params = {}) =>
@@ -23,17 +19,13 @@ export const sendingRecords = (status, returnPath = 'send') => [
 ];
 
 /** An email Send step from `me@<domain>` to `delivered@resend.dev`. */
-export const sendFrom = (name, domain) => ({
-  name,
-  resource: 'email',
-  operation: 'send',
-  params: {
+export const sendFrom = (name, domain) =>
+  step(name, 'email', 'send', {
     from: `n8n e2e <me@${domain}>`,
     to: 'delivered@resend.dev',
     subject: name,
     html: '<p>x</p>',
-  },
-});
+  });
 
 /**
  * The account's events about domain `name`, oldest first, as

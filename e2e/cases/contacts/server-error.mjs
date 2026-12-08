@@ -1,14 +1,8 @@
+import { step } from '../_helpers.mjs';
 export default {
   name: 'contacts: a 500 from Resend fails the step once, without a retry',
   faults: [{ match: 'GET /contacts', status: 500 }],
-  steps: [
-    {
-      name: 'List contacts',
-      resource: 'contacts',
-      operation: 'list',
-      params: { returnAll: true },
-    },
-  ],
+  steps: [step('List contacts', 'contacts', 'list', { returnAll: true })],
   expect: {
     steps: {
       'List contacts': {

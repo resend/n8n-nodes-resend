@@ -1,17 +1,13 @@
+import { step } from '../_helpers.mjs';
 export default {
   name: 'contacts: updating by an unknown email is a 404',
   setup: { contacts: [{ email: 'someone@example.com' }] },
   steps: [
-    {
-      name: 'Update missing',
-      resource: 'contacts',
-      operation: 'update',
-      params: {
-        updateBy: 'email',
-        contactEmail: 'nobody@example.com',
-        contactUpdateFields: { firstName: 'Nobody' },
-      },
-    },
+    step('Update missing', 'contacts', 'update', {
+      updateBy: 'email',
+      contactEmail: 'nobody@example.com',
+      contactUpdateFields: { firstName: 'Nobody' },
+    }),
   ],
   expect: {
     steps: {

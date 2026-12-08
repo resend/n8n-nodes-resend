@@ -1,22 +1,18 @@
 import assert from 'node:assert/strict';
-import { any, fromStep, rl } from '../_helpers.mjs';
+import { any, fromStep, rl, step } from '../_helpers.mjs';
 
 const INBOX = 'support@example.com';
 const INVOICE = 'a1000000-0000-4000-8000-000000000001';
 const SPAM = 'a1000000-0000-4000-8000-000000000002';
 const ASK_AGAIN = 'e1000000-0000-4000-8000-000000000002';
 const inboxId = rl(INBOX);
-const search = (name, query, filters = {}) => ({
-  name,
-  resource: 'inboxThreads',
-  operation: 'search',
-  params: {
+const search = (name, query, filters = {}) =>
+  step(name, 'inboxThreads', 'search', {
     inboxId,
     inboxThreadSearchQuery: query,
     returnAll: true,
     inboxThreadSearchFilters: filters,
-  },
-});
+  });
 
 export default {
   name: 'inbox threads: search received mail, reply to its Reply-To',
@@ -53,27 +49,17 @@ export default {
     // The words must appear in one email: subject, body, people, files.
     search('Search phrase', '"late fee" order.pdf'),
     search('Search spam', 'zebra', { folders: ['spam'] }),
-    {
-      name: 'Reply',
-      resource: 'inboxThreads',
-      operation: 'reply',
-      params: {
-        inboxId,
-        inboxThreadId: INVOICE,
-        inboxEmailId: ASK_AGAIN,
-        text: 'Here it is again.',
-      },
-    },
-    {
-      name: 'Get reply',
-      resource: 'inboxThreads',
-      operation: 'getEmail',
-      params: {
-        inboxId,
-        inboxThreadId: INVOICE,
-        inboxEmailId: '={{ $json.id }}',
-      },
-    },
+    step('Reply', 'inboxThreads', 'reply', {
+      inboxId,
+      inboxThreadId: INVOICE,
+      inboxEmailId: ASK_AGAIN,
+      text: 'Here it is again.',
+    }),
+    step('Get reply', 'inboxThreads', 'getEmail', {
+      inboxId,
+      inboxThreadId: INVOICE,
+      inboxEmailId: '={{ $json.id }}',
+    }),
     { name: 'Get usage', resource: 'account', operation: 'getUsage' },
   ],
   expect: {
