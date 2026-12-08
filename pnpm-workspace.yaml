@@ -13,3 +13,6 @@ permissions:
 
 overrides:
   qs: 6.16.1
+
+patchedDependencies:
+  '@n8n/scan-community-package@1.6.0': patches/@n8n__scan-community-package@1.6.0.patch

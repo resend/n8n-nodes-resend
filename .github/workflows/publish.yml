@@ -56,7 +56,7 @@ jobs:
       # If the wait times out, the upload was still accepted, and re-running
       # this job would fail because the version already exists. Don't re-run
       # it. Once the version is on npm, run the scan below by hand:
-      #   pnpm dlx @n8n/scan-community-package@1.5.0 n8n-nodes-resend@<version>
+      #   pnpm dlx @n8n/scan-community-package@1.6.0 n8n-nodes-resend@<version>
       - name: Publish to npm with provenance
         run: pnpm publish --provenance --no-git-checks --publish-wait-timeout 2400000
 
@@ -67,4 +67,4 @@ jobs:
       - name: Scan the published package (provenance and source checks)
         run: |
           version="$(node -p "require('./package.json').version")"
-          pnpm dlx @n8n/scan-community-package@1.5.0 "n8n-nodes-resend@${version}"
+          pnpm dlx @n8n/scan-community-package@1.6.0 "n8n-nodes-resend@${version}"

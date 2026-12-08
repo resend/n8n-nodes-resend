@@ -1,0 +1,15 @@
+diff --git a/dist/scanner.js b/dist/scanner.js
+index d0972472cc41c5741b0059af26a94fa4bd181113..11b1d87642e99637fc5068ae01db5930e68d20cb 100644
+--- a/dist/scanner.js
++++ b/dist/scanner.js
+@@ -469,7 +469,9 @@ const listPublishedFiles = (packageDir) => {
+     if (npmResult.status !== 0) {
+         throw new Error(`Could not list the package files: ${npmResult.stderr.trim()}`);
+     }
+-    const packResults = JSON.parse(npmResult.stdout);
++    const parsed = JSON.parse(npmResult.stdout);
++    // npm 11 prints an array of pack results; npm 12 prints an object keyed by package name.
++    const packResults = Array.isArray(parsed) ? parsed : Object.values(parsed);
+     return packResults.flatMap((packResult) => packResult.files.map((file) => file.path));
+ };
+ /**

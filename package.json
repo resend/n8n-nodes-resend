@@ -37,7 +37,7 @@
     "lint": "biome check",
     "lint:fix": "biome check --write",
     "lint:n8n": "n8n-node lint",
-    "scan": "pnpm dlx @n8n/scan-community-package@1.5.0 .",
+    "scan": "scan-community-package .",
     "prepublishOnly": "pnpm run build && pnpm run lint && pnpm run test && pnpm run scan",
     "test": "vitest run",
     "spec:update": "node scripts/spec-update.mjs",
@@ -68,6 +68,7 @@
   "devDependencies": {
     "@biomejs/biome": "~2.6.10",
     "@n8n/node-cli": "^1.6.0",
+    "@n8n/scan-community-package": "1.6.0",
     "@resvg/resvg-js": "^2.6.2",
     "@types/node": "^26.6.11",
     "ajv": "^8.20.0",
