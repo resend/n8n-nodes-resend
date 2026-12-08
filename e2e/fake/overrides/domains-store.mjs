@@ -285,6 +285,23 @@ export function canSendFrom(domain, now) {
   );
 }
 
+/**
+ * Whether `domain` can take an inbox as of `now` (Resend's Create Inbox
+ * docs): its DKIM and SPF records verified, as sending needs them, and
+ * unless the inbox forwards, receiving enabled with its MX record
+ * verified or pending.
+ */
+export function canHostInbox(domain, now, { forwarding }) {
+  if (!canSendFrom(domain, now)) return false;
+  if (forwarding) return true;
+  if (domain.capabilities.receiving !== 'enabled') return false;
+  const mx = domain.records.find((r) => r.kind === 'receiving');
+  return (
+    mx !== undefined &&
+    ['verified', 'pending'].includes(statusAt(domain, mx, now))
+  );
+}
+
 // ---------- lookups and checks ----------
 
 /** The account's domain called `name`, ignoring case. */

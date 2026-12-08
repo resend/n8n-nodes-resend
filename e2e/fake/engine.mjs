@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { listOperations, loadSpec } from '../spec/load.mjs';
 import { deref } from '../spec/ref.mjs';
 import { createClock } from './clock.mjs';
-import { fakeError, notFound, validationError } from './errors.mjs';
+import { fakeError, notFound, oauthError, validationError } from './errors.mjs';
 import { fill } from './fill.mjs';
 import {
   checkFault,
@@ -35,8 +35,27 @@ import {
  * `ratelimit-*` headers.
  */
 
-/** What a `sending` key may call; everything else is `restricted_api_key`. */
-const SENDING_OPERATIONS = new Set(['POST /emails', 'POST /emails/batch']);
+/**
+ * What a `sending` key may call; everything else is `restricted_api_key`.
+ * The spec's Inboxes tag lists the inbox sends a sending key may make.
+ */
+const SENDING_OPERATIONS = new Set([
+  'POST /emails',
+  'POST /emails/batch',
+  'POST /inboxes/{inbox_id}/threads/{thread_id}/emails/{email_id}/reply',
+  'POST /inboxes/{inbox_id}/threads/{thread_id}/emails/{email_id}/forward',
+  'POST /inboxes/{inbox_id}/drafts',
+  'POST /inboxes/{inbox_id}/drafts/{draft_id}/send',
+]);
+/**
+ * Operations an OAuth client authenticates by a refresh token in its body
+ * (in the field named here), not a bearer token: the refresh token names
+ * the connection, and so the account (`authenticateByRefreshToken`).
+ */
+const REFRESH_TOKEN_FIELDS = new Map([
+  ['POST /oauth/token', 'refresh_token'],
+  ['POST /oauth/revoke', 'token'],
+]);
 /** Kinds whose last path parameter names the item itself, not a parent. */
 const ITEM_KINDS = new Set(['get', 'update', 'delete', 'link', 'unlink']);
 const COMPOSITION_RULES = new Set(['oneOf', 'anyOf', 'allOf']);
@@ -238,6 +257,11 @@ export function createFake({
   const validator = createValidator(theSpec);
   const newId = () => randomUUID();
   const keys = new Map();
+  /**
+   * OAuth refresh tokens: `{ accessToken, entry, clientId }`, the key they
+   * go with and the OAuth client they were issued to.
+   */
+  const refreshTokens = new Map();
   const accounts = new Map();
   /** The rate window of requests that never reach an account. */
   const anonymousWindow = createRateWindow();
@@ -280,6 +304,7 @@ export function createFake({
     createAccount,
     registerKey,
     authenticate,
+    findRefreshToken,
     handle,
     settle,
     whenDelivered,
@@ -312,6 +337,14 @@ export function createFake({
         faults: [...(setup.faults ?? [])],
       },
       counters: { emailsSent: 0 },
+      /**
+       * The case's OAuth connection: one grant, whose tokens are every
+       * `kind: 'oauth'` key of the account (an `oAuth2` case has one per
+       * step). Revoking it (`POST /oauth/revoke`, as Disconnect does) sets
+       * `revokedAt` (ISO), and every one of its tokens then gets a 401;
+       * API keys keep working.
+       */
+      oauth: { revokedAt: null },
       outbox: [],
       events: [],
       /**
@@ -331,9 +364,16 @@ export function createFake({
     return account;
   }
 
+  /**
+   * Lets `key` into `account`, its requests recorded under `step`. A
+   * `kind: 'oauth'` key is an OAuth access token of the account's
+   * connection (`account.oauth`); its `refreshToken`, if given, is what
+   * the OAuth client `clientId` refreshes it and revokes the connection
+   * with.
+   */
   function registerKey(
     key,
-    { account, step, scope = 'full', kind = 'apiKey' },
+    { account, step, scope = 'full', kind = 'apiKey', refreshToken, clientId },
   ) {
     if (!account || accounts.get(account.id) !== account) {
       throw new Error('registerKey needs an account from this fake');
@@ -344,15 +384,39 @@ export function createFake({
     if (!['apiKey', 'oauth'].includes(kind)) {
       throw new Error(`Unknown key kind "${kind}"`);
     }
+    if (refreshToken !== undefined && kind !== 'oauth') {
+      throw new Error('Only an oauth key has a refresh token');
+    }
+    if ((refreshToken === undefined) !== (clientId === undefined)) {
+      throw new Error('A refresh token and its clientId go together');
+    }
     if (keys.has(key)) {
       throw new Error(`Key ${maskKey(key)} is already registered`);
     }
-    keys.set(key, { account, step, scope, kind });
+    if (refreshToken !== undefined && refreshTokens.has(refreshToken)) {
+      throw new Error(`Refresh token ${maskKey(refreshToken)} is taken`);
+    }
+    const entry = { account, step, scope, kind };
+    keys.set(key, entry);
+    if (refreshToken !== undefined) {
+      refreshTokens.set(refreshToken, { accessToken: key, entry, clientId });
+    }
+  }
+
+  /**
+   * The access token, key entry and OAuth client a refresh token goes with
+   * (`{ accessToken, entry, clientId }`), or undefined for a token never
+   * issued.
+   */
+  function findRefreshToken(token) {
+    return typeof token === 'string' ? refreshTokens.get(token) : undefined;
   }
 
   /**
    * Resolves an authorization header to `{ token, entry }`, where `entry` is
-   * `{ account, step, scope, kind }`, or to `{ token?, error }`.
+   * `{ account, step, scope, kind }`, or to `{ token?, entry?, error }`:
+   * a token of a revoked OAuth connection keeps its `entry`, so its
+   * request still counts as its account's and step's.
    */
   function authenticate(header) {
     const token = /^Bearer\s+(\S+)\s*$/i.exec(header ?? '')?.[1];
@@ -372,7 +436,44 @@ export function createFake({
         error: fakeError(403, 'invalid_api_key', 'API key is invalid'),
       };
     }
+    if (entry.kind === 'oauth' && entry.account.oauth.revokedAt !== null) {
+      // unverified: Resend's answer to an access token whose grant was
+      // revoked. A 401, as for an expired one (n8n refreshes an OAuth2
+      // token on a 401), with the name and message the errors page gives
+      // a 401 for a key that isn't active.
+      return {
+        token,
+        entry,
+        error: fakeError(401, 'validation_error', 'API key is invalid'),
+      };
+    }
     return { token, entry };
+  }
+
+  /**
+   * Authenticates a request by the refresh token in its body
+   * (`REFRESH_TOKEN_FIELDS`): `{ token, entry }` of the access token it
+   * goes with, as `authenticate` answers. A token never issued is the
+   * token endpoint's OAuth `invalid_grant`. At the revoke endpoint it is
+   * nothing to revoke, which Resend answers 200 (RFC 7009): the bearer
+   * token, if any, then names the account.
+   */
+  function authenticateByRefreshToken(operationKey, body, header) {
+    const field = REFRESH_TOKEN_FIELDS.get(operationKey);
+    const found = findRefreshToken(isObject(body) ? body[field] : null);
+    if (found) return { token: found.accessToken, entry: found.entry };
+    if (operationKey === 'POST /oauth/revoke') {
+      // unverified: Resend needs no bearer token here; the fake needs one
+      // to know whose request an unknown token's is.
+      return authenticate(header);
+    }
+    return {
+      error: oauthError(
+        400,
+        'invalid_grant',
+        'The refresh token is invalid, expired or revoked.',
+      ),
+    };
   }
 
   const fillCtx = (account) => ({ spec: theSpec, clock: account.clock, newId });
@@ -555,20 +656,37 @@ export function createFake({
   }
 
   async function pipeline(req, record) {
-    const auth = authenticate(req.headers.authorization);
-    if (auth.token) record.key = maskKey(auth.token);
-    if (auth.error) return auth.error;
-    const { entry } = auth;
-    const { account } = entry;
-    record.accountId = account.id;
-    record.step = entry.step;
-    /** When the account got the request: a log's `created_at`. */
-    record.at = account.clock.iso();
-
     const matched = matchRoute(routes, req.method, record.path);
+    record.operationKey = matched?.route.key;
+    const contentType = req.headers['content-type'];
+    const byRefreshToken = REFRESH_TOKEN_FIELDS.has(matched?.route.key);
+    const parsed = byRefreshToken
+      ? await parseBody(req.body, contentType)
+      : undefined;
+    const auth = byRefreshToken
+      ? authenticateByRefreshToken(
+          matched.route.key,
+          parsed.body,
+          req.headers.authorization,
+        )
+      : authenticate(req.headers.authorization);
+    if (auth.token) record.key = maskKey(auth.token);
+    const { entry } = auth;
+    if (entry) {
+      record.accountId = entry.account.id;
+      record.step = entry.step;
+      /** When the account got the request: a log's `created_at`. */
+      record.at = entry.account.clock.iso();
+    }
+    if (auth.error) {
+      // Seen by the account (its case), but not in its logs.
+      record.authFailed = true;
+      return auth.error;
+    }
+    const { account } = entry;
+
     if (!matched) return notFound('Route not found');
     const { route, params } = matched;
-    record.operationKey = route.key;
     if (entry.scope === 'sending' && !SENDING_OPERATIONS.has(route.key)) {
       return fakeError(
         401,
@@ -577,15 +695,15 @@ export function createFake({
       );
     }
 
-    const contentType = req.headers['content-type'];
-    const parsed = await parseBody(req.body, contentType);
-    if (parsed.error) return validationError(parsed.error);
-    record.body = parsed.body;
+    const { body, error: bodyError } =
+      parsed ?? (await parseBody(req.body, contentType));
+    if (bodyError) return validationError(bodyError);
+    record.body = body;
 
     const requestViolations = validator.validateRequest(route.operation, {
       pathParams: params,
       query: record.query,
-      body: parsed.body,
+      body,
       contentType,
     });
     record.violations.push(...requestViolations);
@@ -601,7 +719,7 @@ export function createFake({
       route,
       params,
       query: record.query,
-      body: parsed.body,
+      body,
       headers: req.headers,
       record,
       clock: account.clock,

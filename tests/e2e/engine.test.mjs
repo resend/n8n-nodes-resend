@@ -279,12 +279,13 @@ describe('validation', () => {
         authorization: 'Bearer re_full_0001',
         'content-type': 'application/x-www-form-urlencoded',
       },
-      body: Buffer.from('token=abc&token_type_hint=access_token'),
+      body: Buffer.from('client_id=c&token=abc&token_type_hint=refresh_token'),
     });
     expect(res.status).toBe(200);
     expect(fake.records.at(-1).body).toEqual({
+      client_id: 'c',
       token: 'abc',
-      token_type_hint: 'access_token',
+      token_type_hint: 'refresh_token',
     });
   });
 

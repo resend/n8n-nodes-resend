@@ -5,7 +5,11 @@ import * as contacts from './contacts.mjs';
 import * as domains from './domains.mjs';
 import * as emails from './emails.mjs';
 import * as events from './events.mjs';
+import * as inboxDrafts from './inbox-drafts.mjs';
+import * as inboxThreads from './inbox-threads.mjs';
+import * as inboxes from './inboxes.mjs';
 import * as logs from './logs.mjs';
+import * as oauth from './oauth.mjs';
 import * as receiving from './receiving.mjs';
 import * as templates from './templates.mjs';
 import * as usage from './usage.mjs';
@@ -16,7 +20,8 @@ import * as webhooks from './webhooks.mjs';
  * in the spec) and may export `seed(account, setup, { newId, spec })`,
  * which fills a new account from its case's `setup`, with `setupKeys`, the
  * `setup` keys that seed handles (see `Setup` in store.mjs). Seeds run in
- * this order: broadcasts name the segments and topics contacts seeds.
+ * this order: broadcasts name the segments and topics contacts seeds, and
+ * inbox threads make their inboxes on the domains domains seeds.
  */
 const AREAS = {
   contacts,
@@ -30,6 +35,10 @@ const AREAS = {
   events,
   automations,
   webhooks,
+  inboxes,
+  inboxThreads,
+  inboxDrafts,
+  oauth,
 };
 
 /**

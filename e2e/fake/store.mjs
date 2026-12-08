@@ -96,6 +96,34 @@
  *   subscribed webhook, but only to loopback endpoints (`localhost`,
  *   127.0.0.0/8, `[::1]`); any other gets a failed attempt and no
  *   connection.
+ * @property {Array<{ id?: string, inbox: string, subject?: string | null,
+ *   folder?: 'inbox' | 'archive' | 'spam' | 'sent' | 'trash',
+ *   emails: Array<{ id?: string, direction?: 'inbound' | 'outbound',
+ *   from?: string, to?: string | string[], cc?: string | string[],
+ *   bcc?: string | string[], reply_to?: string | string[],
+ *   subject?: string, html?: string, text?: string, read?: boolean,
+ *   received_at?: string, message_id?: string, attachments?: Array<{
+ *   id?: string, filename: string, size?: number,
+ *   content_type?: string }> }> }>} [threads] Inbox threads, emails
+ *   oldest first. `inbox` is an address: its inbox is made (forwarding,
+ *   named after its address) unless there is one, on a domain the
+ *   account has. `subject` defaults to the first email's; `folder` to
+ *   `sent` when every email is outbound, else `inbox`. An email is
+ *   `inbound` by default, from `sender@example.org` to the inbox and
+ *   unread; an `outbound` one is from the inbox to
+ *   `delivered@resend.dev` and read. Its `subject` defaults to the
+ *   thread's and `received_at` to a second after the email listed before
+ *   it, any thread's, the last one listed a second before the clock's
+ *   start. A received email has no `bcc`.
+ * @property {Array<{ id?: string, client_id?: string,
+ *   client?: { name?: string, logo_uri?: string | null },
+ *   scopes?: string[], resource?: string | null, created_at?: string,
+ *   revoked_at?: string, revoked_reason?: string }>} [oauthGrants] The
+ *   team's OAuth grants (`GET /oauth/grants`), listed newest first.
+ *   `scopes` defaults to `emails:send` and `full_access`; a grant with
+ *   `revoked_at` is revoked, `revoked_reason` defaulting to
+ *   `revoked_from_api`. An `oAuth2` case's own connection is not one of
+ *   them.
  */
 
 /** The `Setup` keys `createAccount` handles itself; areas seed the rest. */

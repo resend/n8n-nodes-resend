@@ -4,8 +4,9 @@ import { isObject, listReply, reply } from './contacts-store.mjs';
 /**
  * The logs area: every request the fake answered for the account, from
  * `fake.records`, newest first. A request shows once answered, so a list
- * never shows itself. Requests that failed authentication have no account
- * and `/__fake/*` requests are never recorded, so neither is logged.
+ * never shows itself. Requests that failed authentication (`authFailed`,
+ * such as one with a revoked OAuth token) and `/__fake/*` requests, which
+ * are never recorded, are not logged.
  */
 
 /** The account's answered requests, oldest first. */
@@ -14,7 +15,9 @@ import { isObject, listReply, reply } from './contacts-store.mjs';
 const logsOf = (ctx) =>
   ctx.fake.records.filter(
     (record) =>
-      record.accountId === ctx.account.id && record.status !== undefined,
+      record.accountId === ctx.account.id &&
+      record.status !== undefined &&
+      !record.authFailed,
   );
 
 const summary = (record) => ({

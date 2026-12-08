@@ -248,6 +248,40 @@ describe('checkCase', () => {
     expect(failures.map((f) => f.kind)).toEqual(['invariant']);
   });
 
+  it("leaves n8n's own token refresh out of the user agent check", async () => {
+    const refresh = record({
+      method: 'POST',
+      path: '/oauth/token',
+      operationKey: 'POST /oauth/token',
+      headers: { 'user-agent': 'axios/1.0' },
+    });
+    expect(
+      await checkCase(topicCase({}), {
+        execution: okExecution(),
+        records: [record(), refresh],
+      }),
+    ).toEqual([]);
+  });
+
+  it('matches a request by the status the fake answered', async () => {
+    const records = [record({ status: 401 })];
+    const check = (status) =>
+      checkCase(
+        topicCase({
+          requests: [
+            { step: 'Get topic', method: 'GET', path: '/topics/t1', status },
+          ],
+        }),
+        { execution: okExecution(), records },
+      );
+    expect(await check(401)).toEqual([]);
+    const [failure] = await check(200);
+    expect(failure.kind).toBe('request');
+    expect(failure.diff).toEqual([
+      { path: '$.status', expected: 200, actual: 401 },
+    ]);
+  });
+
   it('reports blocked hosts the node tried to reach', async () => {
     const failures = await checkCase(topicCase({}), {
       execution: okExecution(),

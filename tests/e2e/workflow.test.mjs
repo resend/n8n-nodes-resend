@@ -3,6 +3,8 @@ import topicsCrud from '../../e2e/cases/topics/crud.mjs';
 import {
   buildCaseWorkflow,
   buildDispatcher,
+  caseCredential,
+  E2E_OAUTH_CLIENT_ID,
 } from '../../e2e/runner/workflow.mjs';
 import { Resend } from '../../nodes/Resend/Resend.node';
 
@@ -159,6 +161,61 @@ describe('buildCaseWorkflow', () => {
       { json: { rows: 1 }, binary: file },
       { json: { rows: 2 } },
     ]);
+  });
+});
+
+describe('OAuth2 cases', () => {
+  const c = {
+    name: 'oauth',
+    credential: 'oAuth2',
+    steps: [
+      { name: 'Usage', resource: 'account', operation: 'getUsage' },
+      { name: 'Wait', clock: { advance: '1m' } },
+    ],
+  };
+
+  it('signs the Resend and clock nodes in with their OAuth2 credential', () => {
+    const built = buildCaseWorkflow(c, {
+      id: 'e2eCase000000005',
+      credentialIdFor: (step) => ({ id: `id-${step}`, name: `e2e ${step}` }),
+      latestVersion,
+    });
+    const node = (name) => built.nodes.find((n) => n.name === name);
+    expect(node('Usage').parameters.authentication).toBe('oAuth2');
+    expect(node('Usage').credentials).toEqual({
+      resendOAuth2Api: { id: 'id-Usage', name: 'e2e Usage' },
+    });
+    expect(node('Wait').parameters.nodeCredentialType).toBe('resendOAuth2Api');
+    expect(node('Wait').credentials).toEqual({
+      resendOAuth2Api: { id: 'id-Wait', name: 'e2e Wait' },
+    });
+  });
+
+  it('makes a connected OAuth2 credential holding the key as its access token', () => {
+    expect(caseCredential(c, { name: 'e2e 0.0 Usage', key: 're_k' })).toEqual({
+      name: 'e2e 0.0 Usage',
+      type: 'resendOAuth2Api',
+      data: {
+        serverUrl: 'https://api.resend.com',
+        useDynamicClientRegistration: true,
+        authUrl: 'https://api.resend.com/oauth/authorize',
+        accessTokenUrl: 'https://api.resend.com/oauth/token',
+        grantType: 'pkce',
+        usePkce: true,
+        clientId: E2E_OAUTH_CLIENT_ID,
+        oauthTokenData: {
+          access_token: 're_k',
+          refresh_token: 'rt_re_k',
+          token_type: 'Bearer',
+        },
+      },
+    });
+  });
+
+  it('keeps an API key credential for any other case', () => {
+    expect(
+      caseCredential({ name: 'k', steps: [] }, { name: 'n', key: 're_k' }),
+    ).toEqual({ name: 'n', type: 'resendApi', data: { apiKey: 're_k' } });
   });
 });
 

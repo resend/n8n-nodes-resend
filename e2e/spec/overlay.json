@@ -25,17 +25,13 @@
           },
           "responses": {
             "200": {
-              "description": "Token revoked",
-              "content": {
-                "application/json": {
-                  "schema": { "type": "object" }
-                }
-              }
+              "description": "Token revoked, or nothing to revoke. The body is empty."
             }
           }
         }
       },
-      "reason": "The Disconnect operation calls POST /oauth/revoke, which the pinned spec does not document yet."
+      "reason": "The Disconnect operation calls POST /oauth/revoke, which the pinned spec does not document yet. Resend's docs: RFC 7009 revocation, always 200 with an empty body.",
+      "link": "https://resend.com/docs/api-reference/oauth/revoke"
     },
     {
       "op": "add",
@@ -43,16 +39,100 @@
       "value": {
         "type": "object",
         "properties": {
-          "client_id": { "type": "string" },
           "token": { "type": "string" },
-          "token_type_hint": {
-            "type": "string",
-            "enum": ["refresh_token", "access_token"]
-          }
+          "client_id": { "type": "string" },
+          "client_secret": { "type": "string" },
+          "client_assertion_type": { "type": "string" },
+          "client_assertion": { "type": "string" },
+          "token_type_hint": { "type": "string" }
         },
         "required": ["token"]
       },
-      "reason": "Request body for POST /oauth/revoke, as sent by the Disconnect operation (JSON with client_id, token and token_type_hint)."
+      "reason": "Request body for POST /oauth/revoke as Resend documents it: the token, the client's authentication, and a token_type_hint that may be anything (\"access_token\" fails with invalid_request).",
+      "link": "https://resend.com/docs/api-reference/oauth/revoke"
+    },
+    {
+      "op": "add",
+      "path": "/paths/~1oauth~1token",
+      "value": {
+        "post": {
+          "operationId": "oauth-token",
+          "summary": "Exchange an authorization code or a refresh token for tokens",
+          "tags": ["OAuth"],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/x-www-form-urlencoded": {
+                "schema": { "$ref": "#/components/schemas/OAuthTokenRequest" }
+              },
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/OAuthTokenRequest" }
+              }
+            }
+          },
+          "responses": {
+            "200": {
+              "description": "New tokens",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/OAuthTokenResponse"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "reason": "n8n refreshes a Resend OAuth2 credential's token at POST /oauth/token after a 401 (as after Disconnect), which the pinned spec does not document yet.",
+      "link": "https://resend.com/docs/api-reference/oauth/token"
+    },
+    {
+      "op": "add",
+      "path": "/components/schemas/OAuthTokenRequest",
+      "value": {
+        "type": "object",
+        "properties": {
+          "grant_type": {
+            "type": "string",
+            "enum": ["authorization_code", "refresh_token"]
+          },
+          "client_id": { "type": "string" },
+          "client_secret": { "type": "string" },
+          "client_assertion_type": { "type": "string" },
+          "client_assertion": { "type": "string" },
+          "code": { "type": "string" },
+          "redirect_uri": { "type": "string" },
+          "code_verifier": { "type": "string" },
+          "refresh_token": { "type": "string" },
+          "scope": { "type": "string" }
+        },
+        "required": ["grant_type"]
+      },
+      "reason": "Request body for POST /oauth/token as Resend documents it, for both grants (authorization_code with PKCE, and refresh_token).",
+      "link": "https://resend.com/docs/api-reference/oauth/token"
+    },
+    {
+      "op": "add",
+      "path": "/components/schemas/OAuthTokenResponse",
+      "value": {
+        "type": "object",
+        "required": [
+          "access_token",
+          "token_type",
+          "expires_in",
+          "refresh_token"
+        ],
+        "properties": {
+          "access_token": { "type": "string" },
+          "token_type": { "type": "string" },
+          "expires_in": { "type": "integer" },
+          "refresh_token": { "type": "string" },
+          "scope": { "type": "string" }
+        }
+      },
+      "reason": "Response of POST /oauth/token as Resend documents it.",
+      "link": "https://resend.com/docs/api-reference/oauth/token"
     },
     {
       "op": "replace",

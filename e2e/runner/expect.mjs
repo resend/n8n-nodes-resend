@@ -330,6 +330,11 @@ function pathMatches(record, path) {
 /** The mismatches of a record against an expected request's matchers. */
 async function requestDiff(record, spec, context) {
   const diff = [];
+  if (spec.status !== undefined) {
+    diff.push(
+      ...(await matchAsync(record.status, spec.status, '$.status', context)),
+    );
+  }
   if (spec.query !== undefined) {
     // A query value is text, so `fromStep` compares it as text there.
     diff.push(
@@ -608,10 +613,17 @@ function checkSpec(c, records) {
   }));
 }
 
+/**
+ * Requests n8n makes itself, not the node: its OAuth2 client refreshing a
+ * credential's token after a 401.
+ */
+const N8N_OPERATIONS = new Set(['POST /oauth/token']);
+
 function checkInvariants(records) {
   const bad = records.filter(
     (r) =>
       r.step !== CASE_CALL_STEP &&
+      !N8N_OPERATIONS.has(r.operationKey) &&
       !String(r.headers?.['user-agent'] ?? '').startsWith('n8n-nodes-resend'),
   );
   if (bad.length === 0) return [];

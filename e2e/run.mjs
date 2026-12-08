@@ -60,7 +60,10 @@ import { createServerTest, failureOf } from './runner/server.mjs';
 import {
   buildCaseWorkflow,
   buildDispatcher,
+  caseCredential,
   DISPATCH_PATH,
+  E2E_OAUTH_CLIENT_ID,
+  refreshTokenOf,
 } from './runner/workflow.mjs';
 
 const E2E = join(ROOT, 'e2e');
@@ -212,9 +215,6 @@ function prepareCase(fake, entry, ci) {
   };
   if (entry.error) return caseError(entry.error);
   const c = entry.case;
-  if (c.credential === 'oAuth2') {
-    return caseError('OAuth2 credentials are not supported by the runner yet');
-  }
   let account;
   try {
     account = fake.createAccount(accountSetup(c));
@@ -246,10 +246,25 @@ function prepareCase(fake, entry, ci) {
       },
     };
   }
+  // An `oAuth2` case's keys are OAuth access tokens, one per step so the
+  // fake can tell the steps apart, all from the case's one connection:
+  // each step's n8n credential holds its token and `refreshTokenOf` it,
+  // issued to the client the credential names.
+  const oauth = c.credential === 'oAuth2';
   const keys = new Map();
   c.steps.forEach((step, si) => {
     const key = newKey(si);
-    fake.registerKey(key, { account, step: step.name });
+    fake.registerKey(key, {
+      account,
+      step: step.name,
+      ...(oauth
+        ? {
+            kind: 'oauth',
+            refreshToken: refreshTokenOf(key),
+            clientId: E2E_OAUTH_CLIENT_ID,
+          }
+        : {}),
+    });
     keys.set(step.name, key);
   });
   return {
@@ -529,13 +544,18 @@ async function runCases(ctx) {
     const { c, ci, result } = entry;
     try {
       const names = c.steps.map((step, si) => `e2e ${ci}.${si} ${step.name}`);
+      // An OAuth2 credential goes in connected, with its tokens: n8n's
+      // internal REST API keeps `oauthTokenData` on create (it drops it on
+      // update only), so the one long-lived n8n needs no restart and no
+      // `n8n import:credentials`, which boots n8n again for seconds.
       const credentials = await Promise.all(
         c.steps.map((step, si) =>
-          rest.createCredential({
-            name: names[si],
-            type: 'resendApi',
-            data: { apiKey: entry.keys.get(step.name) },
-          }),
+          rest.createCredential(
+            caseCredential(c, {
+              name: names[si],
+              key: entry.keys.get(step.name),
+            }),
+          ),
         ),
       );
       // The workflow refers to each credential by its id and its real name.

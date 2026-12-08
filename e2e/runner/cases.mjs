@@ -309,6 +309,11 @@ export function validateCase(c, operationsAt) {
   problems.push(...validateSetup(c));
   if (kind === 'server') {
     if (typeof c.run !== 'function') problems.push('a server case needs run()');
+    if (c.credential !== undefined) {
+      problems.push(
+        'a server case makes its own credentials with t.credential(); `credential` is for workflow cases',
+      );
+    }
     if (c.steps !== undefined) {
       problems.push('a server case has no steps: its run(t) drives n8n');
     }

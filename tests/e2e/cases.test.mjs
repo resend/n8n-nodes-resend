@@ -220,6 +220,10 @@ describe('loadCases', () => {
       );
       write('no-run', "{ name: 'no run', kind: 'server' }");
       write(
+        'credential',
+        "{ name: 'credential', kind: 'server', credential: 'oAuth2', run: async () => {} }",
+      );
+      write(
         'workflow-run',
         `{ ...${JSON.stringify(valid)}, name: 'workflow run', run: async () => {} }`,
       );
@@ -237,6 +241,10 @@ describe('loadCases', () => {
         /names a step that doesn't exist: "Send"/,
       );
       expect(results['no-run.mjs'].error).toMatch(/needs run\(\)/);
+      // Its credentials are the ones run(t) makes.
+      expect(results['credential.mjs'].error).toMatch(
+        /a server case makes its own credentials/,
+      );
       expect(results['workflow-run.mjs'].error).toMatch(
         /only a server case has run\(\)/,
       );

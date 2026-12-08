@@ -27,13 +27,58 @@ export const WORKFLOW_SETTINGS = {
 /** The node name of a step's `input` Code node. */
 export const inputNodeName = (stepName) => `${stepName} input`;
 
-/** `ref` is a credential id, or `{ id, name }` to name it as n8n has it. */
-const credential = (ref) =>
-  typeof ref === 'object'
-    ? { resendApi: { id: ref.id, name: ref.name } }
-    : { resendApi: { id: ref, name: `e2e ${ref}` } };
+/** The OAuth2 client id the runner's OAuth2 credentials were issued to. */
+export const E2E_OAUTH_CLIENT_ID = '0e2e0000-0000-4000-8000-000000000001';
 
-function clockNode(step, credentialId) {
+/** The refresh token the runner pairs with an OAuth2 case's access token. */
+export const refreshTokenOf = (key) => `rt_${key}`;
+
+/** The n8n credential type of a case's steps (`credential`, default API key). */
+export const credentialTypeOf = (c) =>
+  c.credential === 'oAuth2' ? 'resendOAuth2Api' : 'resendApi';
+
+/**
+ * The n8n credential holding a step's `key`, as `POST /rest/credentials`
+ * takes it: a Resend API key, or for an `oAuth2` case a Resend OAuth2
+ * credential as n8n leaves it once connected (it registers itself as a
+ * public client, then runs the PKCE authorization code flow), holding
+ * `key` as its access token and `refreshTokenOf(key)` as its refresh
+ * token. Its URLs are Resend's, which the preload sends to the fake.
+ */
+export function caseCredential(c, { name, key }) {
+  if (credentialTypeOf(c) === 'resendApi') {
+    return { name, type: 'resendApi', data: { apiKey: key } };
+  }
+  return {
+    name,
+    type: 'resendOAuth2Api',
+    data: {
+      serverUrl: 'https://api.resend.com',
+      useDynamicClientRegistration: true,
+      authUrl: 'https://api.resend.com/oauth/authorize',
+      accessTokenUrl: 'https://api.resend.com/oauth/token',
+      grantType: 'pkce',
+      usePkce: true,
+      clientId: E2E_OAUTH_CLIENT_ID,
+      oauthTokenData: {
+        access_token: key,
+        refresh_token: refreshTokenOf(key),
+        token_type: 'Bearer',
+      },
+    },
+  };
+}
+
+/**
+ * A node's `credentials` entry of `type`: `ref` is a credential id, or
+ * `{ id, name }` to name it as n8n has it.
+ */
+const credential = (ref, type) =>
+  typeof ref === 'object'
+    ? { [type]: { id: ref.id, name: ref.name } }
+    : { [type]: { id: ref, name: `e2e ${ref}` } };
+
+function clockNode(c, step, credentialId) {
   return {
     name: step.name,
     type: 'n8n-nodes-base.httpRequest',
@@ -43,13 +88,13 @@ function clockNode(step, credentialId) {
       method: 'POST',
       url: '={{ $env.E2E_FAKE_URL }}/__fake/clock',
       authentication: 'predefinedCredentialType',
-      nodeCredentialType: 'resendApi',
+      nodeCredentialType: credentialTypeOf(c),
       sendBody: true,
       specifyBody: 'json',
       jsonBody: JSON.stringify(step.clock),
       options: {},
     },
-    credentials: credential(credentialId),
+    credentials: credential(credentialId, credentialTypeOf(c)),
     executeOnce: true,
   };
 }
@@ -76,12 +121,12 @@ function resendNode(c, step, credentialId, latestVersion) {
     type: RESEND_NODE_TYPE,
     typeVersion: step.version ?? c.nodeVersion ?? latestVersion,
     parameters: {
-      authentication: 'apiKey',
+      authentication: c.credential === 'oAuth2' ? 'oAuth2' : 'apiKey',
       resource: step.resource,
       operation: step.operation,
       ...(step.params ?? {}),
     },
-    credentials: credential(credentialId),
+    credentials: credential(credentialId, credentialTypeOf(c)),
   };
   if (step.continueOnFail !== false) node.onError = 'continueRegularOutput';
   // Without `input`, a step runs once, whatever the step before returned.
@@ -109,10 +154,10 @@ function chain(nodes) {
 
 /**
  * The workflow for a `kind: 'workflow'` case. `credentialIdFor(stepName)`
- * gives the n8n credential holding that step's key: its id, or
- * `{ id, name }` so the reference carries the credential's real name.
- * `latestVersion` is
- * the node version used when neither the step nor the case sets one.
+ * gives the n8n credential holding that step's key (`caseCredential`, of
+ * the case's `credentialTypeOf`): its id, or `{ id, name }` so the
+ * reference carries the credential's real name. `latestVersion` is the
+ * node version used when neither the step nor the case sets one.
  */
 export function buildCaseWorkflow(c, { id, credentialIdFor, latestVersion }) {
   const nodes = [
@@ -126,7 +171,7 @@ export function buildCaseWorkflow(c, { id, credentialIdFor, latestVersion }) {
   for (const step of c.steps) {
     const credentialId = credentialIdFor(step.name);
     if (step.clock) {
-      nodes.push(clockNode(step, credentialId));
+      nodes.push(clockNode(c, step, credentialId));
       continue;
     }
     if (step.input) nodes.push(inputNode(step));
