@@ -1,6 +1,6 @@
 # End-to-end tests
 
-`pnpm test:e2e` runs the node the way users run it. The built package is installed as a community node in a real, local n8n, n8n runs one workflow per test case, and every request the node makes goes to a fake Resend API on 127.0.0.1. The suite never contacts Resend: it needs no Resend account, no API key and no network.
+`pnpm test:e2e` runs the node the way users run it. The built package is installed as a community node in a real, local n8n, n8n runs one workflow per test case, and every request the node makes goes to a fake Resend API on 127.0.0.1. The suite never contacts Resend: it needs no Resend account and no API key, and after the first run downloads n8n once from npm into the cache it needs no network.
 
 The unit tests in `tests/` check what the node sends. These tests check that n8n loads and runs the node, and that its requests and outputs are right against an API that answers the way Resend's does.
 
@@ -45,15 +45,15 @@ This guide is meant to be enough to add a case without reading the runner's code
 
 ### The guarantee: it never contacts Resend
 
-The suite makes no request to Resend, or to any other host off the machine:
+The suite never contacts Resend. On the first run, when `E2E_N8N_DIR` has no n8n yet, the runner installs `n8n@2.50.8` once from the npm registry into the cache (section 2); after that, a run makes no request off the machine:
 
 - **n8n can't reach the network.** The preload `e2e/preload.mjs` is loaded into n8n (through `NODE_OPTIONS`) and into its task runner, which runs Code nodes (through a `node` shim first on `PATH`). It patches `http`, `https` and `fetch`. Requests to `api.resend.com` go to the fake over plain HTTP. Requests to loopback (`localhost`, 127.0.0.0/8, `::1`) pass. A request to any other host fails with an `E2E_BLOCKED` error before a socket opens. Below that, a guard on `net.Socket.prototype.connect` stops every other connection (`net`, `tls`, `http2`, undici) the same way. Without a loopback fake URL it fails closed, and `api.resend.com` is blocked too.
 - **No case runs without the guard.** Each n8n process that loads the preload tells the fake so. Once n8n is up, the runner waits at most 2 s for n8n's own process to have done that; without it, no case runs. Cases with `input` steps (they use Code nodes) also wait for the task runner, at most 15 s; after that they are case errors and don't run.
-- **Every blocked request is reported, and fails the run.** The preload reports each blocked request to the fake, and report.md lists them under "Blocked outbound requests". Blocked requests to n8n's own services (`n8n.io`, `*.n8n.io`, `*.n8n.cloud`) are listed as allowed. A blocked request to any other host fails the run (exit 1), and with `E2E_STRICT_HOSTS=1` n8n's own hosts fail it too. If the Resend node tries to reach any host but `api.resend.com`, its case also fails: `the node tried to reach <host> (<url>); only api.resend.com is allowed`.
+- **Every blocked request is reported, and unexpected hosts fail the run.** The preload reports each blocked request to the fake, and report.md lists them under "Blocked outbound requests". Blocked requests to n8n's own services (`n8n.io`, `*.n8n.io`, `*.n8n.cloud`) are listed as allowed unless `E2E_STRICT_HOSTS=1`. A blocked request to any other host fails the run (exit 1), and with `E2E_STRICT_HOSTS=1` n8n's own hosts fail it too. If the Resend node tries to reach any host but `api.resend.com`, its case also fails: `the node tried to reach <host> (<url>); only api.resend.com is allowed`.
 - **n8n's outbound features are off.** The runner switches off telemetry, version and news checks, templates, the community package registry, license renewal and the AI features in n8n's environment. It also drops proxy variables and any Resend credentials you have in your environment (`DROPPED` in `e2e/runner/n8n.mjs`).
 - **The fake delivers webhooks to loopback only.** It sends webhook events only to endpoints on `localhost`, 127.0.0.0/8 or `[::1]`. For any other endpoint it records a failed attempt without connecting (`http_status_code: 0`, response `fake: not delivered, the fake only delivers to loopback endpoints (<endpoint>)`) and retries on Resend's schedule, on the fake clock.
 
-The only network code in the e2e work is `pnpm spec:update`, which downloads the spec from GitHub (section 8). It is not part of the suite.
+The only network code in the e2e work is that one-time `npm install` of n8n and `pnpm spec:update`, which downloads the spec from GitHub (section 8) and is not part of the suite.
 
 ## 2. Running it
 
@@ -116,9 +116,9 @@ The runner sets `E2E_FAKE_URL` for n8n, and the integration test sets `E2E_TEST_
 
 | Code | When |
 | --- | --- |
-| 0 | Every case is `passed` or `known-issue` (in chaos mode: every case run passed), no blocked request failed the run, and the run wasn't stopped. |
-| 1 | Anything else that reaches the report: a failed case, a case error, a known issue that passes now, a case that didn't run, a blocked host, or a run stopped part way (report.md then says `Run stopped: <why>` under its summary line). |
-| 2 | The run couldn't start: a bad option, no case matching `--only`, n8n's Node isn't 24, the n8n install or the build failed, or `--rerun-failed` found no earlier run. |
+| 0 | Every case is `passed` or `known-issue` (in chaos mode: every case run passed), no blocked request failed the run, `fakeViolations` is empty, there were no unhandled rejections, and the run wasn't stopped. |
+| 1 | Anything else that reaches the report: a failed case, a case error, a known issue that passes now, a case that didn't run, a blocked request that failed the run, a fake response violation, an unhandled rejection in a case's async code (report.md lists these under "Unhandled rejections" while the run still finishes), or a run stopped part way (report.md then says `Run stopped: <why>` under its summary line). |
+| 2 | The run couldn't start: a bad option, no case matching `--only`, `--chaos` matching only server cases, n8n's Node isn't 24, the n8n install or the build failed, `--skip-build` found no `dist/`, the fake refused to start over an unknown override key, or `--rerun-failed` found no earlier run. |
 
 ### How long it takes
 
@@ -132,13 +132,13 @@ Each run writes `e2e/.runs/<run id>/`. The run id is the start time in UTC and 4
 
 | File | What |
 | --- | --- |
-| `report.md` | The report to read: the summary, each failure with the request it concerns and a diff, known issues, blocked requests, fake violations, coverage, and every case's status and time. |
+| `report.md` | The report to read: the summary, each failure with the request it concerns and a diff, known issues, blocked requests, fake violations, unhandled rejections, coverage, and every case's status and time. |
 | `report.json` | Everything in `report.md` and more, as JSON. |
 | `n8n-server.log` | n8n's own log. Look here when n8n doesn't start, or a node fails in a way the report doesn't explain. |
 | `bin/node` | The shim that runs Node 24 with the preload. |
 | `n8n/` | n8n's user folder, with the SQLite database of executions. Only with `--keep`. |
 
-While it runs, the runner logs one line per case: `PASS topics/crud.mjs (1.4 s)`, or the status in capitals, such as `FAILED` or `KNOWN-ISSUE`. When any case isn't `passed` (a known issue counts), a host was blocked or the run stopped, it then prints report.md without its case list; otherwise it prints the coverage block. It ends with the summary line and the report's path:
+While it runs, the runner logs one line per case: `PASS topics/crud.mjs (1.4 s)`, or the status in capitals, such as `FAILED` or `KNOWN-ISSUE`. When the run doesn't pass (a failing case, a blocked request failed the run, a fake response violation, an unhandled rejection or the run stopped), any case isn't `passed` (a known issue counts), or a chaos run has findings, it then prints report.md without its case list; otherwise it prints the coverage block. It ends with the summary line and the report's path:
 
 ```
 [e2e] 79 passed, 0 failed, 12 known issue (n8n 2.50.8, 47.1 s)
@@ -247,9 +247,9 @@ When no request of that step, method and path was made at all, the message is `n
 
 ### report.json
 
-The top level has `runId`, `n8n` (the version), `startedAt`, `durationMs`, `summary` (`passed`, `failed`, `knownIssue`, `fixedKnownIssue`, `caseError`, `notRun`, `blocked`), `cases`, `blockedHosts`, `preload` (which n8n processes loaded the preload, and whether the WaitTracker patch applied), `fakeViolations`, `coverage` and, after `--only` or `--rerun-failed`, `partial: true`. A stopped run has `error`, and a chaos run has `chaos`.
+The top level has `runId`, `n8n` (the version), `startedAt`, `durationMs`, `readExecutionVia` (`'sqlite'`), `summary`, `cases`, `blockedHosts`, `preload` (`main`, `taskRunner`, `waitTracker`, and `processes` with each n8n process's check-in), `fakeViolations`, `coverage` and, after `--only` or `--rerun-failed`, `partial: true`. A stopped run has `error`, a run with an unhandled promise rejection has `unhandledRejections`, and a chaos run has `chaos`. In a default run, `summary` has `passed`, `failed`, `knownIssue`, `fixedKnownIssue`, `caseError`, `notRun`, `blocked` and `fakeViolations`; in a chaos run it has `passed`, `failed`, `caseError`, `notRun`, `blocked`, `answers`, `changed`, `findings`, `covered`, `exempted`, `skipped` and `fakeViolations`.
 
-Each entry of `cases` has `file`, `name`, `status`, `ms`, `failures`, `requests` (every request the case's account got), `ran` (the operations its steps ran) and `executionId`. A case that didn't pass also has `steps`: each node's first 3 output items and `itemCount`. A case with a known issue has `knownIssue` and `knownIssueMatch`. The failure above reads:
+Each entry of `cases` has `file`, `name`, `status`, `ms`, `failures`, `requests` (every request the case's account got) and `ran` (the operations its steps or registered workflows ran). A workflow case has `executionId`; a server case has `ranTriggers` instead of `executionId`. A `not-run` case has `reason` when the run stopped before it. A case that didn't pass also has `steps`: each node's first 3 output items and `itemCount`. A case with a known issue has `knownIssue` and `knownIssueMatch`, and each excused failure in `failures` has `known: true` (shown in report.md as `, known issue`). The failure above reads:
 
 ```json
 {
@@ -343,7 +343,7 @@ Run it with `pnpm test:e2e --only topics/<file>`. Then run `pnpm test`: it loads
 The runner turns it into this workflow: a trigger named `Case start`, then one Resend node per step, in order, each named after its step. Each node:
 
 - signs in with its own credential, holding the step's own API key (or OAuth2 token);
-- runs once, whatever the node before it output (n8n's Execute Once), unless the step has `input`;
+- runs once, however many items the node before it output (n8n's Execute Once), unless the step has `input` — except when the node before it output no items at all, in which case n8n stops the branch and later steps don't run (set `alwaysOutputData: true` on a step whose list may be empty so later steps still run);
 - has n8n's On Error set to Continue (`continueOnFail`, default true), so an expected error doesn't stop the steps after it.
 
 A case whose execution hasn't finished within 120 s is a case error (`no finished execution of …`).
@@ -359,11 +359,11 @@ A case whose execution hasn't finished within 120 s is a case error (`no finishe
 | `setup` | object | What the fake account holds before the case runs. |
 | `quota`, `rateLimit`, `faults`, `pageSize` | see [Engine keys](#engine-keys-quota-ratelimit-faults-pagesize) | How the fake behaves. They go at the top level or in `setup`, not both. |
 | `credential` | `'apiKey'` (default) or `'oAuth2'` | How the steps sign in. A server case makes its own credentials. |
-| `nodeVersion` | `1`, `2` or `2.1` | The Resend node's version for every step. Default: the latest, 2.1. |
-| `knownIssue` | `{ issue, match }` | A node bug the case shows. See [Known issues](#known-issues). |
+| `nodeVersion` | `1`, `2` or `2.1` | The Resend node's version for every step (validated against the node's versions, even without a Resend step). Default: the latest, 2.1. Not allowed in a server case. |
+| `knownIssue` | `{ issue, match }` (both required) | A node bug the case shows. See [Known issues](#known-issues). |
 | `run` | `async (t) => {}` | A server case's body. |
 
-Any other key is a mistake, and the case becomes a `case-error` naming it. The same goes for unknown keys in a step, in `expect`, in `expect.execution` and in `setup`. Keys inside `expect.steps[step]` and inside a request expectation aren't checked: a typo there is ignored, so spell them as shown here.
+Any other key is a mistake, and the case becomes a `case-error` naming it. The same goes for unknown keys in a step, in `knownIssue`, in `setup`, in `expect`, in `expect.execution`, in `expect.steps[step]` and in an `expect.requests` entry.
 
 ### Setup: what the account holds
 
@@ -473,7 +473,7 @@ faults: [
 | --- | --- |
 | `match` | A spec operation key, `'METHOD /template'` exactly as the spec has it (`'GET /topics/{id}'`), or a RegExp tested on `'METHOD /concrete/path'` (`'GET /topics/3c33…'`). A string that isn't an operation in the spec is a case error. |
 | `status` | The status to answer with. With `status` or `body`, the fault answers instead of the fake (status 500 when only `body` is given). |
-| `body` | The body to answer with. Without one, the fake answers Resend's error for that status: 400 `validation_error`, 401 `missing_api_key`, 403 `validation_error`, 404 `not_found`, 409 `invalid_idempotent_request`, 422 `validation_error`, 429 `rate_limit_exceeded`, each with the message `Injected fault (<match> <status>)`; 500 `application_error` with `An unexpected error occurred.`; 503 `service_unavailable` with `API is temporarily unavailable`. |
+| `body` | The body to answer with. Without one, a status below 400 answers with an empty body, and a 4xx or 5xx answers Resend's error for that status: 400 `validation_error`, 401 `missing_api_key`, 403 `validation_error`, 404 `not_found`, 409 `invalid_idempotent_request`, 422 `validation_error`, 429 `rate_limit_exceeded`, each with the message `Injected fault (<match> <status>)` (or `Injected fault (<match> <status> delay <n>ms)` when `delayMs` is set); 500 `application_error` with `An unexpected error occurred.`; 503 `service_unavailable` with `API is temporarily unavailable`. Any other 5xx uses the 500 name and message, and any other 4xx uses the 400 name and message (keeping the fault's status code). |
 | `headers` | Headers to add to the answer, such as `{ 'retry-after': '1' }`. |
 | `delayMs` | Holds the answer back this long. Without `status` and `body`, the request then goes through to the fake as usual. |
 | `nth`, `times` | The fault applies from the `nth` matching request (default 1), `times` times (default 1, `Infinity` for every one after). Each fault counts its own matching requests. When two faults apply, the first one listed wins. |
@@ -655,7 +655,7 @@ expect: {
 },
 ```
 
-`createTopic(name, topicName, stepKeys)` and `listTopics(name, stepKeys)` come from `transport/_common.mjs`; the third argument adds step keys.
+`createTopic(name, topicName, stepKeys)` and `listTopics(name, stepKeys)` come from `transport/_common.mjs`; their last argument (`createTopic`'s 3rd, `listTopics`'s 2nd) adds step keys.
 
 `alwaysOutputData: true`: a list that comes back empty outputs one empty item instead of none, so the next steps still run. Match that item with `emptyItem`:
 
@@ -735,7 +735,7 @@ steps: [
 
 #### Matchers
 
-Expected values match by these rules, everywhere in `expect` and in a server case's `t.check`:
+Expected values match by these rules in `expect.steps[x].json` and `error`, in `expect.requests[i].status`, `query`, `body` and `headers`, in `expect.execution`, and in a server case's `t.check`. The other keys of `expect` don't take matchers: `items` and `count` are exact numbers (`!==`), `step` is an exact step name (`===`), `method` is a string, and `path` is a string or RegExp.
 
 | Expected | Matches |
 | --- | --- |
@@ -778,13 +778,13 @@ A function is any check you need, such as `readable` in `transport/_common.mjs`,
 
 #### Step expectations
 
-`expect.steps` is keyed by step name:
+`expect.steps` is keyed by step name; these three keys are the complete allowed set for each entry:
 
 | Key | What |
 | --- | --- |
-| `items` | The exact number of output items. |
+| `items` | The exact number of output items (compared with `!==`). |
 | `json` | An array checks every output item in order, and the number of items. An object checks the first item only. |
-| `error` | The step's error, matched against `{ message, description, statusCode, itemIndex }`: n8n's message (for an API error, Resend's error name and the status, as in `Missing Required Field (422)`), its description (Resend's message), the HTTP status as a number, and the index of the item that failed. |
+| `error` | The step's error, matched against `{ message, description, statusCode, itemIndex }`: n8n's message (for an API error, Resend's error name and the status, as in `Missing Required Field (422)`), its description (Resend's message), the HTTP status as a number, and `itemIndex` — for a step that continues on fail, the first error item's 0-based position in the step's output; for a hard error (`continueOnFail: false`), n8n's `context.itemIndex` (when present). |
 
 Whenever a step fails, its expectation must have `error`, or the case fails with `unexpected error: …`. A step that continues on fail outputs, in place of its result, an item with `error` (the message), `statusCode` (the status, as text) and, when there is one, `description`, which `json` can check too. Errors the node raises before sending, such as bad JSON in a field, have a message and no status:
 
@@ -803,18 +803,18 @@ Whenever a step fails, its expectation must have `error`, or the case fails with
 
 #### Request expectations
 
-`expect.requests` is a list. Each entry describes requests the fake got from the case's account:
+`expect.requests` is a list. Each entry describes requests the fake got from the case's account; these eight keys are the complete allowed set:
 
 | Key | What |
 | --- | --- |
-| `step` | The step that sent it. Without it, any step's. |
-| `method` | `'GET'`, `'POST'`, … Without it, any method. |
+| `step` | The exact step name (`===`) that sent it. Without it, any step's. |
+| `method` | A string (`'GET'`, `'POST'`, …). Without it, any method. |
 | `path` | Required. A concrete path (`'/topics/3c33…'`), the spec's path template (`'/topics/{id}'`), or a RegExp tested on the concrete path. |
 | `status` | The status the fake answered. |
 | `query` | The query parameters, all as text: `{ limit: '2' }`. |
 | `body` | The JSON body sent. |
 | `headers` | The headers sent, by lowercase name. `authorization` reads `Bearer re_…<last 4>`. |
-| `count` | The exact number of requests that match the whole entry. |
+| `count` | The exact number of requests that match the whole entry (compared with `!==`). |
 
 Without `count`, at least one request must match the entry. Some entries from real cases:
 
@@ -931,7 +931,7 @@ expect: {
 Without being asked, every workflow case fails when:
 
 - a step didn't run, unless an expected error with `continueOnFail: false` stopped the workflow before it;
-- a step or an input node failed and its expectation has no `error`;
+- a step failed and its expectation has no `error`, or an input node failed (an input node can't have an expectation, so any error in one always fails the case);
 - the execution failed, and no expected step error explains it;
 - a request broke the spec (unless `specViolation: true`);
 - a request lacks the `n8n-nodes-resend` user agent (n8n's own token refreshes, `POST /oauth/token`, are exempt);
@@ -960,7 +960,7 @@ knownIssue: {
 - A failure `match` doesn't match fails the case as usual. A case error is never excused.
 - When nothing fails any more, the case is `fixed-known-issue`, which fails the run: remove `knownIssue`.
 
-Always give `match`. A plain string, such as `knownIssue: 'pending: …'`, or an object without `match`, excuses every failure of the case, so a second bug in it, or a broken check, would go unnoticed. The runner still runs such a case, but report.md warns under "Known issues": "this known issue has no `match`, so it excuses every failure: the case's other checks are not enforced".
+Both `issue` and `match` are required. A plain string, such as `knownIssue: 'pending: …'`, or an object without a RegExp `match`, is a case error: without `match` it would excuse every failure of the case, so a second bug in it, or a broken check, would go unnoticed.
 
 ### OAuth2 cases
 
@@ -1014,11 +1014,11 @@ A server case has `kind: 'server'` and `async run(t)` instead of `steps`. `t` is
 
 | Member | What |
 | --- | --- |
-| `t.workflow(wf)` | Registers an n8n workflow (its JSON: `nodes`, `connections`, optional `staticData`), inactive, and returns its id at once, while n8n saves it in the background. It refuses nodes that run code in n8n's task runner (Code, AI Transform, Code Tool, code sorting), because server cases don't wait for the runner's network guard. |
+| `t.workflow(wf)` | Registers an n8n workflow (its JSON: `nodes`, `connections`, optional `id`, `name`, `settings`, `pinData` and `staticData`), inactive, and returns its id at once, while n8n saves it in the background. It refuses nodes that run code in n8n's task runner (Code, AI Transform, Code Tool, code sorting), because server cases don't wait for the runner's network guard. |
 | `await t.credential(type = 'resendApi', data)` | Creates an n8n credential and returns `{ id, name }`, as a node's `credentials` entry takes it. By default a `resendApi` credential holding the account's API key for the node. |
 | `await t.activate()` / `await t.deactivate()` | Publishes, or unpublishes, every registered workflow and waits until n8n has (at most 10 s each). An active Resend Trigger registers its webhook with the fake. |
 | `await t.postSigned(path, { type, data, secret, tamper })` | POSTs a Svix-signed `{ type, created_at, data }` to `/webhook/<path>` (or to `path` when it starts with `/`), as Resend would deliver it. `secret` defaults to the signing secret of the account's webhook pointing there. `tamper: 'signature'`, `'body'` or `'timestamp'` (past Svix's 5-minute tolerance) sends a bad one. Returns n8n's `Response`. |
-| `await t.waitForExecution(id, { timeoutMs = 10000 })` | The workflow's next finished execution, after the one it returned last: `{ id, status, steps, error? }`, where `steps` maps each node name to `{ items, error? }`. It fails the case when none comes in time. |
+| `await t.waitForExecution(id, { timeoutMs = 10000 })` | The workflow's next finished execution, after the one it returned last: `{ id, status, steps, error? }`, where `steps` maps each node name to `{ items, error? }`. Both `error` objects are n8n's decoded error `{ message, description?, httpCode?, itemIndex?, name?, wraps? }` (top-level `execution.error` also has `node?` for the failing node): notice it uses `httpCode`, with no `statusCode`, unlike `expect.steps[x].error`. It fails the case when none comes in time. |
 | `await t.executions(id)` | Every execution of the workflow so far: `[{ id, status, finished }]`, `finished` being `1` or `0`. |
 | `t.waitPollMs()` | How often n8n looks for waiting executions to resume: 500 ms in e2e (n8n's own is 60 s). A case error when the patch didn't apply. |
 | `t.sentEmails()` | Copies of the account's sent emails, settled to its clock. |
@@ -1031,7 +1031,18 @@ A server case has `kind: 'server'` and `async run(t)` instead of `steps`. `t` is
 | `t.id` | A name unique in the run (`e2e-c<n>`), for webhook paths. |
 | `t.expect(actual, expected)` | The matcher itself: the list of differences, empty when it matches. |
 
-`run(t)` must finish within 30 s, or the case is a case error: `run() did not finish within 30 s`. A failed `t.check`, a failed `node:assert` assertion or a ServerTest wait that runs out fails the case with kind `server`; any other error thrown is a case error. A server case can't have `credential`, `steps`, `expect.steps`, `expect.execution` or `fromStep`: check what n8n did inside `run(t)`.
+`run(t)` must finish within 30 s, or the case is a case error: `run() did not finish within 30 s`. A failed `t.check`, a failed `node:assert` assertion or a ServerTest wait that runs out fails the case with kind `server`; any other error thrown is a case error. A server case can't have `credential`, `steps`, `nodeVersion`, `expect.steps`, `expect.execution` or `fromStep`: check what n8n did inside `run(t)`.
+
+When checking a step or execution error returned by `t.waitForExecution`, check `httpCode` (not `statusCode`, which is only in workflow cases' `expect.steps[x].error` view and would be `undefined` here):
+
+```js
+const execution = await t.waitForExecution(workflowId);
+t.check(
+  execution.error,
+  { httpCode: 422, node: 'Send email', message: 'Validation Error (422)' },
+  'the execution error',
+);
+```
 
 This one uses every part of the API. `triggerWorkflow` (a Resend Trigger with a NoOp after it), `expectExecutions` (fails unless the workflow has that many executions, still 1 s later), `FROM` and `TRIGGER` come from `trigger/_common.mjs`:
 
@@ -1135,7 +1146,7 @@ Each request goes through this pipeline (`e2e/fake/engine.mjs`):
 3. **Request check.** The path, query and body are checked against the spec. A violation gets 422 `validation_error` and fails the case as a `spec` failure.
 4. **Hooks** (`hooks.mjs`): faults, then the rate limit, then idempotency (`Idempotency-Key`, replays carrying `idempotent-replayed: true`).
 5. **The handler.** The operation's override, when its area has one; otherwise a generic handler picked by the route's shape (list, create, get, update, delete, link, unlink, action), which stores objects in the account's store and builds answers from the spec's schemas.
-6. **Response check.** The answer is checked against the spec. A violation is a bug in the fake: it goes to `fakeViolations` in report.json and to "Fake response violations (bugs in the fake)" in report.md. It doesn't change the exit code, so read that section after changing the fake.
+6. **Response check.** The answer is checked against the spec. A violation is a bug in the fake: it goes to `fakeViolations` in report.json and to "Fake response violations (bugs in the fake)" in report.md, and fails the run (exit 1) in both default and chaos runs.
 7. **Record.** The request, the answer and their violations are recorded for the case's checks.
 
 A generic handler only knows the spec's shapes. Where Resend does more (checks a field, computes a value, has a side effect, emits an event, answers an error its docs describe), the area's override does it.
@@ -1144,7 +1155,7 @@ A generic handler only knows the spec's shapes. Where Resend does more (checks a
 
 Each area has a module, `e2e/fake/overrides/<area>.mjs`, combined in `e2e/fake/overrides/index.mjs` (`AREAS`). A module exports:
 
-- `overrides`: handlers keyed by spec operation, `'METHOD /template'` exactly as the spec has it. A key the spec doesn't have stops the fake from starting, so every test fails. To list the keys (147 operations):
+- `overrides`: handlers keyed by spec operation, `'METHOD /template'` exactly as the spec has it. A key the spec doesn't have stops the fake from starting (exit 2 for `pnpm test:e2e`, and unit tests that call `createFake` fail). To list the keys (147 operations):
 
   ```bash
   node -e "import('./e2e/spec/load.mjs').then(({ loadSpec }) => console.log(loadSpec().operations.map((o) => o.key).join('\n')))"
@@ -1264,7 +1275,7 @@ Spec endpoints hit: 139/147
 Spec endpoints not hit: GET /api-keys, POST /api-keys, PATCH /api-keys/{api_key_id}, DELETE /api-keys/{api_key_id}, GET /audiences, POST /audiences, GET /audiences/{id}, DELETE /audiences/{id}
 ```
 
-- `coverage.operations` has every node operation at the latest node version: `{ resource, operation, label, status, cases }`. `status` is `passing` when a passed case ran it, `known` when only known-issue cases did, `failing` when only failed or broken cases did, and `uncovered` when no case did. A clock step doesn't count, and a server case counts the operations of the workflows it registered.
+- `coverage.operations` has every node operation at the latest node version: `{ resource, operation, label, status, cases }`. `status` picks the highest rank among cases that ran the operation: `passing` (a `passed` or `fixed-known-issue` case ran it), then `known` (a `known-issue` case ran it; `known` outranks `failing`), then `failing` (only `failed` or `case-error` cases ran it), and `uncovered` when no case did. A clock step doesn't count, and a server case counts the operations of the workflows it registered.
 - `coverage.endpoints` has every spec operation: `{ key, tag, status, cases }`, `status` being `hit` when the node's requests in a passed or known-issue case reached it. A server case's own `t.call` requests don't count.
 - After `--only` or `--rerun-failed`, the run says `Coverage (partial run)` and report.json has `partial: true`.
 
@@ -1273,7 +1284,7 @@ A new case for an operation that is `uncovered`, or covered only by a known issu
 `pnpm coverage:map` draws the two maps the root README shows:
 
 - `.github/media/api-coverage.svg`: which spec endpoints the node calls, from the node's source (`node scripts/node-endpoints.mjs` lists them, with the file that calls each).
-- `.github/media/test-coverage.svg`: which node operations the suite passes, from the newest full default run in `e2e/.runs/` (not `--only`, `--rerun-failed`, `--chaos` or a stopped run). Without such a run it writes the API map only.
+- `.github/media/test-coverage.svg`: which node operations the suite passes, from the newest full default run in `e2e/.runs/` (not `--only`, `--rerun-failed`, `--chaos`, a stopped run or one with an unhandled rejection). Without such a run it writes the API map only.
 
 Its options: `--api-only` (the API map only), `--out <dir>` (where to write) and `--runs <dir>` (where to look for runs). The same data always gives the same SVG bytes, so a map changes in git only when coverage changed. To refresh the test map after changing cases, run the full suite, then `pnpm coverage:map`.
 
@@ -1300,7 +1311,7 @@ A chaos run ignores the cases' expectations, which assume the usual answers, and
 - **`crash`**: the step failed without an HTTP status, so not with an API error. Exempt, and listed under "Not judged": an n8n expression error, an error the node raised from its parameters before sending anything, and the error the case itself expects at that step.
 - **`dropped`**: the step succeeded, but a top-level key of the answer it got (of each item, for a list) is in none of its output items. An operation that reshapes its output on purpose is listed in `CHAOS_OUTPUT_TRANSFORMS` in `e2e/runner/chaos.mjs`, with the reason; its `dropped` findings are only reported, under "Reshaped output". Today that is `contactProperties/update` only.
 
-The run exits 0 only when every case run passed: no finding outside `CHAOS_OUTPUT_TRANSFORMS`, no case error, no blocked host. Each finding in report.md shows the step and operation, the round, seed and mode, the request, the bent answer, what chaos changed, the step's output, and the command that reruns just that case and round:
+The run exits 0 only when every case run passed: no finding outside `CHAOS_OUTPUT_TRANSFORMS`, no case error, no blocked request that failed the run, no fake response violations, no unhandled rejections, and the run wasn't stopped. Each finding in report.md shows the step and operation, the round, seed and mode, the request, the bent answer, what chaos changed, the step's output, and the command that reruns just that case and round:
 
 ```bash
 pnpm test:e2e --chaos --seed <seed of the round> --rounds 1 --only <case file>
@@ -1312,7 +1323,7 @@ A finding is a node bug unless the node reshapes that output on purpose; then ad
 
 `e2e/spec/resend.json` is a pinned copy of `resend.json` from [resend/resend-openapi](https://github.com/resend/resend-openapi), and `e2e/spec/source.json` says which commit and version it is. `pnpm spec:update` refreshes it:
 
-1. It downloads the newest `resend.json` from GitHub. This is the only network code in the e2e work, and it isn't part of the test suite.
+1. It downloads the newest `resend.json` from GitHub (besides n8n's one-time install from npm, this is the only network code in the e2e work, and it isn't part of the test suite).
 2. It applies `overlay.json` to the new spec. If any entry fails (its target is gone, or upstream now defines a different value where an `add` would go), it lists them and exits 1 without changing anything.
 3. It writes `resend.json` and `source.json`, and prints a report: the operations added, removed and changed (comparing both specs with the overlay applied), and the overlay entries that are now redundant because upstream made the same fix.
 4. It redraws the API coverage map (`pnpm coverage:map --api-only`).
@@ -1322,6 +1333,6 @@ Then:
 - If it stopped on failed entries, read the new spec where each one points, rewrite the entry or drop it (its `reason` says what it corrected), and run `pnpm spec:update` again.
 - Remove the redundant entries it listed.
 - Run `pnpm test`: the fake's self-check calls every operation of the new spec, and `tests/e2e/spec-pin.test.mjs` checks `source.json` against the spec.
-- Run `pnpm test:e2e`, and read "Fake response violations (bugs in the fake)" as well as the failures: fake answers that the new spec rejects show there.
+- Run `pnpm test:e2e`: any fake answer that the new spec rejects fails the run (exit 1) and shows under "Fake response violations (bugs in the fake)" alongside any case failures.
 - For an added operation, add fake behavior if the generic handler isn't enough (section 5). Until the node calls it in a passing case, the coverage lists it under "Spec endpoints not hit".
 - Commit `resend.json`, `source.json`, `overlay.json` and the API map together.
