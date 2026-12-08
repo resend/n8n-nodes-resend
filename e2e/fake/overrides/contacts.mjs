@@ -1,4 +1,5 @@
 import { notFound, validationError } from '../errors.mjs';
+import { settleAutomationRuns } from './automations-store.mjs';
 import { settleBroadcasts } from './broadcasts-store.mjs';
 import { importOverrides, settleImports } from './contact-imports.mjs';
 import {
@@ -429,7 +430,9 @@ const handlers = {
  * (`settleBroadcasts`), so a change made now to a contact, a segment's
  * members, a topic or a topic choice, a property or an import doesn't
  * change who got one that went out earlier, or what it said. Then it
- * brings the account's imports up to its clock.
+ * brings the account's imports up to its clock, and plays the automation
+ * runs up to it (`settleAutomationRuns`), so a step that happened earlier
+ * saw the contact as it was then.
  */
 export const overrides = Object.fromEntries(
   Object.entries(handlers).map(([key, handler]) => [
@@ -437,6 +440,7 @@ export const overrides = Object.fromEntries(
     (ctx) => {
       settleBroadcasts(ctx.account, ctx);
       settleImports(ctx.account);
+      settleAutomationRuns(ctx.account, ctx);
       return handler(ctx);
     },
   ]),

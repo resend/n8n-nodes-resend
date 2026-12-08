@@ -199,11 +199,33 @@ function stableJson(value) {
 const hashBody = (body) =>
   createHash('sha256').update(stableJson(body)).digest('hex');
 
+/** The contact an event send names, as its idempotency scope has it. */
+const sendScope = ({ event, contact_id, email }) =>
+  `${event} ${
+    contact_id === undefined
+      ? `email:${String(email).toLowerCase()}`
+      : `contact_id:${String(contact_id).toLowerCase()}`
+  }`;
+
+/**
+ * Operations whose key Resend scopes to part of the body, by route key:
+ * the scope of a request's body. Such a key isn't checked against the
+ * payload, and every successful response says whether it was replayed.
+ * Resend's docs for `POST /events/send`: a key is scoped to the event name
+ * and the contact (`contact_id` or `email`, ignoring case; one contact by
+ * id and by email is two requests); a retry returns the first successful
+ * response, "even if the `payload` changed"; `Idempotent-Replayed` is
+ * `false` when the request is processed.
+ */
+const SCOPED = { 'POST /events/send': sendScope };
+
 /**
  * POST requests with an `idempotency-key` header: per account, keyed by
- * key + method + path, kept for 24 hours on the account's fake clock. Only
- * 2xx responses are kept, so a failed request can be retried with the same
- * key (// unverified: Resend may also keep error responses).
+ * key + method + path (or the route's `SCOPED` scope), kept for 24 hours
+ * on the account's fake clock. Only 2xx responses are kept, so a failed
+ * request can be retried with the same key (// unverified: for the
+ * operations whose docs don't say so, Resend may also keep error
+ * responses).
  */
 export async function idempotency(ctx, next) {
   const key = ctx.headers['idempotency-key'];
@@ -220,8 +242,11 @@ export async function idempotency(ctx, next) {
     );
   }
   const store = ctx.account.idempotency;
-  const storeKey = `${key} ${ctx.record.method} ${ctx.record.path}`;
-  const hash = hashBody(ctx.body);
+  const scope = SCOPED[ctx.route.key];
+  const storeKey = scope
+    ? `${key} ${ctx.route.key} ${scope(ctx.body)}`
+    : `${key} ${ctx.record.method} ${ctx.record.path}`;
+  const hash = scope ? 'scoped' : hashBody(ctx.body);
   const now = ctx.clock.now();
   const entry = store.get(storeKey);
   if (entry && now - entry.at < DAY_MS) {
@@ -240,7 +265,8 @@ export async function idempotency(ctx, next) {
       );
     }
     const replay = structuredClone(entry.response);
-    // unverified: Resend's replay header name is not confirmed by its docs.
+    // Resend's docs name the header for `POST /events/send`.
+    // unverified: that other operations send it.
     replay.headers = { ...replay.headers, 'idempotent-replayed': 'true' };
     return replay;
   }
@@ -250,8 +276,14 @@ export async function idempotency(ctx, next) {
     if (store.get(storeKey) === pending) store.delete(storeKey);
   };
   try {
-    const response = await next();
+    let response = await next();
     if (response?.status >= 200 && response.status < 300) {
+      if (scope) {
+        response = {
+          ...response,
+          headers: { ...response.headers, 'idempotent-replayed': 'false' },
+        };
+      }
       pending.response = structuredClone(response);
     } else {
       forget();

@@ -9,7 +9,11 @@ import {
   listNodeOperations,
   loadNodeDescription,
 } from './node-description.mjs';
-import { inputNodeName, TRIGGER_NAME } from './workflow.mjs';
+import {
+  CASE_WORKFLOW_PREFIX,
+  inputNodeName,
+  TRIGGER_NAME,
+} from './workflow.mjs';
 
 /**
  * Loads case files: every `*.mjs` under the cases directory whose name
@@ -19,6 +23,14 @@ import { inputNodeName, TRIGGER_NAME } from './workflow.mjs';
 
 const KINDS = ['workflow', 'server'];
 const CREDENTIALS = ['apiKey', 'oAuth2'];
+/**
+ * The longest workflow name n8n 2.50.8 saves: `WORKFLOW_NAME_MAX_LENGTH` in
+ * @n8n/api-types (a zod `max`, counting UTF-16 units as `length` does) and
+ * the `@Length(1, 128)` on @n8n/db's WorkflowEntity.
+ */
+const N8N_WORKFLOW_NAME_MAX = 128;
+/** The longest case name, once the runner's prefix is added. */
+const CASE_NAME_MAX = N8N_WORKFLOW_NAME_MAX - CASE_WORKFLOW_PREFIX.length;
 const SETUP_KEYS = new Set(setupKeys);
 /** The top-level keys a case may have; any other is a typo. */
 const CASE_KEYS = new Set([
@@ -273,6 +285,10 @@ export function validateCase(c, operationsAt) {
   }
   if (typeof c.name !== 'string' || c.name === '') {
     problems.push('the case has no name');
+  } else if (c.name.length > CASE_NAME_MAX) {
+    problems.push(
+      `the case name is ${c.name.length} characters; n8n takes ${CASE_NAME_MAX} at most, as it saves the workflow as ${quote(CASE_WORKFLOW_PREFIX)} + the name (${N8N_WORKFLOW_NAME_MAX} characters at most)`,
+    );
   }
   const kind = c.kind ?? 'workflow';
   if (!KINDS.includes(kind)) problems.push(`unknown kind ${quote(c.kind)}`);

@@ -249,6 +249,31 @@ describe('loadCases', () => {
     }
   });
 
+  it('rejects a name n8n would refuse as a workflow name with the prefix', async () => {
+    const sub = mkdtempSync(join(tmpdir(), 'e2e-cases-name-'));
+    // n8n 2.50.8 takes workflow names of at most 128 characters, and the
+    // runner names a case's workflow "e2e: <case name>".
+    const longest = 'n'.repeat(128 - 'e2e: '.length);
+    try {
+      writeFileSync(
+        join(sub, 'fits.mjs'),
+        caseSource({ ...valid, name: longest }),
+      );
+      writeFileSync(
+        join(sub, 'long.mjs'),
+        caseSource({ ...valid, name: `${longest}x` }),
+      );
+      const results = await loadCases(sub, { description });
+      const errorOf = (file) => results.find((r) => r.file === file).error;
+      expect(errorOf('fits.mjs')).toBeUndefined();
+      expect(errorOf('long.mjs')).toMatch(
+        /the case name is 124 characters; n8n takes 123 at most/,
+      );
+    } finally {
+      rmSync(sub, { recursive: true, force: true });
+    }
+  });
+
   it('rejects top-level keys the runner does not read, naming them', async () => {
     const sub = mkdtempSync(join(tmpdir(), 'e2e-cases-keys-'));
     try {

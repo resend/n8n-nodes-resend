@@ -103,6 +103,14 @@ const UNIT_MS = {
   day: DAY_MS,
   week: 7 * DAY_MS,
 };
+/** A count (a number, `a`, `an` or `one`) and a unit of `UNIT_MS`. */
+const COUNT_AND_UNIT =
+  '(\\d+(?:\\.\\d+)?|an?|one) (second|sec|minute|min|hour|hr|day|week)s?';
+const AMOUNT = new RegExp(`^${COUNT_AND_UNIT}$`);
+const IN_AMOUNT = new RegExp(`^in ${COUNT_AND_UNIT}$`);
+/** The ms of an `AMOUNT` or `IN_AMOUNT` match. */
+const amountMs = (match) =>
+  (/^\d/.test(match[1]) ? Number(match[1]) : 1) * UNIT_MS[match[2]];
 const WEEKDAYS = [
   'sunday',
   'monday',
@@ -205,16 +213,21 @@ function readScheduledAt(value, now) {
     return Number.isNaN(ms) ? undefined : ms;
   }
   const text = raw.toLowerCase().replace(/\s+/g, ' ');
-  const relative =
-    /^in (\d+(?:\.\d+)?|an?|one) (second|sec|minute|min|hour|hr|day|week)s?$/.exec(
-      text,
-    );
-  if (relative) {
-    const count = /^\d/.test(relative[1]) ? Number(relative[1]) : 1;
-    return now + count * UNIT_MS[relative[2]];
-  }
+  const relative = IN_AMOUNT.exec(text);
+  if (relative) return now + amountMs(relative);
   const dayAt = DAY_AT.exec(text);
   return dayAt ? readDayAt(dayAt, now) : undefined;
+}
+
+/**
+ * A length of time in natural language (`30 minutes`, `1 hour`, `a day`,
+ * `2 weeks`) as ms, or undefined when unreadable.
+ * unverified: the spellings Resend reads beyond its docs' examples.
+ */
+export function readDuration(value) {
+  if (typeof value !== 'string') return undefined;
+  const match = AMOUNT.exec(value.trim().toLowerCase().replace(/\s+/g, ' '));
+  return match ? amountMs(match) : undefined;
 }
 
 /**

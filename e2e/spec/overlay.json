@@ -233,6 +233,27 @@
       },
       "reason": "Resend lists a broadcast that isn't scheduled or sent with null times (its list example has \"scheduled_at\": null and \"sent_at\": null); the pinned spec types them as strings only.",
       "link": "https://resend.com/docs/api-reference/broadcasts/list-broadcasts"
+    },
+    {
+      "op": "replace",
+      "path": "/paths/~1automations/get/parameters/0/schema/enum",
+      "value": ["enabled", "disabled", "draining"],
+      "reason": "Resend lists Automations by status enabled, disabled or draining (its list docs: \"A draining Automation was stopped with Stop new runs in the dashboard: it starts no new runs, and its runs in progress continue until they finish\"). The pinned spec leaves draining out of the status filter.",
+      "link": "https://resend.com/docs/api-reference/automations/list-automations"
+    },
+    {
+      "op": "replace",
+      "path": "/components/schemas/Automation/properties/status/enum",
+      "value": ["enabled", "disabled", "draining"],
+      "reason": "An Automation stopped with Stop new runs in the dashboard has the status draining (Resend's list docs); the pinned spec types an Automation's status as enabled or disabled only.",
+      "link": "https://resend.com/docs/api-reference/automations/list-automations"
+    },
+    {
+      "op": "replace",
+      "path": "/components/schemas/AutomationListItem/properties/status/enum",
+      "value": ["enabled", "disabled", "draining"],
+      "reason": "The list shows a draining Automation as such (Resend's list docs filter on it); the pinned spec types a listed Automation's status as enabled or disabled only.",
+      "link": "https://resend.com/docs/api-reference/automations/list-automations"
     }
   ]
 }

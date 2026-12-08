@@ -77,6 +77,17 @@
  *   `bounce_type` to `permanent`, `contact_id` to the contact with that
  *   email, if any) and `clicked_links` (`unique_clicks` defaults to
  *   `clicks`), listed in the order given.
+ * @property {Array<{ id?: string, name: string, schema?: Record<string,
+ *   'string' | 'number' | 'boolean' | 'date'> | null }>} [events] Names are
+ *   unique and can't start with `resend:`; `schema` defaults to null.
+ * @property {Array<{ id?: string, name: string,
+ *   status?: 'enabled' | 'disabled' | 'draining', steps: object[],
+ *   connections?: Array<{ from: string, to: string, type?: string }> }>}
+ *   [automations] Steps and connections as `POST /automations` takes them,
+ *   checked as it checks them; `connections` defaults to none and `status`
+ *   to `disabled`. A `draining` automation (stopped with Stop new runs in
+ *   the dashboard) starts no runs. Runs start only from events the case
+ *   sends.
  */
 
 /** The `Setup` keys `createAccount` handles itself; areas seed the rest. */

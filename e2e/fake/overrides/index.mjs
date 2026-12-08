@@ -1,8 +1,10 @@
 import { ENGINE_SETUP_KEYS } from '../store.mjs';
+import * as automations from './automations.mjs';
 import * as broadcasts from './broadcasts.mjs';
 import * as contacts from './contacts.mjs';
 import * as domains from './domains.mjs';
 import * as emails from './emails.mjs';
+import * as events from './events.mjs';
 import * as logs from './logs.mjs';
 import * as receiving from './receiving.mjs';
 import * as templates from './templates.mjs';
@@ -24,6 +26,8 @@ const AREAS = {
   usage,
   templates,
   broadcasts,
+  events,
+  automations,
 };
 
 /**

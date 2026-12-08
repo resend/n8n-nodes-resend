@@ -10,6 +10,8 @@
 export const TRIGGER_NAME = 'Case start';
 export const RESEND_NODE_TYPE = 'n8n-nodes-resend.resend';
 export const DISPATCH_PATH = 'e2e-run';
+/** What a case workflow's name is: this, then the case's name. */
+export const CASE_WORKFLOW_PREFIX = 'e2e: ';
 
 const SPACING = 220;
 
@@ -133,7 +135,7 @@ export function buildCaseWorkflow(c, { id, credentialIdFor, latestVersion }) {
   const connections = chain(nodes);
   return {
     id,
-    name: `e2e: ${c.name}`,
+    name: `${CASE_WORKFLOW_PREFIX}${c.name}`,
     nodes,
     connections,
     settings: SETTINGS,
