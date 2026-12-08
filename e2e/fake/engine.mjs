@@ -16,7 +16,7 @@ import {
   seeds as defaultSeeds,
 } from './overrides/index.mjs';
 import { settleAccount } from './overrides/settle.mjs';
-import { buildRoutes, matchRoute } from './routes.mjs';
+import { buildRoutes, isParam, matchRoute } from './routes.mjs';
 import { createStore, page } from './store.mjs';
 import { createValidator } from './validate.mjs';
 import {
@@ -62,8 +62,6 @@ const COMPOSITION_RULES = new Set(['oneOf', 'anyOf', 'allOf']);
 
 const isObject = (value) =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
-
-const isParam = (segment) => /^\{[^}]+\}$/.test(segment);
 
 const maskKey = (token) => `re_…${token.slice(-4)}`;
 

@@ -6,7 +6,8 @@ import { deref } from '../spec/ref.mjs';
  * Kinds: list | create | get | update | delete | link | unlink | action.
  */
 
-const isParam = (segment) => /^\{[^}]+\}$/.test(segment);
+/** Whether a path template segment is a parameter, such as `{id}`. */
+export const isParam = (segment) => /^\{[^}]+\}$/.test(segment);
 const paramName = (segment) => segment.slice(1, -1);
 /** `text` with every RegExp special character escaped, to match as is. */
 export const escapeRegex = (text) =>

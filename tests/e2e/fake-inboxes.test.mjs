@@ -376,12 +376,15 @@ describe('inbox labels', () => {
       await call('PATCH', `${INBOX}/labels/${later.id}`, { name: 'urgent' }),
       422,
     );
-    // No body at all: a 422 as on the other routes, not a crash.
-    expectError(
-      await call('PATCH', `${INBOX}/labels/${later.id}`),
-      422,
-      /^request body is required$/,
-    );
+    // No body at all, a JSON null or an empty string: a 422 as on the
+    // routes that need a body, not a crash or a 200.
+    for (const body of [undefined, null, '']) {
+      expectError(
+        await call('PATCH', `${INBOX}/labels/${later.id}`, body),
+        422,
+        /^request body is required$/,
+      );
+    }
     await ok('PUT', `${INBOX}/threads/${T_INVOICE}/labels`, {
       labels: [urgent.id, later.id],
     });
@@ -807,14 +810,15 @@ describe('replies and forwards', () => {
       to: ['ada@example.org'],
       cc: ['eve@example.org'],
     });
-    // An email the inbox sent: to its Reply-To unless that is the inbox,
-    // else to its `to`; reply_all copies its cc.
+    // An email the inbox sent: a reply goes to its `to`. With reply_all,
+    // to its Reply-To unless that is the inbox, else to its `to`, and its
+    // cc is copied.
+    expect(await reply(OWN, {})).toEqual({ to: ['bob@example.org'], cc: [] });
     expect(await reply(OWN, { reply_all: true })).toEqual({
       to: ['ops@example.org'],
       cc: ['cy@example.org'],
     });
-    expect(await reply(OWN, {})).toEqual({ to: ['ops@example.org'], cc: [] });
-    expect(await reply(OWN_TO_US, {})).toEqual({
+    expect(await reply(OWN_TO_US, { reply_all: true })).toEqual({
       to: ['bob@example.org'],
       cc: [],
     });
@@ -1153,6 +1157,61 @@ describe('inbox drafts', () => {
     expect(account.outbox.map((e) => e.id)).toEqual([sent.id]);
     const thread = await ok('GET', `${INBOX}/threads/search?query=invoice`);
     expect(thread.data[0].has_draft).toBe(false);
+  });
+
+  it('addresses a reply draft without `to` as a reply without reply_all', async () => {
+    const OWN = 'e1000000-0000-4000-8000-000000000010';
+    const { ok } = setup({
+      threads: [
+        {
+          id: T_INVOICE,
+          inbox: SUPPORT,
+          subject: 'Invoice 1041',
+          emails: [
+            { id: E_ASK, from: 'Ada Lovelace <ada@example.org>', text: 'Hi' },
+            {
+              id: E_ASK_AGAIN,
+              from: 'ada@example.org',
+              reply_to: ['billing@example.org'],
+              text: 'Hi again',
+            },
+            // Sent by the inbox, with a Reply-To elsewhere.
+            {
+              id: OWN,
+              direction: 'outbound',
+              to: ['bob@example.org'],
+              reply_to: ['ops@example.org'],
+              text: 'Ask ops',
+            },
+          ],
+        },
+      ],
+    });
+    const draftTo = async (emailId, extra = {}) => {
+      const { id } = await ok('POST', `${INBOX}/drafts`, {
+        thread_id: T_INVOICE,
+        reply_to_email_id: emailId,
+        text: 'Draft',
+        ...extra,
+      });
+      return (await ok('GET', `${INBOX}/drafts/${id}`)).to;
+    };
+    // The sender, its Reply-To when set, and for an email the inbox sent,
+    // its `to`, never its Reply-To (the spec).
+    expect(await draftTo(E_ASK)).toEqual(['Ada Lovelace <ada@example.org>']);
+    expect(await draftTo(E_ASK_AGAIN)).toEqual(['billing@example.org']);
+    expect(await draftTo(OWN)).toEqual(['bob@example.org']);
+  });
+
+  it('leaves a reply draft sent `to: []` without recipients', async () => {
+    const { ok } = setup();
+    const { id } = await ok('POST', `${INBOX}/drafts`, {
+      thread_id: T_INVOICE,
+      reply_to_email_id: E_ANSWER,
+      to: [],
+      text: 'Draft',
+    });
+    expect((await ok('GET', `${INBOX}/drafts/${id}`)).to).toEqual([]);
   });
 
   it('lets a sending key send from an inbox, but not read it', async () => {

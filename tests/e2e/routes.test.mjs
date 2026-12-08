@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildRoutes, matchRoute } from '../../e2e/fake/routes.mjs';
+import { buildRoutes, isParam, matchRoute } from '../../e2e/fake/routes.mjs';
 import { loadSpec } from '../../e2e/spec/load.mjs';
 
 const { spec, operations } = loadSpec();
@@ -103,5 +103,13 @@ describe('matchRoute', () => {
   it('returns null when nothing matches', () => {
     expect(matchRoute(routes, 'GET', '/nope')).toBeNull();
     expect(matchRoute(routes, 'PUT', '/emails')).toBeNull();
+  });
+});
+
+describe('isParam', () => {
+  it('tells a path template parameter from a fixed segment', () => {
+    expect(['{id}', '{inbox_id}', 'emails', '{}', '{a}b'].map(isParam)).toEqual(
+      [true, true, false, false, false],
+    );
   });
 });

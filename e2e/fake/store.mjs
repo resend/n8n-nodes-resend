@@ -1,4 +1,4 @@
-import { escapeRegex } from './routes.mjs';
+import { escapeRegex, isParam } from './routes.mjs';
 
 /**
  * One account's state: a map of collections, each keyed by its concrete path
@@ -8,7 +8,9 @@ import { escapeRegex } from './routes.mjs';
 /**
  * What a case's `setup` can put in its fake account before the run. Ids are
  * optional (a UUID is made up) and must be unique; `created_at` is the
- * account clock's start.
+ * account clock's start. A seeded `received`, `threads` or `oauthGrants`
+ * time is a string `Date` reads (`seedTime`); one with an offset is stored
+ * in UTC.
  *
  * @typedef {object} Setup
  * @property {{ daily: number }} [quota] Emails the account may send per UTC
@@ -110,7 +112,8 @@ import { escapeRegex } from './routes.mjs';
  *   oldest first. `inbox` is an address: its inbox is made (forwarding,
  *   named after its address) unless there is one, on a domain the
  *   account has. `subject` defaults to the first email's; `folder` to
- *   `sent` when every email is outbound, else `inbox`. An email is
+ *   `sent` when every email is outbound, else `inbox`, and a `folder` of
+ *   `sent` or `inbox` given must agree with the emails. An email is
  *   `inbound` by default, from `sender@example.org` to the inbox and
  *   unread; an `outbound` one is from the inbox to
  *   `delivered@resend.dev` and read. Its `subject` defaults to the
@@ -120,12 +123,12 @@ import { escapeRegex } from './routes.mjs';
  * @property {Array<{ id?: string, client_id?: string,
  *   client?: { name?: string, logo_uri?: string | null },
  *   scopes?: string[], resource?: string | null, created_at?: string,
- *   revoked_at?: string, revoked_reason?: string }>} [oauthGrants] The
- *   team's OAuth grants (`GET /oauth/grants`), listed newest first.
- *   `scopes` defaults to `emails:send` and `full_access`; a grant with
- *   `revoked_at` is revoked, `revoked_reason` defaulting to
- *   `revoked_from_api`. An `oAuth2` case's own connection is not one of
- *   them.
+ *   revoked_at?: string | null, revoked_reason?: string | null }>}
+ *   [oauthGrants] The team's OAuth grants (`GET /oauth/grants`), listed
+ *   newest first. `scopes` defaults to `emails:send` and `full_access`; a
+ *   grant with `revoked_at` is revoked, `revoked_reason` defaulting to
+ *   `revoked_from_api`; a `revoked_reason` needs a `revoked_at`. An
+ *   `oAuth2` case's own connection is not one of them.
  */
 
 /** The `Setup` keys `createAccount` handles itself; areas seed the rest. */
@@ -137,7 +140,7 @@ const normalize = (path) => (path.length > 1 ? path.replace(/\/+$/, '') : path);
 function templateRegex(template) {
   const source = normalize(template)
     .split('/')
-    .map((s) => (/^\{[^}]+\}$/.test(s) ? '[^/]+' : escapeRegex(s)))
+    .map((s) => (isParam(s) ? '[^/]+' : escapeRegex(s)))
     .join('/');
   return new RegExp(`^${source}$`);
 }

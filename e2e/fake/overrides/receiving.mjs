@@ -1,6 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { notFound, validationError } from '../errors.mjs';
-import { isObject, listReply, reply, UUID } from './contacts-store.mjs';
+import {
+  isObject,
+  listReply,
+  reply,
+  seedTime,
+  UUID,
+} from './contacts-store.mjs';
 import {
   attachmentView,
   contentTypeOf,
@@ -59,10 +65,10 @@ export function seedReceived(account, list) {
     const id = entry.id ?? randomUUID();
     if (!UUID.test(id)) fail(`the id ${id} is not a UUID`);
     if (items.has(id)) fail(`the id ${id} is used twice`);
-    const created = entry.created_at ?? account.clock.iso();
-    if (Number.isNaN(Date.parse(created))) {
-      fail(`created_at ${JSON.stringify(created)} is not an ISO date`);
-    }
+    const created =
+      entry.created_at === undefined
+        ? account.clock.iso()
+        : seedTime(entry.created_at, `setup.received[${i}].created_at`);
     const attachments = entry.attachments ?? [];
     if (!Array.isArray(attachments) || !attachments.every(isObject)) {
       fail('attachments must be an array of objects');
@@ -81,7 +87,7 @@ export function seedReceived(account, list) {
       headers: entry.headers ?? null,
       // unverified: the Message-ID of a received email is the sender's.
       message_id: entry.message_id ?? `<${id}@mail.example.com>`,
-      created_at: new Date(Date.parse(created)).toISOString(),
+      created_at: created,
       attachments: attachments.map(receivedAttachment),
     });
   });

@@ -393,18 +393,18 @@ function distinct(list, seen) {
 const own = (inbox) => new Set([inbox.email_address.toLowerCase()]);
 
 /**
- * Who a reply to `email` goes to (the spec's Reply and its `reply_all`):
- * for an email the inbox received, its Reply-To addresses, else its
- * sender; for one the inbox sent, its Reply-To addresses that aren't the
- * inbox, else its `to`. Never the inbox, each address once: it may be no
- * one.
+ * Who a reply to `email` goes to (the spec's Reply, its `reply_all` and
+ * Create Draft): for an email the inbox received, its Reply-To addresses,
+ * else its sender; for one the inbox sent, its `to`, or with `replyAll`
+ * its Reply-To addresses that aren't the inbox, else its `to`. A reply
+ * draft's default `to` is a reply's without `replyAll`. Never the inbox,
+ * each address once: it may be no one.
  */
-// unverified: that a reply without `reply_all` and a reply draft go to
-// the Reply-To of an email the inbox sent too; the spec gives that rule
-// under `reply_all`, and "that message's `to` recipients" elsewhere.
-export function replyRecipients(inbox, email) {
+// unverified: that a reply without `reply_all` leaves out the inbox and
+// duplicates too; the spec says so under `reply_all` ("always excluded").
+export function replyRecipients(inbox, email, replyAll = false) {
   if (email.direction === 'outbound') {
-    const replyTo = distinct(email.reply_to, own(inbox));
+    const replyTo = replyAll ? distinct(email.reply_to, own(inbox)) : [];
     return replyTo.length > 0 ? replyTo : distinct(email.to, own(inbox));
   }
   const to = email.reply_to.length > 0 ? email.reply_to : [email.from];

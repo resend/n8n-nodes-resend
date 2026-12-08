@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { fakeError, validationError } from '../errors.mjs';
+import { isMissing } from '../validate.mjs';
 import { reply } from './contacts-store.mjs';
 import { canHostInbox, findDomainByName } from './domains-store.mjs';
 import {
@@ -207,14 +208,15 @@ export const overrides = {
   },
 
   /**
-   * The spec doesn't mark this body required, unlike every other inbox
-   * write; without one, the fake answers as the engine does for those.
+   * The spec marks this body optional, as it does Send Draft's, which may
+   * have none; without one (`isMissing`), the fake answers as the engine
+   * does for a body the spec requires.
    */
   // unverified: Resend's answer to an update without a body.
   'PATCH /inboxes/{inbox_id}/labels/{label_id}'(ctx) {
     const { labels, label, error } = labelAt(ctx);
     if (error) return error;
-    if (ctx.body === undefined) {
+    if (isMissing(ctx.body)) {
       return validationError('request body is required');
     }
     const { name, color } = ctx.body;

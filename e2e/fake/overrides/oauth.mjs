@@ -68,7 +68,8 @@ export function seed(account, setup) {
       entry.revoked_at === undefined || entry.revoked_at === null
         ? null
         : seedTime(entry.revoked_at, `${at}.revoked_at`);
-    if (entry.revoked_reason !== undefined && revokedAt === null) {
+    // `null` as the list writes an active grant's.
+    if (entry.revoked_reason != null && revokedAt === null) {
       throw new Error(`${at}.revoked_reason needs revoked_at`);
     }
     grants.set(id, {

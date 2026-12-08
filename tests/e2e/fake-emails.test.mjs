@@ -1227,6 +1227,21 @@ describe('receiving', () => {
     expect(fake.violations).toEqual([]);
   });
 
+  it('stores a seeded time with an offset in UTC', async () => {
+    const { call } = setup({
+      received: [
+        {
+          id: R1,
+          from: 'a@x.test',
+          to: 'b@x.test',
+          created_at: '2026-01-12T11:30:00+02:00',
+        },
+      ],
+    });
+    const got = await call('GET', `/emails/receiving/${R1}`);
+    expect(got.body.created_at).toBe('2026-01-12T09:30:00.000Z');
+  });
+
   it('rejects a bad setup.received entry, naming it', () => {
     const fake = createFake({ spec });
     expect(() =>
@@ -1240,11 +1255,15 @@ describe('receiving', () => {
         ],
       }),
     ).toThrow(/setup\.received\[1\]: .*twice/);
-    expect(() =>
-      fake.createAccount({
-        received: [{ from: 'a@x.test', to: 'b@x.test', created_at: 'later' }],
-      }),
-    ).toThrow(/setup\.received\[0\]: .*created_at/);
+    // Times are read as the other setup keys read them (`seedTime`): a
+    // string `Date` reads, not a number it would take for a year.
+    for (const created_at of ['later', 0, 2026, null]) {
+      expect(() =>
+        fake.createAccount({
+          received: [{ from: 'a@x.test', to: 'b@x.test', created_at }],
+        }),
+      ).toThrow(/^setup\.received\[0\]\.created_at is not a time$/);
+    }
     expect(() => fake.createAccount({ received: {} })).toThrow(
       /setup\.received must be an array/,
     );

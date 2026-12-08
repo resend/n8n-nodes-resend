@@ -168,6 +168,15 @@ describe('OAuth grants', () => {
     expect((await call('DELETE', `/oauth/grants/${OLD}`)).status).toBe(404);
   });
 
+  it('seeds an active grant written as the list writes it, with nulls', async () => {
+    const { call } = setup({
+      oauthGrants: [{ id: OLD, revoked_at: null, revoked_reason: null }],
+    });
+    const [grant] = (await call('GET', '/oauth/grants')).body.data;
+    expect(grant).toMatchObject({ revoked_at: null, revoked_reason: null });
+    expect((await call('DELETE', `/oauth/grants/${OLD}`)).status).toBe(200);
+  });
+
   it('reads its times as setup.threads does: any offset, listed in UTC', async () => {
     const { call } = setup({
       oauthGrants: [

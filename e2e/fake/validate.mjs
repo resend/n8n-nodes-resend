@@ -165,7 +165,9 @@ function toViolations(where, errors) {
   return out;
 }
 
-const isMissing = (body) => body === undefined || body === null || body === '';
+/** Whether a request has no body: none, a JSON `null` or an empty string. */
+export const isMissing = (body) =>
+  body === undefined || body === null || body === '';
 
 const isEmpty = (body) =>
   isMissing(body) || (isObject(body) && Object.keys(body).length === 0);

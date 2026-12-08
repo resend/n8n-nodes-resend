@@ -499,9 +499,11 @@ export const overrides = {
   },
 
   /**
-   * To the email's Reply-To or sender (`replyRecipients`), a 422 when
-   * that leaves no one (the spec); with `reply_all`, the others on it are
-   * copied (`replyCc`). The subject defaults to the thread's with `Re:`.
+   * To the email's Reply-To or sender, or for one the inbox sent its `to`
+   * (`replyRecipients`; `reply_all` changes that for a sent email), a 422
+   * when that leaves no one (the spec); with `reply_all`, the others on
+   * it are copied (`replyCc`). The subject defaults to the thread's with
+   * `Re:`.
    */
   [`POST ${EMAIL}/reply`](ctx) {
     const { inbox, thread, email, error } = threadEmailAt(ctx);
@@ -509,18 +511,13 @@ export const overrides = {
     const { body } = ctx;
     const problem = addressesError(body, ['cc', 'bcc']) ?? bodyError(body);
     if (problem) return problem;
-    const to = replyRecipients(inbox, email);
+    const replyAll = body.reply_all === true;
+    const to = replyRecipients(inbox, email, replyAll);
     if (to.length === 0) {
       // unverified: the wording.
       return validationError('No recipient could be found for the reply.');
     }
-    const cc = replyCc(
-      inbox,
-      email,
-      to,
-      recipients(body.cc),
-      body.reply_all === true,
-    );
+    const cc = replyCc(inbox, email, to, recipients(body.cc), replyAll);
     const bcc = recipients(body.bcc);
     const tooMany = recipientsError(to, cc, bcc);
     if (tooMany) return tooMany;
