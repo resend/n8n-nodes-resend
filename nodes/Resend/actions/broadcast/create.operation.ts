@@ -217,7 +217,9 @@ export async function execute(
   if (replyTo.length) {
     body.reply_to = replyTo.length === 1 ? replyTo[0] : replyTo;
   }
-  if (createOptions.text) {
+  // Sent even when empty: an empty text stops Resend from generating a plain
+  // text version from the HTML.
+  if (createOptions.text !== undefined) {
     body.text = createOptions.text;
   }
   if (createOptions.topicId) {
