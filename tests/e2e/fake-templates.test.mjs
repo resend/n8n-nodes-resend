@@ -1,21 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { expectError, fakeAccount } from './helpers/fake.mjs';
+import {
+  at,
+  expectError,
+  fakeAccount,
+  MINUTE,
+  MISSING,
+  UUID,
+} from './helpers/fake.mjs';
 
-const START = Date.parse('2026-01-15T10:00:00.000Z');
-const MINUTE = 60_000;
-const at = (ms) => new Date(START + ms).toISOString();
-const MISSING = '00000000-0000-4000-8000-000000000000';
-const UUID =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const FROM = 'Acme <me@example.com>';
 
 function setup(accountSetup) {
-  const { call, ok, fake, account } = fakeAccount(accountSetup);
-  const create = async (body) => {
-    const res = await call('POST', '/templates', body);
-    expect(res.status, JSON.stringify(res.body)).toBe(201);
-    return res.body.id;
-  };
+  const { call, ok, created, fake, account } = fakeAccount(accountSetup);
+  const create = async (body) => (await created('POST', '/templates', body)).id;
   const publish = async (idOrAlias) => {
     const res = await call('POST', `/templates/${idOrAlias}/publish`);
     expect(res.status, JSON.stringify(res.body)).toBe(200);

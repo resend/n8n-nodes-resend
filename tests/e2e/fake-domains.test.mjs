@@ -1,27 +1,24 @@
-import Ajv2020 from 'ajv/dist/2020.js';
-import addFormats from 'ajv-formats';
 import { describe, expect, it } from 'vitest';
 import { createFake } from '../../e2e/fake/engine.mjs';
 import { isVerifiedSender } from '../../e2e/fake/overrides/outbox.mjs';
-import { expectError, fakeAccount, spec } from './helpers/fake.mjs';
+import {
+  at,
+  DAY,
+  expectError,
+  expectSpecEvents,
+  fakeAccount,
+  MINUTE,
+  MISSING,
+  spec,
+  UUID,
+} from './helpers/fake.mjs';
 
-const START = Date.parse('2026-01-15T10:00:00.000Z');
-const MINUTE = 60_000;
-const DAY = 24 * 60 * MINUTE;
-const at = (ms) => new Date(START + ms).toISOString();
-const MISSING = '00000000-0000-4000-8000-000000000000';
-const UUID =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const D1 = '11111111-1111-4111-8111-111111111111';
 const D2 = '22222222-2222-4222-8222-222222222222';
 
 function setup(accountSetup) {
-  const { call, ok, account, fake } = fakeAccount(accountSetup);
-  const create = async (body) => {
-    const res = await call('POST', '/domains', body);
-    expect(res.status, JSON.stringify(res.body)).toBe(201);
-    return res.body;
-  };
+  const { call, ok, created, account, fake } = fakeAccount(accountSetup);
+  const create = (body) => created('POST', '/domains', body);
   const get = (id) => ok('GET', `/domains/${id}`);
   const send = (from) =>
     call('POST', '/emails', {
@@ -38,36 +35,12 @@ function setup(accountSetup) {
   return { fake, account, call, create, get, send, idOf };
 }
 
-/** Webhook event schemas from the spec, by event type. */
-const eventSchemas = (() => {
-  const ajv = new Ajv2020({ strict: false, validateSchema: false });
-  addFormats(ajv);
-  ajv.addSchema({ ...spec, $id: 'resend' });
-  const names = {
-    'domain.created': 'DomainCreatedEvent',
-    'domain.updated': 'DomainUpdatedEvent',
-    'domain.deleted': 'DomainDeletedEvent',
-  };
-  return (type) => ajv.getSchema(`resend#/components/schemas/${names[type]}`);
-})();
-
 /** The domain events of `domainId`, oldest first, as `[type, status, at]`. */
 const eventsOf = (account, domainId) =>
   account.events
     .filter((e) => e.type.startsWith('domain.') && e.data.id === domainId)
     .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))
     .map((e) => [e.type, e.data.status, e.created_at]);
-
-/** Every `domain.*` event of the account matches the spec's schema. */
-const expectSpecEvents = (account) => {
-  const events = account.events.filter((e) => e.type.startsWith('domain.'));
-  expect(events.length).toBeGreaterThan(0);
-  for (const event of events) {
-    const validate = eventSchemas(event.type);
-    expect(validate, event.type).toBeTypeOf('function');
-    expect(validate(event), JSON.stringify(validate.errors)).toBe(true);
-  }
-};
 
 const statuses = (domain) => domain.records.map((r) => r.status);
 

@@ -1,16 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { createFake } from '../../e2e/fake/engine.mjs';
-import { expectError, fakeAccount, spec } from './helpers/fake.mjs';
-
-const START = Date.parse('2026-01-15T10:00:00.000Z');
-const SECOND = 1000;
-const MINUTE = 60 * SECOND;
-const HOUR = 60 * MINUTE;
-const DAY = 24 * HOUR;
-const at = (ms) => new Date(START + ms).toISOString();
-const MISSING = '00000000-0000-4000-8000-000000000000';
-const UUID =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+import {
+  at,
+  DAY,
+  expectError,
+  fakeAccount,
+  HOUR,
+  MINUTE,
+  MISSING,
+  spec,
+  UUID,
+} from './helpers/fake.mjs';
 
 const ADA = 'c0000000-0000-4000-8000-00000000000a';
 const ADA_EMAIL = 'delivered+ada@resend.dev';

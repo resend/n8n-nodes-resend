@@ -1,11 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createFake } from '../../e2e/fake/engine.mjs';
 import { E2E_OAUTH_CLIENT_ID as CLIENT } from '../../e2e/runner/workflow.mjs';
-import { fakeAccount, spec } from './helpers/fake.mjs';
+import { at, fakeAccount, MINUTE, MISSING, spec } from './helpers/fake.mjs';
 
-const START = Date.parse('2026-01-15T10:00:00.000Z');
-const MINUTE = 60 * 1000;
-const at = (ms) => new Date(START + ms).toISOString();
 /**
  * A time as Resend's grant list writes it: Postgres's text, in UTC, its
  * fraction of a second without trailing zeros.
@@ -14,7 +11,6 @@ const listed = (ms) =>
   at(ms)
     .replace('T', ' ')
     .replace(/\.?0*Z$/, '+00');
-const MISSING = '00000000-0000-4000-8000-000000000000';
 
 const OLD = '650e8400-e29b-41d4-a716-446655440001';
 const NEW = '650e8400-e29b-41d4-a716-446655440002';
@@ -203,20 +199,22 @@ describe('OAuth grants', () => {
     ]);
   });
 
-  it('rejects a grant setup it cannot read', () => {
+  it.each([
+    [{ created_at: 'soon' }, /oauthGrants\[0\]\.created_at is not a time/],
+    [{ revoked_at: 'later' }, /oauthGrants\[0\]\.revoked_at is not a time/],
+    [
+      { revoked_reason: 'revoked_from_api' },
+      /oauthGrants\[0\]\.revoked_reason needs revoked_at/,
+    ],
+  ])('rejects the grant setup %j', (grant, problem) => {
     const fake = createFake({ spec });
-    for (const [grant, problem] of [
-      [{ created_at: 'soon' }, /oauthGrants\[0\]\.created_at is not a time/],
-      [{ revoked_at: 'later' }, /oauthGrants\[0\]\.revoked_at is not a time/],
-      [
-        { revoked_reason: 'revoked_from_api' },
-        /oauthGrants\[0\]\.revoked_reason needs revoked_at/,
-      ],
-    ]) {
-      expect(() =>
-        fake.createAccount({ oauthGrants: [{ id: OLD, ...grant }] }),
-      ).toThrow(problem);
-    }
+    expect(() =>
+      fake.createAccount({ oauthGrants: [{ id: OLD, ...grant }] }),
+    ).toThrow(problem);
+  });
+
+  it('rejects other grant setups it cannot read', () => {
+    const fake = createFake({ spec });
     expect(() =>
       fake.createAccount({ oauthGrants: [{ id: OLD, colour: 'red' }] }),
     ).toThrow(/oauthGrants\[0\].*colour/);

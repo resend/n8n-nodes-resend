@@ -3,18 +3,20 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createFake } from '../../e2e/fake/engine.mjs';
 import { listen } from '../../e2e/fake/server.mjs';
 import { deliver, loopbackTarget, signSvix } from '../../e2e/fake/webhooks.mjs';
-import { expectError, fakeAccount, spec } from './helpers/fake.mjs';
+import {
+  at,
+  DAY,
+  expectError,
+  fakeAccount,
+  HOUR,
+  MINUTE,
+  MISSING,
+  SECOND,
+  spec,
+  UUID,
+} from './helpers/fake.mjs';
 import { closeServers, receiver, triggerVerdict } from './helpers/servers.mjs';
 
-const START = Date.parse('2026-01-15T10:00:00.000Z');
-const SECOND = 1000;
-const MINUTE = 60 * SECOND;
-const HOUR = 60 * MINUTE;
-const DAY = 24 * HOUR;
-const at = (ms) => new Date(START + ms).toISOString();
-const MISSING = '00000000-0000-4000-8000-000000000000';
-const UUID =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 /** `whsec_` and 24 random bytes in base64. */
 const SECRET = /^whsec_[A-Za-z0-9+/]{32}$/;
 const EVENT_ID = /^msg_[0-9A-Za-z]{27}$/;
@@ -34,12 +36,9 @@ const RETRIES = [
 afterEach(closeServers);
 
 function setup(accountSetup) {
-  const { call, fake, account } = fakeAccount(accountSetup);
-  const create = async (endpoint, events = ['email.sent']) => {
-    const res = await call('POST', '/webhooks', { endpoint, events });
-    expect(res.status, JSON.stringify(res.body)).toBe(201);
-    return res.body;
-  };
+  const { call, created, fake, account } = fakeAccount(accountSetup);
+  const create = (endpoint, events = ['email.sent']) =>
+    created('POST', '/webhooks', { endpoint, events });
   const send = (fields = {}) =>
     call('POST', '/emails', {
       from: FROM,
@@ -83,27 +82,29 @@ describe('loopbackTarget', () => {
       address: '::1',
       port: 8443,
     });
-    for (const endpoint of [
-      'https://example.com/hook',
-      'http://127.0.0.1.nip.io/hook',
-      'http://localhost./hook',
-      'http://[::ffff:127.0.0.1]/hook',
-      'http://10.0.0.1/hook',
-      'ftp://localhost/hook',
-      'not a url',
-    ]) {
-      expect(loopbackTarget(endpoint), endpoint).toBeUndefined();
-    }
   });
 
-  it('keeps an explicit port 0, and takes the default only when there is no port', () => {
-    for (const endpoint of [
-      'http://127.0.0.1:0/hook',
-      'https://localhost:0/hook',
-      'http://[::1]:0/hook',
-    ]) {
-      expect(loopbackTarget(endpoint), endpoint).toMatchObject({ port: 0 });
-    }
+  it.each([
+    'https://example.com/hook',
+    'http://127.0.0.1.nip.io/hook',
+    'http://localhost./hook',
+    'http://[::ffff:127.0.0.1]/hook',
+    'http://10.0.0.1/hook',
+    'ftp://localhost/hook',
+    'not a url',
+  ])('refuses %s as a target', (endpoint) => {
+    expect(loopbackTarget(endpoint)).toBeUndefined();
+  });
+
+  it.each([
+    'http://127.0.0.1:0/hook',
+    'https://localhost:0/hook',
+    'http://[::1]:0/hook',
+  ])('keeps an explicit port 0 in %s', (endpoint) => {
+    expect(loopbackTarget(endpoint)).toMatchObject({ port: 0 });
+  });
+
+  it('takes the default port only when there is no port', () => {
     // The URL parser drops a default port that is written out.
     expect(loopbackTarget('http://127.0.0.1:80/hook').port).toBe(80);
     expect(loopbackTarget('https://localhost/hook').port).toBe(443);
@@ -872,34 +873,31 @@ describe('setup.webhooks', () => {
     ).toBeUndefined();
   });
 
-  it('rejects a setup webhook Resend would refuse, naming it', () => {
+  it.each([
+    [{ events: ['email.sent'] }, /setup\.webhooks\[0\].*endpoint/],
+    [{ endpoint: 'nope', events: ['email.sent'] }, /endpoint/],
+    [{ endpoint: 'https://e.com', events: [] }, /events/],
+    [{ endpoint: 'https://e.com', events: ['x.y'] }, /x\.y/],
+    [
+      { endpoint: 'https://e.com', events: ['email.sent'], status: 'on' },
+      /status/,
+    ],
+    [
+      {
+        endpoint: 'https://e.com',
+        events: ['email.sent'],
+        signing_secret: 'secret',
+      },
+      /whsec_/,
+    ],
+    [{ endpoint: 'https://e.com', events: ['email.sent'], id: 'x' }, /UUID/],
+    [
+      { endpoint: 'https://e.com', events: ['email.sent'], color: 'red' },
+      /unknown key "color"/,
+    ],
+  ])('rejects the setup webhook %j, naming it', (entry, message) => {
     const fake = createFake({ spec });
-    const bad = [
-      [{ events: ['email.sent'] }, /setup\.webhooks\[0\].*endpoint/],
-      [{ endpoint: 'nope', events: ['email.sent'] }, /endpoint/],
-      [{ endpoint: 'https://e.com', events: [] }, /events/],
-      [{ endpoint: 'https://e.com', events: ['x.y'] }, /x\.y/],
-      [
-        { endpoint: 'https://e.com', events: ['email.sent'], status: 'on' },
-        /status/,
-      ],
-      [
-        {
-          endpoint: 'https://e.com',
-          events: ['email.sent'],
-          signing_secret: 'secret',
-        },
-        /whsec_/,
-      ],
-      [{ endpoint: 'https://e.com', events: ['email.sent'], id: 'x' }, /UUID/],
-      [
-        { endpoint: 'https://e.com', events: ['email.sent'], color: 'red' },
-        /unknown key "color"/,
-      ],
-    ];
-    for (const [entry, message] of bad) {
-      expect(() => fake.createAccount({ webhooks: [entry] })).toThrow(message);
-    }
+    expect(() => fake.createAccount({ webhooks: [entry] })).toThrow(message);
   });
 });
 

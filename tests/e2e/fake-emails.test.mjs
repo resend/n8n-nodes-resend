@@ -1,5 +1,3 @@
-import Ajv2020 from 'ajv/dist/2020.js';
-import addFormats from 'ajv-formats';
 import { describe, expect, it } from 'vitest';
 import { createFake } from '../../e2e/fake/engine.mjs';
 import { overrides } from '../../e2e/fake/overrides/index.mjs';
@@ -12,14 +10,20 @@ import {
   readDuration,
   settleEmails,
 } from '../../e2e/fake/overrides/outbox.mjs';
-import { expectError, fakeAccount, spec } from './helpers/fake.mjs';
+import {
+  DAY,
+  expectError,
+  expectSpecEvents,
+  fakeAccount,
+  HOUR,
+  MINUTE,
+  MISSING,
+  START,
+  spec,
+  UUID,
+} from './helpers/fake.mjs';
 
 const FROM = 'Acme <me@example.com>';
-const START = Date.parse('2026-01-15T10:00:00.000Z');
-const HOUR = 3_600_000;
-const MISSING = '00000000-0000-4000-8000-000000000000';
-const UUID =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 /** A 1×1 PNG. */
 const PIXEL =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
@@ -43,30 +47,6 @@ function setup(accountSetup, fakeOptions) {
 
 const typesOf = (account, emailId) =>
   account.events.filter((e) => e.data.email_id === emailId).map((e) => e.type);
-
-/** Webhook event schemas from the spec, by event type. */
-const eventSchemas = (() => {
-  const ajv = new Ajv2020({ strict: false, validateSchema: false });
-  addFormats(ajv);
-  ajv.addSchema({ ...spec, $id: 'resend' });
-  const names = {
-    'email.scheduled': 'EmailScheduledEvent',
-    'email.sent': 'EmailSentEvent',
-    'email.delivered': 'EmailDeliveredEvent',
-    'email.bounced': 'EmailBouncedEvent',
-    'email.complained': 'EmailComplainedEvent',
-    'email.suppressed': 'EmailSuppressedEvent',
-  };
-  return (type) => ajv.getSchema(`resend#/components/schemas/${names[type]}`);
-})();
-
-const expectSpecEvents = (account) => {
-  for (const event of account.events) {
-    const validate = eventSchemas(event.type);
-    expect(validate, event.type).toBeTypeOf('function');
-    expect(validate(event), JSON.stringify(validate.errors)).toBe(true);
-  }
-};
 
 describe('POST /emails', () => {
   it('stores the email in the outbox and emits sent, then delivered', async () => {
@@ -382,8 +362,6 @@ describe('test addresses', () => {
 
 describe('readDuration', () => {
   it("reads the docs' durations, short units and sums of them", () => {
-    const MINUTE = 60_000;
-    const DAY = 24 * HOUR;
     const cases = {
       // Resend's delay, timeout and share examples.
       '30 minutes': 30 * MINUTE,
@@ -418,50 +396,57 @@ describe('readDuration', () => {
     for (const [text, ms] of Object.entries(cases)) {
       expect(readDuration(text), text).toBe(ms);
     }
-    for (const bad of [
-      'soon',
-      'a while',
-      '3 fortnights',
-      '1 month',
-      'am',
-      'an',
-      '1 hour and',
-      'and 1 hour',
-      '1 hour 30',
-      'hour',
-      '-1 hour',
-      '',
-      5,
-      undefined,
-    ]) {
-      expect(readDuration(bad), String(bad)).toBeUndefined();
-    }
+  });
+
+  it.each([
+    'soon',
+    'a while',
+    '3 fortnights',
+    '1 month',
+    'am',
+    'an',
+    '1 hour and',
+    'and 1 hour',
+    '1 hour 30',
+    'hour',
+    '-1 hour',
+    '',
+    5,
+    undefined,
+  ])('reads %j as no duration', (bad) => {
+    expect(readDuration(bad)).toBeUndefined();
   });
 });
 
 describe('scheduling', () => {
+  it.each(['soon', 'in 3 fortnights', '2026-13-40', ''])(
+    'refuses the time %j',
+    (bad) => {
+      expect(parseScheduledAt(bad, START).error).toMatch(/scheduled_at/);
+    },
+  );
+
   it('parses ISO and the natural language forms Resend documents', () => {
-    const at = (value) => parseScheduledAt(value, START).at;
-    expect(at('2026-01-15T13:00:00Z')).toBe('2026-01-15T13:00:00.000Z');
-    expect(at('2026-01-15T14:00:00+01:00')).toBe('2026-01-15T13:00:00.000Z');
-    expect(at('in 1 hour')).toBe('2026-01-15T11:00:00.000Z');
-    expect(at('in 3 hours')).toBe('2026-01-15T13:00:00.000Z');
-    expect(at('in 1 min')).toBe('2026-01-15T10:01:00.000Z');
-    expect(at('in 2 days')).toBe('2026-01-17T10:00:00.000Z');
-    expect(at('In An Hour')).toBe('2026-01-15T11:00:00.000Z');
-    expect(at('in 1 hour and 30 minutes')).toBe('2026-01-15T11:30:00.000Z');
-    expect(at('in 90m')).toBe('2026-01-15T11:30:00.000Z');
-    expect(at('tomorrow at 9am')).toBe('2026-01-16T09:00:00.000Z');
-    expect(at('today at 5:30pm')).toBe('2026-01-15T17:30:00.000Z');
-    expect(at('tomorrow')).toBe('2026-01-16T10:00:00.000Z');
+    const parsed = (value) => parseScheduledAt(value, START).at;
+    expect(parsed('2026-01-15T13:00:00Z')).toBe('2026-01-15T13:00:00.000Z');
+    expect(parsed('2026-01-15T14:00:00+01:00')).toBe(
+      '2026-01-15T13:00:00.000Z',
+    );
+    expect(parsed('in 1 hour')).toBe('2026-01-15T11:00:00.000Z');
+    expect(parsed('in 3 hours')).toBe('2026-01-15T13:00:00.000Z');
+    expect(parsed('in 1 min')).toBe('2026-01-15T10:01:00.000Z');
+    expect(parsed('in 2 days')).toBe('2026-01-17T10:00:00.000Z');
+    expect(parsed('In An Hour')).toBe('2026-01-15T11:00:00.000Z');
+    expect(parsed('in 1 hour and 30 minutes')).toBe('2026-01-15T11:30:00.000Z');
+    expect(parsed('in 90m')).toBe('2026-01-15T11:30:00.000Z');
+    expect(parsed('tomorrow at 9am')).toBe('2026-01-16T09:00:00.000Z');
+    expect(parsed('today at 5:30pm')).toBe('2026-01-15T17:30:00.000Z');
+    expect(parsed('tomorrow')).toBe('2026-01-16T10:00:00.000Z');
     // 2026-01-15 is a Thursday.
-    expect(at('Friday at 3pm')).toBe('2026-01-16T15:00:00.000Z');
-    expect(at('friday at 3pm ET')).toBe('2026-01-16T20:00:00.000Z');
-    expect(at('thursday at 9am')).toBe('2026-01-22T09:00:00.000Z');
-    expect(at('today at 14:00 UTC')).toBe('2026-01-15T14:00:00.000Z');
-    for (const bad of ['soon', 'in 3 fortnights', '2026-13-40', '']) {
-      expect(parseScheduledAt(bad, START).error, bad).toMatch(/scheduled_at/);
-    }
+    expect(parsed('Friday at 3pm')).toBe('2026-01-16T15:00:00.000Z');
+    expect(parsed('friday at 3pm ET')).toBe('2026-01-16T20:00:00.000Z');
+    expect(parsed('thursday at 9am')).toBe('2026-01-22T09:00:00.000Z');
+    expect(parsed('today at 14:00 UTC')).toBe('2026-01-15T14:00:00.000Z');
     expect(parseScheduledAt('2026-01-15T09:00:00Z', START).error).toMatch(
       /future/,
     );
@@ -809,6 +794,33 @@ describe('attachments', () => {
 });
 
 describe('POST /emails/{email_id}/share', () => {
+  it.each([
+    '2 hours',
+    '1 day',
+    '48h',
+    '30 minutes',
+    'a day',
+    '1 hour and 30 minutes',
+    '1 day 12 hours',
+  ])('shares for %s', async (expires_in) => {
+    const { send, call } = setup();
+    const id = (await send()).body.id;
+    const share = await call('POST', `/emails/${id}/share`, { expires_in });
+    expect(share.status).toBe(200);
+  });
+
+  it.each(['72h', '1 week', '2 days and 1 minute'])(
+    'refuses to share for %s',
+    async (expires_in) => {
+      const { send, call } = setup();
+      const id = (await send()).body.id;
+      const res = await call('POST', `/emails/${id}/share`, { expires_in });
+      expectError(res, 422, {
+        message: 'The `expires_in` must not exceed 48 hours.',
+      });
+    },
+  );
+
   it('answers a share URL, 48 hours at most', async () => {
     const { fake, send, call } = setup();
     const id = (await send()).body.id;
@@ -824,27 +836,6 @@ describe('POST /emails/{email_id}/share', () => {
     const fallback = await call('POST', `/emails/${id}/share`);
     expect(fallback.status).toBe(200);
     expect(fallback.body.url).not.toBe(share.body.url);
-    for (const ok of [
-      '2 hours',
-      '1 day',
-      '48h',
-      '30 minutes',
-      'a day',
-      '1 hour and 30 minutes',
-      '1 day 12 hours',
-    ]) {
-      expect(
-        (await call('POST', `/emails/${id}/share`, { expires_in: ok })).status,
-        ok,
-      ).toBe(200);
-    }
-    for (const over of ['72h', '1 week', '2 days and 1 minute']) {
-      expectError(
-        await call('POST', `/emails/${id}/share`, { expires_in: over }),
-        422,
-        { message: 'The `expires_in` must not exceed 48 hours.' },
-      );
-    }
     // The fake's duration grammar is its own, and its message says so.
     expectError(
       await call('POST', `/emails/${id}/share`, { expires_in: 'a while' }),
@@ -1362,23 +1353,28 @@ describe('parseAddress', () => {
       name: 'Acme, Inc.',
       email: 'a@example.com',
     });
-    for (const bad of ['', 'nope', 'a@b', '<a@example.com', 5]) {
-      expect(parseAddress(bad), String(bad)).toBeNull();
-    }
   });
+
+  it.each(['', 'nope', 'a@b', '<a@example.com', 5])(
+    'reads %j as no address',
+    (bad) => {
+      expect(parseAddress(bad)).toBeNull();
+    },
+  );
 
   it('wants dots only between the parts of the local name', () => {
     expect(parseAddress('ada.lovelace@example.com')?.email).toBe(
       'ada.lovelace@example.com',
     );
-    for (const bad of [
-      '..@example.com',
-      '.ada@example.com',
-      'ada.@example.com',
-      'ada..lovelace@example.com',
-      'Ada <ada.@example.com>',
-    ]) {
-      expect(parseAddress(bad), bad).toBeNull();
-    }
+  });
+
+  it.each([
+    '..@example.com',
+    '.ada@example.com',
+    'ada.@example.com',
+    'ada..lovelace@example.com',
+    'Ada <ada.@example.com>',
+  ])('refuses dots misplaced in %s', (bad) => {
+    expect(parseAddress(bad)).toBeNull();
   });
 });

@@ -1,9 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createFake } from '../../e2e/fake/engine.mjs';
 import { segmentMembers } from '../../e2e/fake/overrides/contacts.mjs';
-import { expectError, fakeAccount, spec } from './helpers/fake.mjs';
-
-const START = Date.parse('2026-01-15T10:00:00.000Z');
+import { expectError, fakeAccount, START, spec } from './helpers/fake.mjs';
 
 const SEATS = '11111111-1111-4111-8111-111111111111';
 const SEG_A = '22222222-2222-4222-8222-222222222222';
@@ -31,20 +29,22 @@ describe('contacts', () => {
     expect(res.status).toBe(201);
   });
 
-  it('rejects an invalid email with 422', async () => {
+  it.each([
+    'not-an-email',
+    '.ada@example.com',
+    'ada.@example.com',
+    'ada..lovelace@example.com',
+  ])('rejects the email %s with 422', async (email) => {
     const { call } = fakeAccount();
-    for (const email of [
-      'not-an-email',
-      '.ada@example.com',
-      'ada.@example.com',
-      'ada..lovelace@example.com',
-    ]) {
-      expectError(await call('POST', '/contacts', { email }), 422);
-    }
-    expect(
-      (await call('POST', '/contacts', { email: 'ada.lovelace@example.com' }))
-        .status,
-    ).toBe(201);
+    expectError(await call('POST', '/contacts', { email }), 422);
+  });
+
+  it('accepts dots between the parts of the local name', async () => {
+    const { call } = fakeAccount();
+    const res = await call('POST', '/contacts', {
+      email: 'ada.lovelace@example.com',
+    });
+    expect(res.status).toBe(201);
   });
 
   it('gets, updates and deletes by id or by email', async () => {
@@ -639,24 +639,19 @@ describe('imports', () => {
     expectError(await importCsv(csv, { column_map: '{nope' }), 422);
   });
 
-  it('rejects custom property mappings that are not { column, type }', async () => {
+  it.each([
+    ['a list', ['Plan']],
+    ['a column name instead of an object', { plan: 'Plan' }],
+    ['no column', { plan: { type: 'string' } }],
+    ['an empty column', { plan: { column: '' } }],
+    // The spec's types: string, number or boolean.
+    ['an unknown type', { plan: { column: 'Plan', type: 'date' } }],
+  ])('rejects custom property mappings with %s', async (_label, properties) => {
     const { importCsv, account } = fakeAccount();
-    for (const properties of [
-      ['Plan'],
-      { plan: 'Plan' },
-      { plan: { type: 'string' } },
-      { plan: { column: '' } },
-      // The spec's types: string, number or boolean.
-      { plan: { column: 'Plan', type: 'date' } },
-    ]) {
-      const res = await importCsv('Email,Plan\na@example.com,pro\n', {
-        column_map: { email: 'Email', properties },
-      });
-      expectError(res, 422);
-      expect(res.body.message, JSON.stringify(properties)).toMatch(
-        /column_map/,
-      );
-    }
+    const res = await importCsv('Email,Plan\na@example.com,pro\n', {
+      column_map: { email: 'Email', properties },
+    });
+    expectError(res, 422, /column_map/);
     expect(account.store.collection('/contacts/imports').size).toBe(0);
   });
 
