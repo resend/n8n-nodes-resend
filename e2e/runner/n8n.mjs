@@ -11,6 +11,7 @@ import { createServer } from 'node:net';
 import { homedir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { N8N_MAIN } from '../wait-tracker-patch.mjs';
 
 /**
  * Installing, configuring and starting the local n8n the cases run in.
@@ -369,7 +370,7 @@ export function waitTrackerStatus(patches) {
 export function preloadCoverage(hellos) {
   const scripts = hellos.map((h) => h.script ?? '');
   return {
-    main: scripts.some((s) => /[\\/]n8n[\\/]bin[\\/]n8n$/.test(s)),
+    main: scripts.some((s) => N8N_MAIN.test(s)),
     taskRunner: scripts.some((s) =>
       /[\\/]task-runner[\\/]dist[\\/]start\.js$/.test(s),
     ),

@@ -12,9 +12,14 @@ import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createFake } from '../../e2e/fake/engine.mjs';
 import { listen } from '../../e2e/fake/server.mjs';
-import { n8nDir, waitTrackerStatus } from '../../e2e/runner/n8n.mjs';
+import {
+  n8nDir,
+  preloadCoverage,
+  waitTrackerStatus,
+} from '../../e2e/runner/n8n.mjs';
 import { loadSpec } from '../../e2e/spec/load.mjs';
 import {
+  N8N_MAIN,
   PATCHED_N8N_VERSION,
   patchWaitTracker,
   WAIT_POLL_MS,
@@ -105,10 +110,14 @@ function n8nLayout({ version, waitTracker = waitTrackerModule() }) {
   return { bin: join(pkg, 'bin', 'n8n'), other };
 }
 
-/** Runs `script` under the preload: `{ delays, stderr }`. */
-function runUnderPreload(script) {
+/**
+ * Runs `script` under the preload, after the `--import`s in `before`:
+ * `{ delays, stderr }`.
+ */
+function runUnderPreload(script, { before = [] } = {}) {
   return new Promise((done, fail) => {
-    const child = spawn(NODE, ['--import', PRELOAD, script], {
+    const imports = before.flatMap((url) => ['--import', url]);
+    const child = spawn(NODE, [...imports, '--import', PRELOAD, script], {
       env: { ...process.env, E2E_FAKE_URL: server.url },
       cwd: tmpdir(),
     });
@@ -128,6 +137,19 @@ function runUnderPreload(script) {
       }
       done({ delays: JSON.parse(stdout.trim()), stderr });
     });
+  });
+}
+
+/** `process.version` of the Node the children run on. */
+function nodeVersion() {
+  return new Promise((done, fail) => {
+    const child = spawn(NODE, ['-p', 'process.version']);
+    let out = '';
+    child.stdout.on('data', (c) => {
+      out += c;
+    });
+    child.on('error', fail);
+    child.on('close', () => done(out.trim()));
   });
 }
 
@@ -254,12 +276,54 @@ describe('the preload patches n8n as it loads dist/wait-tracker.js', () => {
     ]);
   });
 
+  it('says so, and changes nothing, on a Node without module.registerHooks()', async () => {
+    const fake = await startFake();
+    const { bin } = n8nLayout({ version: '2.50.8' });
+    const { delays, stderr } = await runUnderPreload(bin, {
+      before: [
+        `data:text/javascript,${encodeURIComponent("import m from 'node:module'; delete m.registerHooks;")}`,
+      ],
+    });
+    expect(delays).toEqual([60000, 60000]);
+    const reason = `Node ${await nodeVersion()} has no module.registerHooks(), which the e2e patch needs`;
+    expect(stderr).toContain(
+      `[e2e preload] warning: n8n's WaitTracker still polls every 60 s: ${reason}`,
+    );
+    expect(fake.patches).toEqual([
+      {
+        pid: expect.any(Number),
+        name: 'waitTracker',
+        applied: false,
+        pollMs: null,
+        reason,
+      },
+    ]);
+  });
+
   it("touches no other process: a script that isn't n8n's bin", async () => {
     const fake = await startFake();
     const { other } = n8nLayout({ version: '2.50.8' });
     const { delays } = await runUnderPreload(other);
     expect(delays).toEqual([60000, 60000]);
     expect(fake.patches).toEqual([]);
+  });
+});
+
+describe("N8N_MAIN: n8n's own process", () => {
+  it("matches n8n's bin only, and preloadCoverage counts n8n by it", () => {
+    const scripts = {
+      '/a/node_modules/n8n/bin/n8n': true,
+      'C:\\a\\node_modules\\n8n\\bin\\n8n': true,
+      '/a/node_modules/@n8n/task-runner/dist/start.js': false,
+      // A worker thread in n8n's process announces its own file.
+      '/a/node_modules/n8n/dist/eventbus/message-event-bus-writer/message-event-bus-log-writer-worker.js': false,
+      '/a/node_modules/n8n/bin/n8n.js': false,
+      '/a/other.js': false,
+    };
+    for (const [script, main] of Object.entries(scripts)) {
+      expect(N8N_MAIN.test(script), script).toBe(main);
+      expect(preloadCoverage([{ pid: 1, script }]).main, script).toBe(main);
+    }
   });
 });
 

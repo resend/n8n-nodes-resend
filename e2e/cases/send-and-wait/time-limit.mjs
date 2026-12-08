@@ -4,7 +4,6 @@ import {
   BROWSER,
   expectButtons,
   expectPage,
-  expectWaiting,
   KNOWN_ISSUE,
   NO_ACTION,
   ONE_EMAIL,
@@ -16,6 +15,12 @@ import {
 
 /** The time limit, in real time: n8n's own clock, not the fake's. */
 const LIMIT_MS = 2000;
+/**
+ * How long past the limit and n8n's poll the case waits for the timeout:
+ * long enough that a slow machine doesn't fail it, while a limit that
+ * never ends still does.
+ */
+const SLACK_MS = 10_000;
 
 export default {
   name: 'send and wait: with a 2 s time limit and no response, the workflow resumes after 2 s with its input passed through',
@@ -42,10 +47,15 @@ export default {
     const started = Date.now();
     await start(t, path, '?from=e2e');
     const { Approve } = expectButtons(t, await sentEmail(t), { Approve: true });
-    await expectWaiting(t, workflowId);
+    // No look at the execution while it waits: that window lasts only as
+    // long as the limit, and a slow machine could miss it. Every check
+    // below holds however late it runs.
     const execution = await t.waitForExecution(workflowId, {
-      timeoutMs: LIMIT_MS + pollMs + 3000,
+      timeoutMs: LIMIT_MS + pollMs + SLACK_MS,
     });
+    // The node sets its limit after `started`, so n8n can't time it out
+    // sooner, and a slow machine only makes this longer. A resume before
+    // the limit fails here; a limit that never ends fails just above.
     const waited = Date.now() - started;
     t.check(waited >= LIMIT_MS, true, `waited ${waited} ms: at least 2 s`);
     // With no response, n8n runs Send and Wait again disabled, which

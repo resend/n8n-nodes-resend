@@ -12,9 +12,10 @@ import { fakeError, notFound, validationError } from './errors.mjs';
  *   `fake.blocked`.
  * - `POST /__fake/hello` `{ pid, argv0, script }` (no key) appends to
  *   `fake.hellos`: a process announcing that it loaded the preload.
- * - `POST /__fake/patch` `{ pid, name, applied, pollMs?, reason? }` (no
- *   key) appends to `fake.patches`: what the preload did to n8n, such as
- *   shortening its WaitTracker's poll (`name: 'waitTracker'`).
+ * - `POST /__fake/patch` `{ pid, name, applied: true, pollMs }` or
+ *   `{ pid, name, applied: false, reason }` (no key) appends to
+ *   `fake.patches`: what the preload did to n8n, such as shortening its
+ *   WaitTracker's poll (`name: 'waitTracker'`).
  */
 
 const CONTROL_PREFIX = '/__fake/';
@@ -86,20 +87,44 @@ function patchControl(fake, body) {
   if (typeof applied !== 'boolean') {
     return validationError('`applied` must be true or false');
   }
-  if (pollMs !== undefined && !(Number.isFinite(pollMs) && pollMs > 0)) {
-    return validationError('`pollMs` must be a positive number');
-  }
-  if (reason !== undefined && typeof reason !== 'string') {
-    return validationError('`reason` must be a string');
-  }
+  const problem = applied
+    ? appliedProblem(pollMs, reason)
+    : notAppliedProblem(pollMs, reason);
+  if (problem) return validationError(problem);
   fake.patches.push({
     pid,
     name,
     applied,
-    pollMs: pollMs ?? null,
-    reason: reason ?? null,
+    pollMs: applied ? pollMs : null,
+    reason: applied ? null : reason,
   });
   return ok({ recorded: true });
+}
+
+/** An applied patch says how often n8n now polls (`t.waitPollMs()`). */
+function appliedProblem(pollMs, reason) {
+  if (pollMs === undefined || pollMs === null) {
+    return '`pollMs` is required when `applied` is true';
+  }
+  if (!(Number.isFinite(pollMs) && pollMs > 0)) {
+    return '`pollMs` must be a positive number';
+  }
+  if (reason !== undefined) {
+    return '`reason` must be absent when `applied` is true';
+  }
+  return undefined;
+}
+
+/** A patch that didn't apply says why, which a case error repeats. */
+function notAppliedProblem(pollMs, reason) {
+  if (reason === undefined || reason === null || reason === '') {
+    return '`reason` is required when `applied` is false';
+  }
+  if (typeof reason !== 'string') return '`reason` must be a string';
+  if (pollMs !== undefined) {
+    return '`pollMs` must be absent when `applied` is false';
+  }
+  return undefined;
 }
 
 const CONTROL_ROUTES = new Set([

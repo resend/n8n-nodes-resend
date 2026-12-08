@@ -204,6 +204,47 @@ describe('control endpoints', () => {
     expect(fake.records).toEqual([]);
   });
 
+  it('takes a patch only as applied with its poll, or not applied with its reason', async () => {
+    const { fake, post } = await start();
+    const base = { pid: 1, name: 'waitTracker' };
+    for (const [bad, message] of [
+      // An applied patch without its poll would leave t.waitPollMs() null.
+      [
+        { ...base, applied: true },
+        '`pollMs` is required when `applied` is true',
+      ],
+      [
+        { ...base, applied: true, pollMs: null },
+        '`pollMs` is required when `applied` is true',
+      ],
+      [
+        { ...base, applied: true, pollMs: 0 },
+        '`pollMs` must be a positive number',
+      ],
+      [
+        { ...base, applied: true, pollMs: 500, reason: 'n8n is 2.50.8' },
+        '`reason` must be absent when `applied` is true',
+      ],
+      [
+        { ...base, applied: false },
+        '`reason` is required when `applied` is false',
+      ],
+      [
+        { ...base, applied: false, reason: '' },
+        '`reason` is required when `applied` is false',
+      ],
+      [
+        { ...base, applied: false, reason: 'n8n is 2.51.0', pollMs: 500 },
+        '`pollMs` must be absent when `applied` is false',
+      ],
+    ]) {
+      const res = await post('/__fake/patch', bad);
+      expect(res.status).toBe(422);
+      expect((await res.json()).message).toBe(message);
+    }
+    expect(fake.patches).toEqual([]);
+  });
+
   it('404s an unknown control path', async () => {
     const { post } = await start();
     const res = await post('/__fake/nope', {}, 're_a_0001');

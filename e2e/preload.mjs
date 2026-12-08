@@ -6,6 +6,7 @@ import { Duplex } from 'node:stream';
 import { fileURLToPath, urlToHttpOptions } from 'node:url';
 import {
   installWaitTrackerPatch,
+  N8N_MAIN,
   PATCHED_N8N_VERSION,
 } from './wait-tracker-patch.mjs';
 
@@ -37,8 +38,6 @@ import {
 
 const RESEND_HOST = 'api.resend.com';
 const SELF = fileURLToPath(import.meta.url);
-/** n8n's own process: its bin, as `n8n start` runs it. */
-const N8N_MAIN = /[\\/]n8n[\\/]bin[\\/]n8n$/;
 /**
  * A stack frame inside a `n8n-nodes-resend` directory. A whole path segment,
  * so n8n's cache at `n8n-nodes-resend-e2e/` does not count.

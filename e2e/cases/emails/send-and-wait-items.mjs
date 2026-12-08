@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
+import { USER_AGENT_ISSUE } from '../send-and-wait/_common.mjs';
 import { FROM } from './_common.mjs';
 
 export default {
   name: 'emails: Send and Wait with 3 input items sends 1 email',
   knownIssue: {
-    issue:
-      'pending: Send and Wait sends its email without the n8n-nodes-resend User-Agent',
+    issue: USER_AGENT_ISSUE,
     // Only the runner's user-agent invariant is excused; any other failure
     // (a second request, a wrong body) still fails the case.
     match: /^\d+ request\(s\) without the n8n-nodes-resend user agent/,

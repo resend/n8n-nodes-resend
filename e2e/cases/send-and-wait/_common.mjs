@@ -26,13 +26,20 @@ export const AFTER = 'After';
 const NODE_VERSION = 2.1;
 
 /**
- * Send and Wait sends its email with n8n's own user agent. Each case
- * excuses that one failure of the runner's user-agent invariant, for its
- * one email; any other failure still fails the case.
+ * The node bug every Send and Wait email runs into: it goes out with n8n's
+ * own user agent. Written only here, so filing the bug changes one line;
+ * emails/send-and-wait-items.mjs imports it too.
+ */
+export const USER_AGENT_ISSUE =
+  'pending: Send and Wait sends its email without the n8n-nodes-resend User-Agent';
+
+/**
+ * The known issue each case carries: it excuses that one failure of the
+ * runner's user-agent invariant, for the case's one email; any other
+ * failure still fails the case.
  */
 export const KNOWN_ISSUE = {
-  issue:
-    'pending: Send and Wait sends its email without the n8n-nodes-resend User-Agent',
+  issue: USER_AGENT_ISSUE,
   match:
     /^1 request\(s\) without the n8n-nodes-resend user agent \(first: POST \/emails sent "n8n"\)$/,
 };
@@ -276,6 +283,8 @@ export const statuses = async (t, workflowId) =>
 /**
  * Waits until the workflow's one execution is `waiting` (Send and Wait
  * put it to wait after its email): polls every 50 ms, for 5 s at most.
+ * Only for a wait without a time limit, which lasts until a response; a
+ * limit would end it, and a slow machine could look too late.
  */
 export async function expectWaiting(t, workflowId) {
   const deadline = Date.now() + 5000;

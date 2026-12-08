@@ -266,7 +266,8 @@ export function createFake({
     hellos: [],
     /**
      * What the preload changed in n8n (e2e/wait-tracker-patch.mjs):
-     * `{ pid, name, applied, pollMs, reason }`, `pollMs` or `reason` null.
+     * `{ pid, name, applied, pollMs, reason }`, with `pollMs` when it
+     * applied and `reason` when not; the other is null.
      */
     patches: [],
     /**

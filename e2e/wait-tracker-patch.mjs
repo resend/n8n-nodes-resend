@@ -1,5 +1,8 @@
 import { readFileSync } from 'node:fs';
-import { registerHooks } from 'node:module';
+// The default export, read as the patch installs: a Node without
+// registerHooks (before 22.15) can still import this file, as the runner
+// does for N8N_MAIN.
+import nodeModule from 'node:module';
 
 /**
  * An e2e-only change to n8n, which the preload makes in n8n's own process
@@ -16,6 +19,13 @@ import { registerHooks } from 'node:module';
  * patched, and a server case that needs short waits errors
  * (`t.waitPollMs()`).
  */
+
+/**
+ * The script of n8n's own process (`process.argv[1]`), its bin as `n8n
+ * start` runs it: where the preload patches, and what the runner counts
+ * as n8n (`preloadCoverage`). The task runner and worker threads differ.
+ */
+export const N8N_MAIN = /[\\/]n8n[\\/]bin[\\/]n8n$/;
 
 /** The n8n `START_TRACKING` was copied from. */
 export const PATCHED_N8N_VERSION = '2.50.8';
@@ -86,10 +96,18 @@ const asText = (source) =>
  * Hooks module loading so that n8n's `dist/wait-tracker.js` is patched
  * (`patchWaitTracker`) as it loads. `report(outcome)` hears what happened:
  * `{ applied: true, pollMs }` or `{ applied: false, reason }`. A failure
- * of the hook itself leaves the file as it is and is reported the same way.
+ * of the hook itself leaves the file as it is and is reported the same way,
+ * and so is a Node without `module.registerHooks()`, at once.
  */
 export function installWaitTrackerPatch(report) {
-  registerHooks({
+  if (typeof nodeModule.registerHooks !== 'function') {
+    report({
+      applied: false,
+      reason: `Node ${process.version} has no module.registerHooks(), which the e2e patch needs`,
+    });
+    return;
+  }
+  nodeModule.registerHooks({
     load(url, context, nextLoad) {
       const result = nextLoad(url, context);
       if (!WAIT_TRACKER_URL.test(url)) return result;
