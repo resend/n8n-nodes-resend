@@ -1284,8 +1284,7 @@ When the pinned spec rejects a request Resend accepts, or allows something Resen
 Every run works out what the cases covered, at the end of report.md under "Coverage" (also printed when a run passes) and in report.json as `coverage`. A full run gives, today:
 
 ```
-Coverage: 138/139 operations passing, 1 known, 0 uncovered, 0 failing
-Known issue only: email/sendAndWait
+Coverage: 139/139 operations passing, 0 known, 0 uncovered, 0 failing
 Spec endpoints hit: 139/147
 Spec endpoints not hit: GET /api-keys, POST /api-keys, PATCH /api-keys/{api_key_id}, DELETE /api-keys/{api_key_id}, GET /audiences, POST /audiences, GET /audiences/{id}, DELETE /audiences/{id}
 ```
