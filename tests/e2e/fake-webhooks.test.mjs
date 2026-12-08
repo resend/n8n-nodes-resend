@@ -1,12 +1,10 @@
 import dns from 'node:dns';
-import http from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createFake } from '../../e2e/fake/engine.mjs';
 import { listen } from '../../e2e/fake/server.mjs';
 import { deliver, loopbackTarget, signSvix } from '../../e2e/fake/webhooks.mjs';
 import { loadSpec } from '../../e2e/spec/load.mjs';
-import { ResendTrigger } from '../../nodes/Resend/ResendTrigger.node';
-import { createWebhookMock } from '../helpers/context';
+import { closeServers, receiver, triggerVerdict } from './helpers/servers.mjs';
 
 const { spec } = loadSpec();
 
@@ -35,46 +33,7 @@ const RETRIES = [
   10 * HOUR,
 ];
 
-const servers = [];
-afterEach(async () => {
-  await Promise.all(
-    servers.splice(0).map(
-      (server) =>
-        new Promise((resolve) => {
-          server.closeAllConnections?.();
-          server.close(resolve);
-        }),
-    ),
-  );
-});
-
-/**
- * A local endpoint that records each request and answers with
- * `respond(request, n)` → `[status, body]` (200 `{"ok":true}` by default).
- */
-async function receiver(respond = () => [200, '{"ok":true}']) {
-  const received = [];
-  const server = http.createServer((req, res) => {
-    const chunks = [];
-    req.on('data', (chunk) => chunks.push(chunk));
-    req.on('end', async () => {
-      const request = {
-        method: req.method,
-        url: req.url,
-        headers: req.headers,
-        body: Buffer.concat(chunks).toString('utf8'),
-      };
-      received.push(request);
-      const [status, body] = await respond(request, received.length);
-      res.writeHead(status, { 'content-type': 'application/json' });
-      res.end(body);
-    });
-  });
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  servers.push(server);
-  const { port } = server.address();
-  return { received, port, url: `http://127.0.0.1:${port}/hook` };
-}
+afterEach(closeServers);
 
 /** A fake with one account and a key for it, and request helpers. */
 function setup(accountSetup) {
@@ -120,23 +79,6 @@ const expectError = (res, status, name, message) => {
   });
   if (message) expect(res.body.message).toMatch(message);
 };
-
-/**
- * What the node's Trigger does with a delivered request: its own
- * `webhook()`, verifying with `secret` as a secret it stored. Returns the
- * workflow data it starts, or the status it answered.
- */
-async function triggerAccepts(request, secret, events = ['email.sent']) {
-  const { context, response } = createWebhookMock({
-    parameters: { webhookSetup: 'automatic', events },
-    bodyData: JSON.parse(request.body),
-    headers: request.headers,
-    request: { method: 'POST', rawBody: request.body },
-    staticData: { webhookSigningSecret: secret },
-  });
-  const result = await new ResendTrigger().webhook.call(context);
-  return { started: result.workflowData, status: response.statusCode };
-}
 
 describe('signSvix', () => {
   it("reproduces Svix's published test vector", () => {
@@ -369,13 +311,13 @@ describe('delivery', () => {
           subject: 'Hello',
         },
       });
-      const verdict = await triggerAccepts(request, hook.signing_secret, [
+      const verdict = await triggerVerdict(request, hook.signing_secret, [
         'email.sent',
         'email.delivered',
       ]);
       expect(verdict.status).toBeUndefined();
       expect(verdict.started[0][0].json).toEqual(payload);
-      const wrong = await triggerAccepts(
+      const wrong = await triggerVerdict(
         request,
         'whsec_d3JvbmctZTJlLXNlY3JldA==',
       );
@@ -592,17 +534,17 @@ describe('delivery', () => {
     await fake.whenDelivered(account);
     const [during] = endpoint.received;
     expect(during.headers['svix-signature'].split(' ')).toHaveLength(2);
-    expect((await triggerAccepts(during, hook.signing_secret)).status).toBe(
+    expect((await triggerVerdict(during, hook.signing_secret)).status).toBe(
       undefined,
     );
-    expect((await triggerAccepts(during, rotated)).status).toBe(undefined);
+    expect((await triggerVerdict(during, rotated)).status).toBe(undefined);
     account.clock.advance(DAY);
     await send();
     await fake.whenDelivered(account);
     const after = endpoint.received.at(-1);
     expect(after.headers['svix-signature'].split(' ')).toHaveLength(1);
-    expect((await triggerAccepts(after, rotated)).status).toBe(undefined);
-    expect((await triggerAccepts(after, hook.signing_secret)).status).toBe(401);
+    expect((await triggerVerdict(after, rotated)).status).toBe(undefined);
+    expect((await triggerVerdict(after, hook.signing_secret)).status).toBe(401);
   });
 
   it('records a failed attempt and opens no connection for an endpoint off loopback', async () => {
@@ -694,6 +636,70 @@ describe('delivery', () => {
     });
     await deliver(account, 'email.bounced', {});
     expect(endpoint.received).toHaveLength(1);
+  });
+
+  it('fails the event and reports a throw inside an attempt, instead of losing it', async () => {
+    const { fake, account, create, send, events } = setup();
+    const hook = await create('https://example.com/hook');
+    // A bug in the fake: reading the endpoint throws, in the queued job.
+    Object.defineProperty(
+      account.store.collection('/webhooks').get(hook.id),
+      'endpoint',
+      {
+        get() {
+          throw new Error('boom');
+        },
+      },
+    );
+    expect((await send()).status).toBe(200);
+    await fake.whenDelivered(account);
+    const [event] = account.store
+      .collection(`/webhooks/${hook.id}/events`)
+      .values();
+    expect(event).toMatchObject({
+      type: 'email.sent',
+      status: 'failed',
+      next_attempt_at: null,
+      attempts: [
+        {
+          id: ATTEMPT_ID,
+          http_status_code: 0,
+          response: 'fake: boom',
+          sent_at: at(0),
+        },
+      ],
+    });
+    // Failed for good: settling later plays no retry.
+    account.clock.advance(HOUR);
+    fake.settle(account);
+    await fake.whenDelivered(account);
+    expect((await events(hook.id))[0].status).toBe('failed');
+    expect(account.fakeErrors).toEqual([
+      {
+        where: 'webhook delivery',
+        message: `delivering email.sent ${event.id} to webhook ${hook.id} threw: boom`,
+      },
+    ]);
+  });
+
+  it('reports a delivery job that throws outside an attempt', async () => {
+    const { account, create } = setup();
+    const endpoint = await receiver();
+    const hook = await create(endpoint.url);
+    const delivered = deliver(account, 'email.sent', { email_id: 'e1' });
+    // A bug in the fake: the job can't mark the event as under way.
+    const [record] = account.store
+      .collection(`/webhooks/${hook.id}/events`)
+      .values();
+    Object.freeze(record);
+    await expect(delivered).resolves.toBeUndefined();
+    expect(endpoint.received).toEqual([]);
+    expect(account.fakeErrors).toEqual([
+      {
+        where: 'webhook delivery',
+        message: expect.stringMatching(/^a delivery job threw: .*busy/),
+      },
+    ]);
   });
 });
 
@@ -844,7 +850,7 @@ describe('setup.webhooks', () => {
     await send();
     await fake.whenDelivered(account);
     expect(
-      (await triggerAccepts(endpoint.received[0], secret)).status,
+      (await triggerVerdict(endpoint.received[0], secret)).status,
     ).toBeUndefined();
   });
 

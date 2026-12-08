@@ -3,7 +3,7 @@ import { join, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { setupKeys } from '../fake/overrides/index.mjs';
 import { ENGINE_SETUP_KEYS } from '../fake/store.mjs';
-import { fromStepRefs } from './expect.mjs';
+import { CASE_CALL_STEP, fromStepRefs } from './expect.mjs';
 import {
   latestVersion,
   listNodeOperations,
@@ -302,7 +302,18 @@ export function validateCase(c, operationsAt) {
     if (c.steps !== undefined) {
       problems.push('a server case has no steps: its run(t) drives n8n');
     }
-    problems.push(...validateExpect(c.expect, new Set()));
+    if (isObject(c.expect) && c.expect.steps !== undefined) {
+      problems.push(
+        'a server case has no steps to expect: check what n8n did in run(t)',
+      );
+    }
+    // Its requests are the node's, or with this step name the case's own.
+    problems.push(
+      ...validateExpect(
+        isObject(c.expect) ? { ...c.expect, steps: undefined } : c.expect,
+        new Set([CASE_CALL_STEP]),
+      ),
+    );
     return problems;
   }
   if (c.run !== undefined) {

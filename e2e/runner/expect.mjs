@@ -300,8 +300,9 @@ export const isAssertion = (error) =>
   error?.code === 'ERR_ASSERTION' || error?.name === 'AssertionError';
 
 /**
- * The step a server case's own API calls are recorded under (its key's
- * step): requests the runner makes for the case, not the node.
+ * The step a server case's own API calls (`t.call`) are recorded under:
+ * requests the case makes, not the node. An `expect.requests` entry that
+ * names no step leaves them out; one with this step name checks them.
  */
 export const CASE_CALL_STEP = '(server case)';
 
@@ -362,7 +363,9 @@ async function checkRequests(c, records, context) {
   for (const spec of c.expect?.requests ?? []) {
     const candidates = records.filter(
       (r) =>
-        (spec.step === undefined || r.step === spec.step) &&
+        (spec.step === undefined
+          ? r.step !== CASE_CALL_STEP
+          : r.step === spec.step) &&
         r.method === spec.method.toUpperCase() &&
         pathMatches(r, spec.path),
     );
@@ -622,6 +625,17 @@ function checkInvariants(records) {
   ];
 }
 
+/**
+ * Errors inside the fake while it served the account outside a request
+ * (`account.fakeErrors`, such as a webhook delivery that threw): a case
+ * error, since a broken fake proves nothing, and no known issue excuses it.
+ */
+export const checkFakeErrors = (account) =>
+  (account?.fakeErrors ?? []).map((error) => ({
+    kind: 'case-error',
+    message: `the fake failed in ${error.where} (a bug in the fake, so the case proves nothing): ${error.message}`,
+  }));
+
 const checkBlocked = (blocked) =>
   blocked
     .filter((b) => b.source === 'node')
@@ -633,10 +647,11 @@ const checkBlocked = (blocked) =>
 /**
  * All failures of one case. `records` are the fake's records for the case's
  * account, `blocked` the blocked requests attributed to it, `account` the
- * fake account handed to `expect.state`. `expect.state` and matcher
- * functions may be async. A `state` that throws or rejects with an
- * assertion error is a `state` failure; any other throw is a `case-error`,
- * because the expectation itself is broken. It never rejects.
+ * fake account handed to `expect.state` (whose `fakeErrors` fail the case
+ * too). `expect.state` and matcher functions may be async. A `state` that
+ * throws or rejects with an assertion error is a `state` failure; any
+ * other throw is a `case-error`, because the expectation itself is broken.
+ * It never rejects.
  */
 export async function checkCase(
   c,
@@ -644,7 +659,10 @@ export async function checkCase(
 ) {
   try {
     if (!execution) {
-      return [{ kind: 'case-error', message: 'no execution to check' }];
+      return [
+        { kind: 'case-error', message: 'no execution to check' },
+        ...checkFakeErrors(account),
+      ];
     }
     return [
       ...(await checkSteps(c, execution, records)),
@@ -653,6 +671,7 @@ export async function checkCase(
       ...checkSpec(c, records),
       ...checkBlocked(blocked),
       ...checkInvariants(records),
+      ...checkFakeErrors(account),
     ];
   } catch (error) {
     return [
@@ -666,9 +685,10 @@ export async function checkCase(
 
 /**
  * All failures of a server case after its `run(t)`: its `expect.requests`
- * and `expect.state`, plus the implicit checks (spec, blocked hosts, the
- * node's user agent on every request but the case's own calls). Same
- * contract as `checkCase`; it never rejects.
+ * (the node's requests, or the case's own with `step: CASE_CALL_STEP`) and
+ * `expect.state`, plus the implicit checks (spec, blocked hosts, the
+ * node's user agent on every request but the case's own calls, errors
+ * inside the fake). Same contract as `checkCase`; it never rejects.
  */
 export async function checkServerCase(
   c,
@@ -681,6 +701,7 @@ export async function checkServerCase(
       ...checkSpec(c, records),
       ...checkBlocked(blocked),
       ...checkInvariants(records),
+      ...checkFakeErrors(account),
     ];
   } catch (error) {
     return [

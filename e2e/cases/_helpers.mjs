@@ -3,7 +3,9 @@
  */
 import { isDeepStrictEqual } from 'node:util';
 
-export { absent, any, fromStep } from '../runner/expect.mjs';
+// CASE_CALL_STEP: the step name a server case's own calls (`t.call`) have
+// in `expect.requests`.
+export { absent, any, CASE_CALL_STEP, fromStep } from '../runner/expect.mjs';
 
 /** Matches a value deeply equal to `value`, with no extra keys. */
 export const exactly = (value) => (actual) => isDeepStrictEqual(actual, value);

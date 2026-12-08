@@ -204,6 +204,10 @@ describe('loadCases', () => {
         "{ name: 'expect steps', kind: 'server', run: async () => {}, expect: { steps: { Send: {} } } }",
       );
       write(
+        'own-calls',
+        "{ name: 'own calls', kind: 'server', run: async () => {}, expect: { requests: [{ step: '(server case)', method: 'POST', path: '/emails', count: 1 }] } }",
+      );
+      write(
         'request-step',
         "{ name: 'request step', kind: 'server', run: async () => {}, expect: { requests: [{ step: 'Send', method: 'POST', path: '/emails' }] } }",
       );
@@ -218,8 +222,10 @@ describe('loadCases', () => {
       expect(results['ok.mjs'].error).toBeUndefined();
       expect(results['steps.mjs'].error).toMatch(/server case has no steps/);
       expect(results['expect-steps.mjs'].error).toMatch(
-        /expect\.steps names a step that doesn't exist: "Send"/,
+        /a server case has no steps to expect: check what n8n did in run\(t\)/,
       );
+      // The case's own calls (t.call) have a step name of their own.
+      expect(results['own-calls.mjs'].error).toBeUndefined();
       expect(results['request-step.mjs'].error).toMatch(
         /names a step that doesn't exist: "Send"/,
       );

@@ -34,6 +34,13 @@ const EXECUTION_TIMEOUT_MS = 10000;
 const STALE_SECONDS = 10 * 60;
 /** Statuses `Response` can't carry a body with. */
 const NULL_BODY = new Set([101, 204, 205, 304]);
+/** Nodes n8n 2.x runs in its task runner, a process of its own. */
+const TASK_RUNNER_NODES = new Map([
+  ['n8n-nodes-base.code', 'is a Code node'],
+  ['n8n-nodes-base.aiTransform', 'is an AI Transform node'],
+]);
+/** Nodes that run code in the task runner when they sort by code. */
+const SORT_NODES = new Set(['n8n-nodes-base.sort', 'n8n-nodes-base.itemLists']);
 
 /** A server case's check that failed: the case fails with `diff`. */
 export class ServerFailure extends Error {
@@ -85,6 +92,27 @@ function toResponse({ status, headers, body }) {
   });
 }
 
+/**
+ * Refuses a workflow with a node that runs code in n8n's task runner. The
+ * runner makes workflow cases with Code nodes wait until the task runner
+ * has loaded the e2e preload, which keeps its requests off the network;
+ * server cases start at once, so they must not run code there.
+ */
+function refuseTaskRunnerNodes(wf) {
+  for (const node of wf.nodes ?? []) {
+    const what =
+      TASK_RUNNER_NODES.get(node.type) ??
+      (SORT_NODES.has(node.type) && node.parameters?.type === 'code'
+        ? 'sorts by code'
+        : undefined);
+    if (what) {
+      throw new TypeError(
+        `t.workflow: node "${node.name}" ${what} (${node.type}), which n8n runs in its task runner; server cases don't wait for the task runner to load the e2e preload, so its requests could reach the network. Use a workflow case's \`input\` steps, or nodes that run in n8n itself`,
+      );
+    }
+  }
+}
+
 /** `v1,<base64>` with its first base64 character changed. */
 const tamperSignature = (signature) => {
   const sig = signature.slice(3);
@@ -99,7 +127,8 @@ const tamperSignature = (signature) => {
  * `rest` is the runner's n8n REST client (n8n.mjs); `nodeKey` the key n8n
  * credentials hold, `callKey` the key `t.call` uses (registered with step
  * `CASE_CALL_STEP`); `workflowIdBase` 12 characters a workflow's id starts
- * with; `slug` a run-unique name for paths.
+ * with; `slug` a run-unique name for paths; `publishTimeoutMs` how long
+ * `activate()` and `deactivate()` wait for n8n's outbox.
  */
 export function createServerTest({
   fake,
@@ -114,6 +143,7 @@ export function createServerTest({
   caseName,
   workflowIdBase,
   signal,
+  publishTimeoutMs = PUBLISH_TIMEOUT_MS,
 }) {
   /** `{ id, versionId, active, ready, awaited }` per registered workflow. */
   const workflows = [];
@@ -128,7 +158,7 @@ export function createServerTest({
 
   /** Activates or deactivates `entry` and waits until n8n has done it. */
   async function publish(entry, action) {
-    const mark = outboxMark({ userFolder });
+    const mark = outboxMark({ userFolder, workflowId: entry.id });
     try {
       if (action === 'activate') {
         await rest.activateWorkflow(entry.id, entry.versionId);
@@ -145,13 +175,13 @@ export function createServerTest({
     const row = await waitForOutbox({
       userFolder,
       workflowId: entry.id,
-      after: mark,
-      timeoutMs: PUBLISH_TIMEOUT_MS,
+      mark,
+      timeoutMs: publishTimeoutMs,
       signal,
     });
     if (row === undefined) {
       throw new ServerFailure(
-        `n8n did not finish ${action === 'activate' ? 'activating' : 'deactivating'} workflow ${entry.id} within ${PUBLISH_TIMEOUT_MS / 1000} s`,
+        `n8n did not finish ${action === 'activate' ? 'activating' : 'deactivating'} workflow ${entry.id} within ${publishTimeoutMs / 1000} s`,
       );
     }
     if (row && row.status !== 'completed') {
@@ -185,8 +215,11 @@ export function createServerTest({
      * Returns its id (`wf.id`, or one made up), at once: the registration
      * runs meanwhile. `staticData` (such as a Resend Trigger's saved
      * webhook) is saved too. Defaults: the case's name, the e2e settings.
+     * Throws for a node that would run code in n8n's task runner (a Code
+     * node, say): see `refuseTaskRunnerNodes`.
      */
     workflow(wf) {
+      refuseTaskRunnerNodes(wf);
       const n = workflows.length + 1;
       const id = wf.id ?? `${workflowIdBase}w${String(n).padStart(3, '0')}`;
       const { staticData, ...fields } = wf;

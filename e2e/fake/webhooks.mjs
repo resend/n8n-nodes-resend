@@ -19,6 +19,9 @@ import { isIPv4 } from 'node:net';
  *   time, as receivers check it against their own clock.
  * - It only ever connects to loopback (`loopbackTarget`); any other
  *   endpoint gets a failed attempt and no connection.
+ * - A throw while delivering is a bug in the fake: the event fails with an
+ *   attempt saying so, and the error goes to `account.fakeErrors`, which
+ *   fails the case.
  *
  * Layout in the account store: `/webhooks` holds the webhooks by id,
  * `/webhooks/<id>/events` that webhook's events by event id.
@@ -180,6 +183,18 @@ export function sendLoopback(
 /** Per account: `{ tail, size }`, the last queued job and how many wait. */
 const queues = new WeakMap();
 
+const messageOf = (error) => error?.message ?? String(error);
+
+/**
+ * Records a failure inside the fake while it delivered for `account` (a
+ * bug in the fake, not the endpoint's doing) in `account.fakeErrors`. The
+ * runner fails the case that set the delivery off with it (expect.mjs).
+ */
+function recordFakeError(account, message) {
+  account.fakeErrors ??= [];
+  account.fakeErrors.push({ where: 'webhook delivery', message });
+}
+
 function enqueue(account, job) {
   let queue = queues.get(account);
   if (!queue) {
@@ -189,8 +204,11 @@ function enqueue(account, job) {
   queue.size++;
   const done = queue.tail
     .then(job)
-    // A job records its own failures; this only keeps the queue going.
-    .catch(() => {})
+    // An attempt records its own failures (`attempt`); anything else a job
+    // throws is a bug in the fake, which must not vanish with the job.
+    .catch((error) =>
+      recordFakeError(account, `a delivery job threw: ${messageOf(error)}`),
+    )
     .finally(() => {
       queue.size--;
     });
@@ -341,9 +359,43 @@ const notSent = (endpoint) =>
  * One attempt to deliver `record` to webhook `webhookId` as it is now, at
  * `at` (ms on the fake clock). An automatic attempt that fails schedules
  * the next retry, or ends `failed`; a replay (`automatic: false`) only
- * turns the event `success` when it succeeds.
+ * turns the event `success` when it succeeds. An endpoint's failure is the
+ * attempt's result; a throw is a bug in the fake (`failedInFake`).
  */
-async function attempt(account, webhookId, record, { at, automatic }) {
+async function attempt(account, webhookId, record, options) {
+  try {
+    await tryAttempt(account, webhookId, record, options);
+  } catch (error) {
+    failedInFake(account, webhookId, record, options.at, error);
+  }
+}
+
+/**
+ * An attempt that threw inside the fake. The event gets an attempt saying
+ * so and ends `failed`, with no retries that would hide it, and the error
+ * goes to `account.fakeErrors`, which fails the case.
+ */
+function failedInFake(account, webhookId, record, at, error) {
+  const message = messageOf(error);
+  const when = new Date(at);
+  record.attempts.push({
+    id: newAttemptId(),
+    http_status_code: 0,
+    response: `fake: ${message}`,
+    sent_at: Number.isNaN(when.getTime())
+      ? account.clock.iso()
+      : when.toISOString(),
+    seq: ++seq,
+  });
+  record.status = 'failed';
+  record.next_attempt_at = null;
+  recordFakeError(
+    account,
+    `delivering ${record.type} ${record.id} to webhook ${webhookId} threw: ${message}`,
+  );
+}
+
+async function tryAttempt(account, webhookId, record, { at, automatic }) {
   const webhook = account.store.collection(WEBHOOKS).get(webhookId);
   if (webhook?.status !== 'enabled') {
     // Resend's retries docs: a removed or disabled endpoint gets no more

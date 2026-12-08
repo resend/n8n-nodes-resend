@@ -308,6 +308,12 @@ export function createFake({
       counters: { emailsSent: 0 },
       outbox: [],
       events: [],
+      /**
+       * Errors inside the fake outside any request, such as a throw while
+       * delivering webhooks: `{ where, message }`. Bugs in the fake; the
+       * runner fails the account's case with them.
+       */
+      fakeErrors: [],
       rateWindow: createRateWindow(),
       /** Matching requests seen per fault object (hooks.mjs). */
       faultCounts: new WeakMap(),

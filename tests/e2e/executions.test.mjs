@@ -1,30 +1,27 @@
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   listExecutions,
   nextExecution,
   outboxMark,
+  readExecution,
   waitForOutbox,
   waitForPublished,
 } from '../../e2e/runner/executions.mjs';
+import {
+  emptyUserFolder,
+  n8nUserFolder,
+  outboxFolder,
+  removeUserFolders,
+} from './helpers/n8n-db.mjs';
 
-const dirs = [];
-afterEach(() => {
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true });
-});
+afterEach(removeUserFolders);
 
 /**
  * A user folder whose n8n database has the published-version table, or
  * only another table with `table: false` (an n8n without the outbox).
  */
 function userFolder({ table = true } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'e2e-published-'));
-  dirs.push(dir);
-  mkdirSync(join(dir, '.n8n'));
-  const db = new DatabaseSync(join(dir, '.n8n', 'database.sqlite'));
+  const { dir, db } = n8nUserFolder('e2e-published-');
   if (!table) {
     db.exec('CREATE TABLE workflow_entity (id TEXT PRIMARY KEY)');
     return { dir, close: () => db.close() };
@@ -79,8 +76,7 @@ describe('waitForPublished', () => {
   });
 
   it('has nothing to wait for without a database', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'e2e-published-'));
-    dirs.push(dir);
+    const dir = emptyUserFolder('e2e-published-');
     const missing = await waitForPublished({
       userFolder: dir,
       workflowIds: ['a'],
@@ -90,38 +86,12 @@ describe('waitForPublished', () => {
   });
 });
 
-/** A user folder whose n8n database has the publication outbox. */
-function outboxFolder() {
-  const dir = mkdtempSync(join(tmpdir(), 'e2e-outbox-'));
-  dirs.push(dir);
-  mkdirSync(join(dir, '.n8n'));
-  const db = new DatabaseSync(join(dir, '.n8n', 'database.sqlite'));
-  db.exec(`CREATE TABLE workflow_publication_outbox (
-    id INTEGER PRIMARY KEY AUTOINCREMENT, workflowId TEXT,
-    publishedVersionId TEXT, status TEXT, reason TEXT, errorMessage TEXT)`);
-  const add = (workflowId, status, errorMessage = null) =>
-    Number(
-      db
-        .prepare(
-          'INSERT INTO workflow_publication_outbox (workflowId, publishedVersionId, status, errorMessage) VALUES (?, ?, ?, ?)',
-        )
-        .run(workflowId, 'v1', status, errorMessage).lastInsertRowid,
-    );
-  const set = (id, status, errorMessage = null) =>
-    db
-      .prepare(
-        'UPDATE workflow_publication_outbox SET status = ?, errorMessage = ? WHERE id = ?',
-      )
-      .run(status, errorMessage, id);
-  return { dir, add, set, close: () => db.close() };
-}
-
 describe('waitForOutbox', () => {
   it("waits for the workflow's next publication to finish", async () => {
     const folder = outboxFolder();
     folder.add('a', 'completed');
-    const mark = outboxMark({ userFolder: folder.dir });
-    expect(mark).toBe(1);
+    const mark = outboxMark({ userFolder: folder.dir, workflowId: 'a' });
+    expect(mark).toEqual({ id: 1, pending: null });
     const other = folder.add('b', 'in_progress');
     const mine = folder.add('a', 'pending');
     setTimeout(() => folder.set(mine, 'in_progress'), 50);
@@ -129,11 +99,56 @@ describe('waitForOutbox', () => {
     const row = await waitForOutbox({
       userFolder: folder.dir,
       workflowId: 'a',
-      after: mark,
+      mark,
       timeoutMs: 3000,
     });
     expect(row).toEqual({ id: mine, status: 'completed', errorMessage: null });
     folder.set(other, 'failed', 'no');
+    folder.close();
+  });
+
+  it('waits for a request n8n merged into a row still pending from before', async () => {
+    // n8n 2.50.8's SQLite enqueue is an upsert on (workflowId, status) for
+    // pending and in-progress rows: a request made while the workflow has a
+    // pending row (a background re-publication) updates that row, which
+    // keeps its id.
+    const folder = outboxFolder();
+    const pending = folder.add('a', 'pending');
+    folder.add('b', 'completed');
+    const mark = outboxMark({ userFolder: folder.dir, workflowId: 'a' });
+    expect(mark).toEqual({ id: pending + 1, pending });
+    setTimeout(() => folder.set(pending, 'in_progress'), 50);
+    setTimeout(() => folder.set(pending, 'completed'), 150);
+    expect(
+      await waitForOutbox({
+        userFolder: folder.dir,
+        workflowId: 'a',
+        mark,
+        timeoutMs: 3000,
+      }),
+    ).toEqual({ id: pending, status: 'completed', errorMessage: null });
+    folder.close();
+  });
+
+  it('waits until n8n has nothing left in flight for the workflow', async () => {
+    const folder = outboxFolder();
+    const older = folder.add('a', 'in_progress');
+    const mark = outboxMark({ userFolder: folder.dir, workflowId: 'a' });
+    expect(mark).toEqual({ id: older, pending: null });
+    // The request gets a row of its own beside the in-progress one; though
+    // that one is done, n8n still has the older row in flight.
+    const mine = folder.add('a', 'completed');
+    setTimeout(() => folder.set(older, 'completed'), 200);
+    const started = Date.now();
+    expect(
+      await waitForOutbox({
+        userFolder: folder.dir,
+        workflowId: 'a',
+        mark,
+        timeoutMs: 3000,
+      }),
+    ).toEqual({ id: mine, status: 'completed', errorMessage: null });
+    expect(Date.now() - started).toBeGreaterThanOrEqual(150);
     folder.close();
   });
 
@@ -144,11 +159,12 @@ describe('waitForOutbox', () => {
       'failed',
       'The webhook could not be created',
     );
+    const empty = { id: 0, pending: null };
     expect(
       await waitForOutbox({
         userFolder: folder.dir,
         workflowId: 'a',
-        after: 0,
+        mark: empty,
         timeoutMs: 1000,
       }),
     ).toEqual({
@@ -162,7 +178,7 @@ describe('waitForOutbox', () => {
       await waitForOutbox({
         userFolder: folder.dir,
         workflowId: 'b',
-        after: 0,
+        mark: empty,
         timeoutMs: 200,
       }),
     ).toBeUndefined();
@@ -172,12 +188,12 @@ describe('waitForOutbox', () => {
 
   it('has nothing to wait for without the outbox table', async () => {
     const folder = userFolder({ table: false });
-    expect(outboxMark({ userFolder: folder.dir })).toBeNull();
+    expect(outboxMark({ userFolder: folder.dir, workflowId: 'a' })).toBeNull();
     expect(
       await waitForOutbox({
         userFolder: folder.dir,
         workflowId: 'a',
-        after: null,
+        mark: null,
         timeoutMs: 5000,
       }),
     ).toBeNull();
@@ -187,10 +203,7 @@ describe('waitForOutbox', () => {
 
 /** A user folder whose n8n database has executions. */
 function executionsFolder() {
-  const dir = mkdtempSync(join(tmpdir(), 'e2e-executions-'));
-  dirs.push(dir);
-  mkdirSync(join(dir, '.n8n'));
-  const db = new DatabaseSync(join(dir, '.n8n', 'database.sqlite'));
+  const { dir, db } = n8nUserFolder('e2e-executions-');
   db.exec(`CREATE TABLE execution_entity (
     id INTEGER PRIMARY KEY AUTOINCREMENT, workflowId TEXT, status TEXT,
     finished INTEGER)`);
@@ -225,6 +238,44 @@ function executionsFolder() {
       .run(id);
   return { dir, add, finish, close: () => db.close() };
 }
+
+describe('readExecution', () => {
+  it("waits for the workflow's newest finished or failed execution", async () => {
+    const folder = executionsFolder();
+    const running = folder.add(
+      'wf',
+      { type: 'email.sent' },
+      { status: 'running' },
+    );
+    folder.add('other', { type: 'email.bounced' });
+    setTimeout(() => folder.finish(running), 150);
+    const read = (workflowId, timeoutMs) =>
+      readExecution({
+        userFolder: folder.dir,
+        parse: JSON.parse,
+        workflowId,
+        timeoutMs,
+      });
+    const started = Date.now();
+    const done = await read('wf', 3000);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(100);
+    expect(done).toMatchObject({ id: running, status: 'success' });
+    expect(done.steps['Resend Trigger'].items).toEqual([
+      { type: 'email.sent' },
+    ]);
+    const failed = folder.add(
+      'wf',
+      { type: 'email.failed' },
+      { status: 'error' },
+    );
+    expect(await read('wf', 1000)).toMatchObject({
+      id: failed,
+      status: 'error',
+    });
+    expect(await read('none', 200)).toBeUndefined();
+    folder.close();
+  });
+});
 
 describe('nextExecution', () => {
   it('returns the executions after a given one in id order, each once finished', async () => {
@@ -275,8 +326,7 @@ describe('nextExecution', () => {
   });
 
   it('lists no executions without a database', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'e2e-executions-'));
-    dirs.push(dir);
+    const dir = emptyUserFolder('e2e-executions-');
     expect(listExecutions({ userFolder: dir, workflowId: 'wf' })).toEqual([]);
   });
 });

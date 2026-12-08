@@ -29,6 +29,7 @@ import { readExecution, waitForPublished } from './runner/executions.mjs';
 import {
   CASE_CALL_STEP,
   checkCase,
+  checkFakeErrors,
   checkServerCase,
 } from './runner/expect.mjs';
 import {
@@ -66,6 +67,11 @@ const CASES_DIR = join(E2E, 'cases');
 const RUNS_DIR = join(E2E, '.runs');
 const DISPATCHER_ID = 'e2eDispatcher001';
 const CASE_TIMEOUT_MS = 120000;
+/**
+ * A server case's `run(t)`: its own waits (publishing, executions) give up
+ * after 10 s each, and the slowest case takes about 4 s.
+ */
+const SERVER_CASE_TIMEOUT_MS = 30000;
 
 // ---------- arguments ----------
 
@@ -664,10 +670,13 @@ async function runOne(ctx, base, entry) {
   result.requests = records;
   if (!execution) {
     result.status = 'case-error';
-    result.failures.push({
-      kind: 'case-error',
-      message: `no finished execution of ${workflowId} (dispatcher: ${dispatched})`,
-    });
+    result.failures.push(
+      {
+        kind: 'case-error',
+        message: `no finished execution of ${workflowId} (dispatcher: ${dispatched})`,
+      },
+      ...checkFakeErrors(account),
+    );
   } else {
     result.executionId = execution.id;
     result.failures = await checkCase(c, {
@@ -723,13 +732,13 @@ async function runServerOne(ctx, n8n, entry) {
     const outcome = await Promise.race([
       c.run(test),
       new Promise((resolve) => {
-        timer = setTimeout(() => resolve(timedOut), CASE_TIMEOUT_MS);
+        timer = setTimeout(() => resolve(timedOut), SERVER_CASE_TIMEOUT_MS);
       }),
     ]);
     if (outcome === timedOut) {
       failures.push({
         kind: 'case-error',
-        message: `run() did not finish within ${CASE_TIMEOUT_MS / 1000} s`,
+        message: `run() did not finish within ${SERVER_CASE_TIMEOUT_MS / 1000} s`,
       });
     }
   } catch (error) {

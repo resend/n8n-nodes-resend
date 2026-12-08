@@ -29,15 +29,22 @@ const QUERY = `
   ORDER BY e.id DESC
   LIMIT 1`;
 
-function queryNewest(dbFile, workflowId) {
+/** Runs `read(db)` on n8n's database, read-only; undefined without one. */
+function withDb(userFolder, read) {
+  const dbFile = join(userFolder, '.n8n', 'database.sqlite');
   if (!existsSync(dbFile)) return undefined;
   const db = new DatabaseSync(dbFile, { readOnly: true });
   try {
-    return db.prepare(QUERY).get(workflowId);
+    return read(db);
   } finally {
     db.close();
   }
 }
+
+const hasTable = (db, name) =>
+  db
+    .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")
+    .get(name) !== undefined;
 
 const httpCodeOf = (value) => {
   const code = Number(value);
@@ -108,7 +115,7 @@ export function decodeRunData(id, status, runExecutionData) {
  * Polls `<userFolder>/.n8n/database.sqlite` every 100 ms for the newest
  * finished (or failed) execution of `workflowId`, then decodes it. Returns
  * `undefined` when none shows up within `timeoutMs`, or once `signal` is
- * aborted.
+ * aborted. `parse` reads n8n's stored run data (flatted, from `n8nDir`).
  */
 export async function readExecution({
   userFolder,
@@ -116,23 +123,49 @@ export async function readExecution({
   workflowId,
   timeoutMs = 10000,
   signal,
+  parse = flattedFrom(n8nDir).parse,
 }) {
-  const dbFile = join(userFolder, '.n8n', 'database.sqlite');
-  const { parse } = flattedFrom(n8nDir);
+  return pollExecution({
+    userFolder,
+    query: (db) => db.prepare(QUERY).get(workflowId),
+    parse,
+    everyMs: 100,
+    timeoutMs,
+    signal,
+  });
+}
+
+const TERMINAL = ['success', 'error', 'crashed', 'canceled'];
+
+/**
+ * Runs `query(db)` on n8n's database every `everyMs` until it gives an
+ * execution row (`{ id, status, finished, data }`) that has finished (or
+ * failed), then decodes it with `parse`. Undefined after `timeoutMs` or
+ * once `signal` aborts.
+ */
+async function pollExecution({
+  userFolder,
+  query,
+  parse,
+  everyMs,
+  timeoutMs,
+  signal,
+}) {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     let row;
     try {
-      row = queryNewest(dbFile, workflowId);
+      row = withDb(userFolder, query);
     } catch (error) {
       // A busy or half-written database: try again until the deadline.
       if (Date.now() >= deadline) throw error;
     }
-    if (row) {
-      return decodeRunData(row.id, row.status, parse(row.data));
+    const done = row && (row.finished === 1 || TERMINAL.includes(row.status));
+    if (done && row.data) {
+      return decodeRunData(Number(row.id), row.status, parse(row.data));
     }
     if (Date.now() >= deadline || signal?.aborted) return undefined;
-    await pause(100);
+    await pause(everyMs);
   }
 }
 
@@ -151,122 +184,120 @@ export async function waitForPublished({
   timeoutMs = 20000,
   signal,
 }) {
-  const dbFile = join(userFolder, '.n8n', 'database.sqlite');
   const deadline = Date.now() + timeoutMs;
   let missing = [...workflowIds];
   for (;;) {
-    if (missing.length === 0 || !existsSync(dbFile)) return [];
+    if (missing.length === 0) return [];
+    /** The published ids; null without the table or a database. */
+    let published;
     try {
-      const db = new DatabaseSync(dbFile, { readOnly: true });
-      try {
-        const table = db
-          .prepare(
-            `SELECT 1 FROM sqlite_master
-             WHERE type = 'table' AND name = 'workflow_published_version'`,
-          )
-          .get();
-        if (!table) return [];
-        const rows = db
-          .prepare(
-            `SELECT workflowId FROM workflow_published_version
-             WHERE publishedVersionId IS NOT NULL`,
-          )
-          .all();
-        const published = new Set(rows.map((row) => row.workflowId));
-        missing = missing.filter((id) => !published.has(id));
-      } finally {
-        db.close();
-      }
+      published =
+        withDb(userFolder, (db) =>
+          hasTable(db, 'workflow_published_version')
+            ? db
+                .prepare(
+                  `SELECT workflowId FROM workflow_published_version
+                   WHERE publishedVersionId IS NOT NULL`,
+                )
+                .all()
+                .map((row) => row.workflowId)
+            : null,
+        ) ?? null;
     } catch (error) {
       // A busy database: try again until the deadline.
       if (Date.now() >= deadline) throw error;
     }
+    if (published === null) return [];
+    if (published) missing = missing.filter((id) => !published.includes(id));
     if (missing.length === 0) return [];
     if (Date.now() >= deadline || signal?.aborted) return missing;
     await pause(100);
   }
 }
 
-const TERMINAL = ['success', 'error', 'crashed', 'canceled'];
-
-/** Runs `read(db)` on n8n's database, read-only; undefined without one. */
-function withDb(userFolder, read) {
-  const dbFile = join(userFolder, '.n8n', 'database.sqlite');
-  if (!existsSync(dbFile)) return undefined;
-  const db = new DatabaseSync(dbFile, { readOnly: true });
-  try {
-    return read(db);
-  } finally {
-    db.close();
-  }
-}
-
-const hasTable = (db, name) =>
-  db
-    .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")
-    .get(name) !== undefined;
+const OUTBOX = 'workflow_publication_outbox';
+const IN_FLIGHT = ['pending', 'in_progress'];
 
 /**
- * The newest row id in n8n 2.x's `workflow_publication_outbox` (0 when it
- * is empty), to wait for a publication queued after it; null without the
- * table or a database (an n8n that publishes as it activates).
+ * Where n8n 2.x's `workflow_publication_outbox` stands before a request to
+ * activate or deactivate `workflowId`: `{ id, pending }`, the newest row
+ * id in the table (0 when it is empty) and the id of the workflow's
+ * pending row (null without one). n8n's SQLite enqueue is an upsert on
+ * (workflowId, status) for pending and in-progress rows, so the request
+ * either adds a row after `id` or merges into the `pending` row, which
+ * keeps its id. Null without the table or a database (an n8n that
+ * publishes as it activates).
  */
-export function outboxMark({ userFolder }) {
-  const mark = withDb(userFolder, (db) =>
-    hasTable(db, 'workflow_publication_outbox')
-      ? db
-          .prepare(
-            'SELECT COALESCE(MAX(id), 0) AS id FROM workflow_publication_outbox',
-          )
-          .get().id
-      : null,
+export function outboxMark({ userFolder, workflowId }) {
+  return (
+    withDb(userFolder, (db) => {
+      if (!hasTable(db, OUTBOX)) return null;
+      const newest = db
+        .prepare(`SELECT COALESCE(MAX(id), 0) AS id FROM ${OUTBOX}`)
+        .get();
+      const pending = db
+        .prepare(
+          `SELECT id FROM ${OUTBOX} WHERE workflowId = ? AND status = 'pending'`,
+        )
+        .get(workflowId);
+      return {
+        id: Number(newest.id),
+        pending: pending ? Number(pending.id) : null,
+      };
+    }) ?? null
   );
-  return mark === undefined || mark === null ? null : Number(mark);
 }
 
 /**
  * Waits until n8n has finished publishing (activating or deactivating)
- * `workflowId` for a request made after `after` (an `outboxMark`): n8n 2.x
+ * `workflowId` for a request made after `mark` (an `outboxMark`): n8n 2.x
  * answers the REST call first and registers or removes the triggers'
- * webhooks from an outbox. Polls every 25 ms; resolves with the row
- * `{ id, status, errorMessage }` once its status is final (`completed`,
- * `partial_success` or `failed`), undefined after `timeoutMs` (or once
- * `signal` aborts), and null when there is no outbox to wait for.
+ * webhooks from an outbox. The request's row is the newest of the
+ * workflow's rows after `mark.id` and its `mark.pending` row. n8n works
+ * through a workflow's rows one at a time, so the wait also lasts until
+ * none of them is pending or in progress. Polls every 25 ms; resolves
+ * with that row `{ id, status, errorMessage }` once its status is final
+ * (`completed`, `partial_success` or `failed`), undefined after
+ * `timeoutMs` (or once `signal` aborts), and null when there is no outbox
+ * to wait for.
  */
 export async function waitForOutbox({
   userFolder,
   workflowId,
-  after,
+  mark,
   timeoutMs = 10000,
   signal,
 }) {
+  const after = mark ?? { id: 0, pending: null };
   const deadline = Date.now() + timeoutMs;
-  const NO_OUTBOX = null;
   for (;;) {
-    /** The row; false while there is none yet; NO_OUTBOX without a table. */
-    let row = false;
+    /** The workflow's rows, newest first; null without the table. */
+    let rows;
     try {
-      row =
+      rows =
         withDb(userFolder, (db) =>
-          hasTable(db, 'workflow_publication_outbox')
-            ? (db
+          hasTable(db, OUTBOX)
+            ? db
                 .prepare(
-                  `SELECT id, status, errorMessage FROM workflow_publication_outbox
-                   WHERE workflowId = ? AND id > ? ORDER BY id DESC LIMIT 1`,
+                  `SELECT id, status, errorMessage FROM ${OUTBOX}
+                   WHERE workflowId = ? ORDER BY id DESC`,
                 )
-                .get(workflowId, after ?? 0) ?? false)
-            : NO_OUTBOX,
-        ) ?? NO_OUTBOX;
+                .all(workflowId)
+            : null,
+        ) ?? null;
     } catch (error) {
       // A busy database: try again until the deadline.
       if (Date.now() >= deadline) throw error;
     }
-    if (row === NO_OUTBOX) return null;
-    if (row && !['pending', 'in_progress'].includes(row.status)) {
+    if (rows === null) return null;
+    const mine = rows?.find(
+      (row) => Number(row.id) > after.id || Number(row.id) === after.pending,
+    );
+    if (mine && !rows.some((row) => IN_FLIGHT.includes(row.status))) {
       return {
-        id: Number(row.id),
-        status: row.status,
-        errorMessage: row.errorMessage ?? null,
+        id: Number(mine.id),
+        status: mine.status,
+        errorMessage: mine.errorMessage ?? null,
       };
     }
     if (Date.now() >= deadline || signal?.aborted) return undefined;
@@ -297,24 +328,14 @@ export async function nextExecution({
   signal,
   parse = flattedFrom(n8nDir).parse,
 }) {
-  const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    let row;
-    try {
-      row = withDb(userFolder, (db) =>
-        db.prepare(NEXT_QUERY).get(workflowId, Number(afterId)),
-      );
-    } catch (error) {
-      // A busy or half-written database: try again until the deadline.
-      if (Date.now() >= deadline) throw error;
-    }
-    const done = row && (row.finished === 1 || TERMINAL.includes(row.status));
-    if (done && row.data) {
-      return decodeRunData(Number(row.id), row.status, parse(row.data));
-    }
-    if (Date.now() >= deadline || signal?.aborted) return undefined;
-    await pause(50);
-  }
+  return pollExecution({
+    userFolder,
+    query: (db) => db.prepare(NEXT_QUERY).get(workflowId, Number(afterId)),
+    parse,
+    everyMs: 50,
+    timeoutMs,
+    signal,
+  });
 }
 
 /**

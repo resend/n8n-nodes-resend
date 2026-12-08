@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { caseStatus } from '../../e2e/runner/cases.mjs';
 import {
   absent,
   any,
@@ -689,5 +690,101 @@ describe('checkServerCase', () => {
       'invariant',
     ]);
     expect(failures.at(-1).message).toMatch(/^1 request/);
+  });
+
+  it("keeps the case's own calls out of expectations that name no step", async () => {
+    const ownDelete = record({
+      step: CASE_CALL_STEP,
+      method: 'DELETE',
+      path: '/webhooks/w1',
+      operationKey: 'DELETE /webhooks/{webhook_id}',
+      headers: { 'user-agent': 'e2e server case' },
+    });
+    const nodeDelete = {
+      ...ownDelete,
+      step: undefined,
+      headers: { 'user-agent': 'n8n-nodes-resend' },
+    };
+    const deletes = serverCase({
+      requests: [
+        { method: 'DELETE', path: '/webhooks/{webhook_id}', count: 1 },
+      ],
+    });
+    // Only the case deleted the webhook: the node's delete is missing.
+    expect(await checkServerCase(deletes, { records: [ownDelete] })).toEqual([
+      expect.objectContaining({
+        kind: 'request',
+        message: 'expected 1 DELETE /webhooks/{webhook_id} request(s), got 0',
+      }),
+    ]);
+    expect(
+      await checkServerCase(deletes, { records: [ownDelete, nodeDelete] }),
+    ).toEqual([]);
+    // Nor does the case's own call count against "the node made none".
+    const none = serverCase({
+      requests: [{ method: 'DELETE', path: /^\/webhooks/, count: 0 }],
+    });
+    expect(await checkServerCase(none, { records: [ownDelete] })).toEqual([]);
+    expect(
+      (await checkServerCase(none, { records: [nodeDelete] })).map(
+        (f) => f.kind,
+      ),
+    ).toEqual(['request']);
+  });
+
+  it('lets a case expect its own calls by naming CASE_CALL_STEP', async () => {
+    const mine = serverCase({
+      requests: [
+        { step: CASE_CALL_STEP, method: 'POST', path: '/emails', count: 1 },
+      ],
+    });
+    expect(await checkServerCase(mine, { records: [own] })).toEqual([]);
+    expect(
+      await checkServerCase(mine, {
+        records: [{ ...own, step: undefined, headers: trigger.headers }],
+      }),
+    ).toEqual([
+      expect.objectContaining({
+        kind: 'request',
+        message: `expected 1 POST /emails (step "${CASE_CALL_STEP}") request(s), got 0`,
+      }),
+    ]);
+  });
+});
+
+describe('errors inside the fake', () => {
+  const account = {
+    fakeErrors: [
+      {
+        where: 'webhook delivery',
+        message: 'delivering email.sent msg_1 to webhook w1 threw: boom',
+      },
+    ],
+  };
+  const failure = {
+    kind: 'case-error',
+    message:
+      'the fake failed in webhook delivery (a bug in the fake, so the case proves nothing): delivering email.sent msg_1 to webhook w1 threw: boom',
+  };
+
+  it('fail a workflow case, which a known issue cannot excuse', async () => {
+    const failures = await checkCase(topicCase(), {
+      execution: okExecution(),
+      records: [record()],
+      account,
+    });
+    expect(failures).toEqual([failure]);
+    expect(caseStatus({ knownIssue: 'pending: x' }, failures)).toBe(
+      'case-error',
+    );
+  });
+
+  it('fail a server case', async () => {
+    expect(
+      await checkServerCase(
+        { name: 's', kind: 'server', run: async () => {} },
+        { records: [], account },
+      ),
+    ).toEqual([failure]);
   });
 });
