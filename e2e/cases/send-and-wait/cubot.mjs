@@ -4,7 +4,6 @@ import {
   expectPage,
   expectResumed,
   expectWaiting,
-  KNOWN_ISSUE,
   ONE_EMAIL,
   RECORDED,
   sentEmail,
@@ -15,7 +14,6 @@ import {
 export default {
   name: 'send and wait: a Cubot phone\'s browser, whose user agent says "bot", records approved: true on its first GET',
   kind: 'server',
-  knownIssue: KNOWN_ISSUE,
   async run(t) {
     const { workflowId, path } = await setUp(t);
     await start(t, path);

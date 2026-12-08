@@ -1,10 +1,8 @@
 import assert from 'node:assert/strict';
-import { KNOWN_ISSUE } from '../send-and-wait/_common.mjs';
 import { FROM } from './_common.mjs';
 
 export default {
   name: 'emails: Send and Wait with 3 input items sends 1 email',
-  knownIssue: KNOWN_ISSUE,
   steps: [
     {
       name: 'Send and wait',

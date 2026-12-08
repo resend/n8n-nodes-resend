@@ -5,7 +5,6 @@ import {
   expectResumed,
   expectStillWaiting,
   expectWaiting,
-  KNOWN_ISSUE,
   ONE_EMAIL,
   RECORDED,
   sentEmail,
@@ -16,7 +15,6 @@ import {
 export default {
   name: 'send and wait: a GET without a user agent gets a confirmation page and records nothing; a POST records approved: true',
   kind: 'server',
-  knownIssue: KNOWN_ISSUE,
   async run(t) {
     const { workflowId, path } = await setUp(t);
     await start(t, path);

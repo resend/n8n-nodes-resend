@@ -459,7 +459,10 @@ describe('sendResendEmail', () => {
     expect(httpRequest).toHaveBeenCalledWith('resendOAuth2Api', {
       url: 'https://api.resend.com/emails',
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'User-Agent': 'n8n-nodes-resend',
+      },
       body: {
         from: 'noreply@example.com',
         to: 'approver@example.com',
@@ -471,6 +474,22 @@ describe('sendResendEmail', () => {
       },
       json: true,
     });
+  });
+
+  it('sends the n8n-nodes-resend user agent, like every other request', async () => {
+    const { context, httpRequest } = createExecuteMock({});
+
+    await sendResendEmail(context, {
+      from: 'noreply@example.com',
+      to: 'approver@example.com',
+      subject: 'Approve',
+      body: '',
+      htmlBody: '<p>Approve</p>',
+    });
+
+    expect(httpRequest.mock.calls[0][1].headers['User-Agent']).toBe(
+      'n8n-nodes-resend',
+    );
   });
 
   it('omits optional recipients that are not set', async () => {

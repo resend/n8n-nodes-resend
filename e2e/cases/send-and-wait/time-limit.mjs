@@ -4,7 +4,6 @@ import {
   BROWSER,
   expectButtons,
   expectPage,
-  KNOWN_ISSUE,
   NO_ACTION,
   ONE_EMAIL,
   SEND_AND_WAIT,
@@ -25,7 +24,6 @@ const SLACK_MS = 10_000;
 export default {
   name: 'send and wait: with a 2 s time limit and no response, the workflow resumes after 2 s with its input passed through',
   kind: 'server',
-  knownIssue: KNOWN_ISSUE,
   async run(t) {
     // n8n looks for waiting executions that are due every 60 s; the e2e
     // preload shortens that, or this is a case error.

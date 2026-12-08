@@ -5,7 +5,6 @@ import {
   expectResumed,
   expectWaiting,
   formTarget,
-  KNOWN_ISSUE,
   ONE_EMAIL,
   RECORDED,
   sentEmail,
@@ -20,7 +19,6 @@ const FORM =
 export default {
   name: 'send and wait: free text, the Respond link opens a form that posts back to its own signed URL and resumes with the text',
   kind: 'server',
-  knownIssue: KNOWN_ISSUE,
   async run(t) {
     const { workflowId, path } = await setUp(t, {
       params: { responseType: 'freeText' },

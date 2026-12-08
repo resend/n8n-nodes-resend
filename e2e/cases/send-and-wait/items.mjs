@@ -5,7 +5,6 @@ import {
   expectResumed,
   expectWaiting,
   ITEMS,
-  KNOWN_ISSUE,
   ONE_EMAIL,
   RECORDED,
   sentEmail,
@@ -16,7 +15,6 @@ import {
 export default {
   name: 'send and wait: 3 input items send 1 email, and one approval resumes the workflow with 1 item',
   kind: 'server',
-  knownIssue: KNOWN_ISSUE,
   async run(t) {
     const { workflowId, path } = await setUp(t, { splitQuery: true });
     // Split Out makes the three query values three items.
