@@ -50,7 +50,7 @@ You'll also find it in the nodes panel under **Human in the Loop → Resend**.
 
 ## Resend Trigger
 
-The **Resend Trigger** starts a workflow when Resend sends an event, such as an email being delivered or bounced, or a contact changing. It checks the signature of every request and rejects any that Resend didn't sign. See Resend's [event types](https://resend.com/docs/dashboard/webhooks/event-types).
+The **Resend Trigger** starts a workflow when Resend sends an event, such as an email being delivered or bounced, or a contact changing. It verifies each request's signature before starting the workflow. See Resend's [event types](https://resend.com/docs/dashboard/webhooks/event-types).
 
 Set **Webhook Setup** to one of these:
 
