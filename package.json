@@ -40,6 +40,9 @@
     "scan": "pnpm dlx @n8n/scan-community-package@1.5.0 .",
     "prepublishOnly": "pnpm run build && pnpm run lint && pnpm run test && pnpm run scan",
     "test": "vitest run",
+    "spec:update": "node scripts/spec-update.mjs",
+    "test:e2e": "node e2e/run.mjs",
+    "coverage:map": "node scripts/coverage-map.mjs",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit"
   },
@@ -65,6 +68,8 @@
     "@biomejs/biome": "~2.6.10",
     "@n8n/node-cli": "^1.4.4",
     "@types/node": "^26.6.11",
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
     "auto-changelog": "^2.7.0",
     "eslint": "9.29.0",
     "rimraf": "^6.1.4",

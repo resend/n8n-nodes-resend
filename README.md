@@ -31,10 +31,12 @@ The official node for [n8n](https://n8n.io) that integrates with the [Resend](ht
 > [!WARNING]
 > Audiences are deprecated in favor of Segments and won't be supported in this node. Please use Segments for contact grouping and targeting.
 
+![Resend API coverage](.github/media/api-coverage.svg)
+
 The table below shows which endpoints are currently implemented:
 
 <details>
-<summary><strong>View all endpoints</strong></summary>
+<summary><strong>All operations</strong></summary>
 
 | API Resource           | Endpoint              | Status | Operations                                                                                                                                                |
 | ---------------------- | --------------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -166,6 +168,12 @@ pnpm run scan
 ```
 
 `pnpm run scan` runs n8n's community package scanner (`@n8n/scan-community-package`) on the local source. It covers the checks that run before publishing, such as n8n's community node lint rules. CI runs it on every pull request and before publishing, and a release can't be published while it fails.
+
+`pnpm test:e2e` runs the node in a real, local n8n against a fake Resend API built from Resend's OpenAPI spec. It never contacts Resend. It needs Node.js 24; see [e2e/README.md](https://github.com/resend/n8n-nodes-resend/blob/main/e2e/README.md).
+
+![Test coverage](.github/media/test-coverage.svg)
+
+`pnpm coverage:map` regenerates both maps. The test map needs a local full `pnpm test:e2e` run, which CI doesn't have, so CI can refresh only the API map (`pnpm coverage:map --api-only`).
 
 npm provenance and attested-source checks only work on a published package. The publish workflow runs them on the new version right after it reaches npm. If they fail, the workflow fails, but the version is already published, and the fix has to ship in a new release.
 

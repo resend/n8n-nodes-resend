@@ -1,0 +1,339 @@
+{
+  "entries": [
+    {
+      "op": "add",
+      "path": "/paths/~1oauth~1revoke",
+      "value": {
+        "post": {
+          "operationId": "revoke-oauth-token",
+          "summary": "Revoke an OAuth token",
+          "tags": ["OAuth"],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevokeOAuthTokenRequest"
+                }
+              },
+              "application/x-www-form-urlencoded": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevokeOAuthTokenRequest"
+                }
+              }
+            }
+          },
+          "responses": {
+            "200": {
+              "description": "Token revoked, or nothing to revoke. The body is empty."
+            }
+          }
+        }
+      },
+      "reason": "The Disconnect operation calls POST /oauth/revoke, which the pinned spec does not document yet. Resend's docs: RFC 7009 revocation, always 200 with an empty body.",
+      "link": "https://resend.com/docs/api-reference/oauth/revoke"
+    },
+    {
+      "op": "add",
+      "path": "/components/schemas/RevokeOAuthTokenRequest",
+      "value": {
+        "type": "object",
+        "properties": {
+          "token": { "type": "string" },
+          "client_id": { "type": "string" },
+          "client_secret": { "type": "string" },
+          "client_assertion_type": { "type": "string" },
+          "client_assertion": { "type": "string" },
+          "token_type_hint": { "type": "string" }
+        },
+        "required": ["token"]
+      },
+      "reason": "Request body for POST /oauth/revoke as Resend documents it: the token, the client's authentication, and a token_type_hint that may be anything (\"access_token\" fails with invalid_request).",
+      "link": "https://resend.com/docs/api-reference/oauth/revoke"
+    },
+    {
+      "op": "add",
+      "path": "/paths/~1oauth~1token",
+      "value": {
+        "post": {
+          "operationId": "oauth-token",
+          "summary": "Exchange an authorization code or a refresh token for tokens",
+          "tags": ["OAuth"],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/x-www-form-urlencoded": {
+                "schema": { "$ref": "#/components/schemas/OAuthTokenRequest" }
+              },
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/OAuthTokenRequest" }
+              }
+            }
+          },
+          "responses": {
+            "200": {
+              "description": "New tokens",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/OAuthTokenResponse"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "reason": "n8n refreshes a Resend OAuth2 credential's token at POST /oauth/token after a 401 (as after Disconnect), which the pinned spec does not document yet.",
+      "link": "https://resend.com/docs/api-reference/oauth/token"
+    },
+    {
+      "op": "add",
+      "path": "/components/schemas/OAuthTokenRequest",
+      "value": {
+        "type": "object",
+        "properties": {
+          "grant_type": {
+            "type": "string",
+            "enum": ["authorization_code", "refresh_token"]
+          },
+          "client_id": { "type": "string" },
+          "client_secret": { "type": "string" },
+          "client_assertion_type": { "type": "string" },
+          "client_assertion": { "type": "string" },
+          "code": { "type": "string" },
+          "redirect_uri": { "type": "string" },
+          "code_verifier": { "type": "string" },
+          "refresh_token": { "type": "string" },
+          "scope": { "type": "string" }
+        },
+        "required": ["grant_type"]
+      },
+      "reason": "Request body for POST /oauth/token as Resend documents it, for both grants (authorization_code with PKCE, and refresh_token).",
+      "link": "https://resend.com/docs/api-reference/oauth/token"
+    },
+    {
+      "op": "add",
+      "path": "/components/schemas/OAuthTokenResponse",
+      "value": {
+        "type": "object",
+        "required": [
+          "access_token",
+          "token_type",
+          "expires_in",
+          "refresh_token"
+        ],
+        "properties": {
+          "access_token": { "type": "string" },
+          "token_type": { "type": "string" },
+          "expires_in": { "type": "integer" },
+          "refresh_token": { "type": "string" },
+          "scope": { "type": "string" }
+        }
+      },
+      "reason": "Response of POST /oauth/token as Resend documents it.",
+      "link": "https://resend.com/docs/api-reference/oauth/token"
+    },
+    {
+      "op": "replace",
+      "path": "/components/schemas/SendEmailRequest/required",
+      "value": ["to"],
+      "reason": "When template is set, Resend fills from and subject from the template. The email override enforces them otherwise. Batch items use the same schema."
+    },
+    {
+      "op": "add",
+      "path": "/paths/~1segments~1metrics",
+      "value": {
+        "get": {
+          "operationId": "segments/metrics",
+          "summary": "Retrieve segment metrics",
+          "tags": ["Segments"],
+          "parameters": [
+            {
+              "name": "metrics",
+              "in": "query",
+              "required": false,
+              "schema": {
+                "type": "string",
+                "pattern": "^(all_contacts|subscribers|unsubscribers)(,(all_contacts|subscribers|unsubscribers))*$"
+              },
+              "description": "Comma-separated metrics; defaults to all."
+            },
+            {
+              "name": "dimensions",
+              "in": "query",
+              "required": false,
+              "schema": { "type": "string", "pattern": "^segment(,segment)*$" },
+              "description": "Comma-separated dimensions; defaults to none (totals only)."
+            },
+            {
+              "name": "segment_id",
+              "in": "query",
+              "required": false,
+              "schema": { "type": "string", "minLength": 1 },
+              "description": "Comma-separated segment ids that narrow the totals and data."
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Segment metrics",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "object": { "type": "string" },
+                      "metrics": {
+                        "type": "array",
+                        "items": { "type": "string" }
+                      },
+                      "dimensions": {
+                        "type": "array",
+                        "items": { "type": "string" }
+                      },
+                      "totals": {
+                        "type": "object",
+                        "additionalProperties": { "type": "integer" }
+                      },
+                      "data": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "id": { "type": "string" },
+                            "name": { "type": "string" }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "reason": "Segment > Get Metrics calls GET /segments/metrics, which Resend documents (private beta) but the pinned spec does not have yet. Lists go comma-separated, so the query parameters are patterned strings.",
+      "link": "https://resend.com/docs/api-reference/segments/get-segment-metrics"
+    },
+    {
+      "op": "replace",
+      "path": "/paths/~1contacts~1{contact_id}~1topics/patch/requestBody/content/application~1json/schema",
+      "value": {
+        "oneOf": [
+          { "$ref": "#/components/schemas/UpdateContactTopicsOptions" },
+          {
+            "$ref": "#/components/schemas/UpdateContactTopicsOptions/properties/topics"
+          }
+        ]
+      },
+      "reason": "Resend also takes the topics as a bare array, as its docs' cURL example sends them; the node sends that form, and the #219 run against the real API passed with it.",
+      "link": "https://resend.com/docs/api-reference/contacts/update-contact-topics"
+    },
+    {
+      "op": "add",
+      "path": "/paths/~1emails~1{email_id}/patch/requestBody",
+      "value": {
+        "required": true,
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/UpdateEmailOptions" }
+          }
+        }
+      },
+      "reason": "Email > Update sends PATCH /emails/{email_id} with { scheduled_at }, the body Resend documents for rescheduling; the pinned spec has the UpdateEmailOptions schema but declares no request body.",
+      "link": "https://resend.com/docs/api-reference/emails/update-email"
+    },
+    {
+      "op": "add",
+      "path": "/paths/~1emails~1receiving~1{email_id}/get/parameters/1",
+      "value": {
+        "name": "html_format",
+        "in": "query",
+        "required": false,
+        "schema": { "type": "string", "enum": ["data_uri", "cid"] },
+        "description": "How inline images appear in html: data URIs (the default) or the original cid: references."
+      },
+      "reason": "Receiving Email > Get sends html_format, which Resend documents (data_uri or cid) but the pinned spec does not list.",
+      "link": "https://resend.com/docs/api-reference/emails/retrieve-received-email"
+    },
+    {
+      "op": "merge",
+      "path": "/components/schemas/Email/properties",
+      "value": {
+        "html": { "type": ["string", "null"] },
+        "text": { "type": ["string", "null"] }
+      },
+      "reason": "Resend answers null for the body an email was sent without (its retrieve example has \"text\": null); the pinned spec types html and text as strings only.",
+      "link": "https://resend.com/docs/api-reference/emails/retrieve-email"
+    },
+    {
+      "op": "replace",
+      "path": "/components/schemas/CreateBroadcastOptions/properties/reply_to",
+      "value": {
+        "description": "The email address, or addresses, to which replies should be sent.",
+        "oneOf": [
+          { "type": "string" },
+          { "type": "array", "items": { "type": "string" } }
+        ]
+      },
+      "reason": "Resend takes one reply-to address as a string or several as an array (its docs: \"For multiple addresses, send as an array of strings\"), and Broadcast > Create sends one as a string; the old live workflow passed against the real API that way. The pinned spec types reply_to as an array only.",
+      "link": "https://resend.com/docs/api-reference/broadcasts/create-broadcast"
+    },
+    {
+      "op": "replace",
+      "path": "/components/schemas/UpdateBroadcastOptions/properties/reply_to",
+      "value": {
+        "description": "The email address, or addresses, to which replies should be sent.",
+        "oneOf": [
+          { "type": "string" },
+          { "type": "array", "items": { "type": "string" } }
+        ]
+      },
+      "reason": "Resend takes one reply-to address as a string or several as an array, and Broadcast > Update sends one as a string; the pinned spec types reply_to as an array only.",
+      "link": "https://resend.com/docs/api-reference/broadcasts/update-broadcast"
+    },
+    {
+      "op": "merge",
+      "path": "/components/schemas/GetBroadcastResponseSuccess/properties",
+      "value": {
+        "reply_to": { "type": ["array", "null"] },
+        "scheduled_at": { "type": ["string", "null"] },
+        "sent_at": { "type": ["string", "null"] }
+      },
+      "reason": "Resend answers null for what a broadcast doesn't have (its retrieve example has \"reply_to\": null, \"scheduled_at\": null and \"sent_at\": null); the pinned spec types them as non-null.",
+      "link": "https://resend.com/docs/api-reference/broadcasts/get-broadcast"
+    },
+    {
+      "op": "merge",
+      "path": "/components/schemas/ListBroadcastsResponseSuccess/properties/data/items/properties",
+      "value": {
+        "scheduled_at": { "type": ["string", "null"] },
+        "sent_at": { "type": ["string", "null"] }
+      },
+      "reason": "Resend lists a broadcast that isn't scheduled or sent with null times (its list example has \"scheduled_at\": null and \"sent_at\": null); the pinned spec types them as strings only.",
+      "link": "https://resend.com/docs/api-reference/broadcasts/list-broadcasts"
+    },
+    {
+      "op": "replace",
+      "path": "/paths/~1automations/get/parameters/0/schema/enum",
+      "value": ["enabled", "disabled", "draining"],
+      "reason": "Resend lists Automations by status enabled, disabled or draining (its list docs: \"A draining Automation was stopped with Stop new runs in the dashboard: it starts no new runs, and its runs in progress continue until they finish\"). The pinned spec leaves draining out of the status filter.",
+      "link": "https://resend.com/docs/api-reference/automations/list-automations"
+    },
+    {
+      "op": "replace",
+      "path": "/components/schemas/Automation/properties/status/enum",
+      "value": ["enabled", "disabled", "draining"],
+      "reason": "An Automation stopped with Stop new runs in the dashboard has the status draining (Resend's list docs); the pinned spec types an Automation's status as enabled or disabled only.",
+      "link": "https://resend.com/docs/api-reference/automations/list-automations"
+    },
+    {
+      "op": "replace",
+      "path": "/components/schemas/AutomationListItem/properties/status/enum",
+      "value": ["enabled", "disabled", "draining"],
+      "reason": "The list shows a draining Automation as such (Resend's list docs filter on it); the pinned spec types a listed Automation's status as enabled or disabled only.",
+      "link": "https://resend.com/docs/api-reference/automations/list-automations"
+    }
+  ]
+}

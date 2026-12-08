@@ -6,6 +6,8 @@
       "!**/node_modules",
       "!**/dist",
       "!**/_audit",
+      "!**/e2e/.runs",
+      "!**/e2e/spec/resend.json",
       "!**/*.md",
       "!**/*.yml",
       "!**/*.yaml"

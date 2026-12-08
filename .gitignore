@@ -9,3 +9,5 @@ yarn.lock
 plans
 docs
 .claude/
+# e2e test runs (logs, temporary n8n data)
+e2e/.runs/

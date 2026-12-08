@@ -1,0 +1,780 @@
+#!/usr/bin/env node
+// End-to-end tests: the built node runs in a real, local n8n against a fake
+// Resend API built from Resend's OpenAPI spec. Nothing goes to Resend, and
+// after n8n's one-time install from npm a run needs no network.
+// See e2e/README.md.
+//
+// pnpm test:e2e [--only a,b] [--rerun-failed] [--json] [--keep] [--skip-build]
+//               [--concurrency N]
+import { randomBytes } from 'node:crypto';
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+} from 'node:fs';
+import { join } from 'node:path';
+import { createFake } from './fake/engine.mjs';
+import { listen } from './fake/server.mjs';
+import { parseArgs } from './runner/args.mjs';
+import { failingBlocked, summarizeBlocked } from './runner/blocked.mjs';
+import {
+  accountSetup,
+  caseStatus,
+  isKnownFailure,
+  keyScopeOf,
+  loadCases,
+} from './runner/cases.mjs';
+import {
+  coverageSection,
+  operationsOfSteps,
+  operationsOfWorkflows,
+  runCoverage,
+  triggerVersionsOfWorkflows,
+} from './runner/coverage.mjs';
+import { readExecution, waitForPublished } from './runner/executions.mjs';
+import {
+  CASE_CALL_STEP,
+  checkCase,
+  checkFakeErrors,
+  checkServerCase,
+} from './runner/expect.mjs';
+import {
+  build,
+  ensureN8n,
+  freePort,
+  installPackage,
+  N8N_VERSION,
+  n8nDir,
+  n8nRest,
+  nodeBin,
+  preloadCoverage,
+  startN8n,
+  waitTrackerStatus,
+} from './runner/n8n.mjs';
+import {
+  latestVersion,
+  loadNodeDescription,
+} from './runner/node-description.mjs';
+import { ROOT, RUNS_DIR } from './runner/paths.mjs';
+import {
+  formatReport,
+  runPassed,
+  summaryLine,
+  toJson,
+  writeReport,
+} from './runner/report.mjs';
+import { failureOf, runServerCase } from './runner/server.mjs';
+import {
+  buildCaseWorkflow,
+  buildDispatcher,
+  caseCredential,
+  DISPATCH_PATH,
+  E2E_OAUTH_CLIENT_ID,
+  refreshTokenOf,
+  usesOAuth2,
+} from './runner/workflow.mjs';
+import { loadSpec } from './spec/load.mjs';
+
+const CASES_DIR = join(ROOT, 'e2e', 'cases');
+const DISPATCHER_ID = 'e2eDispatcher001';
+const CASE_TIMEOUT_MS = 120000;
+
+// ---------- helpers ----------
+
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function newRunId() {
+  const stamp = new Date()
+    .toISOString()
+    .replace(/[-:T.Z]/g, '')
+    .slice(0, 14);
+  return `${stamp}${randomBytes(2).toString('hex')}`;
+}
+
+/** Case files to rerun from the newest earlier report. */
+function failedFromLastRun() {
+  if (!existsSync(RUNS_DIR)) throw new Error('no earlier run to rerun');
+  const runs = readdirSync(RUNS_DIR)
+    .filter((d) => existsSync(join(RUNS_DIR, d, 'report.json')))
+    .sort()
+    .reverse();
+  let report;
+  for (const run of runs) {
+    try {
+      report = JSON.parse(
+        readFileSync(join(RUNS_DIR, run, 'report.json'), 'utf8'),
+      );
+      break;
+    } catch {}
+  }
+  if (!report) throw new Error('no earlier report.json to rerun');
+  return report.cases
+    .filter((c) => !['passed', 'known-issue'].includes(c.status))
+    .map((c) => c.file);
+}
+
+/** At most `limit` of `fn(item)` at a time, in order. */
+async function pool(items, limit, fn) {
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const item = items[next++];
+      await fn(item);
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, worker),
+  );
+}
+
+/** Step results trimmed for the report. */
+const stepsForReport = (execution) =>
+  Object.fromEntries(
+    Object.entries(execution?.steps ?? {}).map(([name, s]) => [
+      name,
+      { items: s.items.slice(0, 3), itemCount: s.items.length, error: s.error },
+    ]),
+  );
+
+/**
+ * The case's result skeleton and, unless it can't run, its fake account
+ * and keys: `{ result, runnable? }`.
+ */
+function prepareCase(fake, entry, ci) {
+  const result = {
+    file: entry.file,
+    name: entry.case?.name ?? entry.file,
+    status: 'not-run',
+    ms: 0,
+    failures: [],
+    requests: [],
+  };
+  const known = entry.case?.knownIssue;
+  if (known) {
+    result.knownIssue = known.issue;
+    result.knownIssueMatch = String(known.match);
+  }
+  const caseError = (message) => {
+    result.status = 'case-error';
+    result.failures.push({ kind: 'case-error', message });
+    return { result };
+  };
+  if (entry.error) return caseError(entry.error);
+  const c = entry.case;
+  let account;
+  try {
+    account = fake.createAccount(accountSetup(c));
+  } catch (error) {
+    return caseError(`the fake rejected the case setup: ${error.message}`);
+  }
+  const newKey = (role) =>
+    `re_e2e_${ci}_${role}_${randomBytes(6).toString('hex')}`;
+  if (c.kind !== 'server') result.ran = operationsOfSteps(c.steps);
+  if (c.kind === 'server') {
+    // One key for the node (the n8n credentials the case makes) and one
+    // for the case's own calls (`t.call`), which the checks tell apart.
+    const nodeKey = newKey('node');
+    const callKey = newKey('case');
+    fake.registerKey(nodeKey, { account });
+    fake.registerKey(callKey, { account, step: CASE_CALL_STEP });
+    return {
+      result,
+      runnable: {
+        ci,
+        c,
+        result,
+        account,
+        server: true,
+        nodeKey,
+        callKey,
+        slug: `e2e-c${ci}`,
+        // 12 characters: ServerTest adds `w001` and so on (n8n ids are 16).
+        workflowIdBase: `e2eS${String(ci).padStart(8, '0')}`,
+      },
+    };
+  }
+  // An `oAuth2` case's keys are OAuth access tokens, one per step so the
+  // fake can tell the steps apart, all from the case's one connection:
+  // each step's n8n credential holds its token and `refreshTokenOf` it,
+  // issued to the client the credential names. An API key has the scope
+  // of its step's `keyPermission`.
+  const oauth = usesOAuth2(c);
+  const keys = new Map();
+  c.steps.forEach((step, si) => {
+    const key = newKey(si);
+    fake.registerKey(key, {
+      account,
+      step: step.name,
+      ...(oauth
+        ? {
+            kind: 'oauth',
+            refreshToken: refreshTokenOf(key),
+            clientId: E2E_OAUTH_CLIENT_ID,
+          }
+        : { scope: keyScopeOf(step) }),
+    });
+    keys.set(step.name, key);
+  });
+  return {
+    result,
+    runnable: {
+      ci,
+      c,
+      result,
+      account,
+      keys,
+      workflowId: `e2eCase${String(ci).padStart(9, '0')}`,
+    },
+  };
+}
+
+// ---------- main ----------
+
+async function main() {
+  const opts = parseArgs(process.argv.slice(2));
+  const out = opts.json ? process.stderr : process.stdout;
+  const log = (...parts) => out.write(`[e2e] ${parts.join(' ')}\n`);
+  // A case's own async code (an expectation, a matcher) that rejects
+  // unobserved must not kill the runner before it writes the report: the
+  // run goes on, and the rejection fails it.
+  const unhandled = [];
+  process.on('unhandledRejection', (reason) => {
+    const message = String(reason?.stack ?? reason);
+    unhandled.push(message.split('\n')[0]);
+    log(`unhandled rejection: ${message}`);
+  });
+
+  const startedAt = new Date();
+  const runId = newRunId();
+  const runDir = join(RUNS_DIR, runId);
+
+  const node = nodeBin();
+  const n8n = ensureN8n(node);
+  if (!opts.skipBuild) build();
+  const description = loadNodeDescription();
+  const nodeLatest = latestVersion(description);
+
+  let only = opts.only;
+  let rerunFiles;
+  if (opts.rerunFailed) {
+    rerunFiles = failedFromLastRun();
+    if (rerunFiles.length === 0) {
+      log('the last run had no failed cases; nothing to rerun');
+      return 0;
+    }
+    only = rerunFiles;
+  }
+  let loaded = await loadCases(CASES_DIR, { only, description });
+  if (rerunFiles) loaded = loaded.filter((l) => rerunFiles.includes(l.file));
+  if (loaded.length === 0) {
+    throw new Error(`no cases match ${only ? only.join(', ') : 'anything'}`);
+  }
+  mkdirSync(runDir, { recursive: true });
+  const fake = createFake();
+  const server = await listen(fake);
+
+  // One account per case, one key per step.
+  const results = [];
+  const runnable = [];
+  for (const [ci, entry] of loaded.entries()) {
+    const prepared = prepareCase(fake, entry, ci);
+    results.push(prepared.result);
+    if (prepared.runnable) runnable.push(prepared.runnable);
+  }
+
+  log(
+    `run ${runId}: ${loaded.length} case(s), n8n ${N8N_VERSION}, concurrency ${opts.concurrency}`,
+  );
+  const userFolder = join(runDir, 'n8n');
+  const run = {
+    aborted: false,
+    reason: undefined,
+    stopping: false,
+    child: undefined,
+    controller: new AbortController(),
+    /** Resolves when n8n has exited; `markExited` resolves it. */
+    exited: undefined,
+    markExited: undefined,
+    /**
+     * After a failed call to n8n: whether that was n8n going away. A
+     * refused connection can come before the child's `exit` event.
+     */
+    async gone() {
+      if (!run.aborted) await Promise.race([run.exited, pause(1000)]);
+      return run.aborted;
+    },
+  };
+  run.exited = new Promise((resolve) => {
+    run.markExited = resolve;
+  });
+  const killN8n = (signal) => {
+    const { child } = run;
+    if (child && child.exitCode === null && child.signalCode === null) {
+      child.kill(signal);
+    }
+  };
+  const abort = (reason) => {
+    if (run.aborted) return;
+    run.aborted = true;
+    run.reason = reason;
+    log(`stopping: ${reason}`);
+    run.controller.abort(new Error(reason));
+    killN8n('SIGTERM');
+  };
+  const onSignal = (signal) => () => {
+    if (run.aborted) {
+      killN8n('SIGKILL');
+      process.exit(1);
+    }
+    abort(`interrupted (${signal})`);
+  };
+  process.on('SIGINT', onSignal('SIGINT'));
+  process.on('SIGTERM', onSignal('SIGTERM'));
+  process.on('exit', () => killN8n('SIGKILL'));
+
+  let runError;
+  try {
+    if (runnable.length > 0) {
+      await runCases({
+        opts,
+        run,
+        abort,
+        log,
+        fake,
+        server,
+        runnable,
+        userFolder,
+        node,
+        n8n,
+        runDir,
+        nodeLatest,
+      });
+    }
+  } catch (error) {
+    // Keep the error's own detail (such as the n8n-server.log hint) when
+    // it says more than the abort reason.
+    runError =
+      run.aborted && error.message !== run.reason
+        ? `${run.reason}: ${error.message}`
+        : (run.reason ?? error.message);
+    if (!run.aborted) log(`error: ${error.message}`);
+  } finally {
+    run.stopping = true;
+    // Webhook deliveries still under way go to n8n: let them end first.
+    await Promise.race([fake.whenDelivered(), pause(10000)]);
+    await stopN8n(run);
+    // Let blocked-request reports still in flight reach the fake.
+    await pause(200);
+    await server.close().catch(() => {});
+  }
+
+  for (const result of results) {
+    if (result.status === 'not-run' && (run.reason || runError)) {
+      result.reason = runError ?? run.reason;
+    }
+  }
+  const blocked = summarizeBlocked(fake.blocked, {
+    strict: process.env.E2E_STRICT_HOSTS === '1',
+  });
+  const count = (status) => results.filter((r) => r.status === status).length;
+  const summary = {
+    passed: count('passed'),
+    failed: count('failed'),
+    knownIssue: count('known-issue'),
+    fixedKnownIssue: count('fixed-known-issue'),
+    caseError: count('case-error'),
+    notRun: count('not-run'),
+    blocked: failingBlocked(blocked),
+    fakeViolations: fake.violations.length,
+  };
+  const report = {
+    runId,
+    n8n: N8N_VERSION,
+    startedAt: startedAt.toISOString(),
+    durationMs: Date.now() - startedAt.getTime(),
+    readExecutionVia: 'sqlite',
+    summary,
+    cases: results,
+    blockedHosts: blocked,
+    preload: {
+      ...preloadCoverage(fake.hellos),
+      waitTracker: waitTrackerStatus(fake.patches),
+      processes: fake.hellos,
+    },
+    fakeViolations: fake.violations,
+  };
+  // `--only` and `--rerun-failed` leave most operations unrun.
+  Object.assign(
+    report,
+    runCoverage({
+      description,
+      version: nodeLatest,
+      specOperations: loadSpec().operations,
+      results,
+      narrowed: Boolean(only),
+    }),
+  );
+  const stopped = runError ?? run.reason;
+  if (stopped) report.error = stopped;
+  if (unhandled.length) report.unhandledRejections = [...unhandled];
+  writeReport(runDir, report);
+  if (!opts.keep) rmSync(userFolder, { recursive: true, force: true });
+
+  const passed = runPassed(report);
+  if (opts.json) {
+    process.stdout.write(`${toJson(report)}\n`);
+  } else if (!passed || results.some((r) => r.status !== 'passed')) {
+    out.write(`\n${formatReport(report, { caseList: false })}\n`);
+  } else if (report.coverage) {
+    const block = coverageSection(report.coverage, {
+      partial: report.partial,
+    });
+    out.write(`\n${block.join('\n')}\n`);
+  }
+  log(summaryLine(report));
+  log(`report: ${join(runDir, 'report.md')}`);
+  return passed ? 0 : 1;
+}
+
+async function stopN8n(run) {
+  const { child } = run;
+  if (!child || child.exitCode !== null || child.signalCode !== null) return;
+  const exited = new Promise((r) => child.once('exit', r));
+  child.kill('SIGTERM');
+  const timer = setTimeout(() => child.kill('SIGKILL'), 10000);
+  await exited;
+  clearTimeout(timer);
+}
+
+async function runCases(ctx) {
+  const { opts, run, abort, log, server, runnable, userFolder, runDir } = ctx;
+  // Workflow cases get their workflow made and published up front; server
+  // cases make their own as they run.
+  const workflowCases = runnable.filter((entry) => !entry.server);
+  const serverCases = runnable.filter((entry) => entry.server);
+  if (run.aborted) throw new Error(run.reason);
+  installPackage(userFolder);
+  const port = await freePort();
+  const n8nCtx = {
+    node: ctx.node,
+    n8n: ctx.n8n,
+    runDir,
+    userFolder,
+    port,
+    fakeUrl: server.url,
+  };
+  const base = `http://127.0.0.1:${port}`;
+  const t0 = Date.now();
+  await startN8n(n8nCtx, {
+    onSpawn: (child) => {
+      run.child = child;
+      child.on('exit', (code, signal) => {
+        run.markExited();
+        if (!run.stopping)
+          abort(`n8n exited unexpectedly (${signal ?? `code ${code}`})`);
+      });
+      const killAfter = Number(process.env.E2E_TEST_KILL_N8N_AFTER_MS);
+      if (killAfter > 0) {
+        // Test hook: n8n crashes this long after it was started.
+        setTimeout(() => child.kill('SIGKILL'), killAfter).unref();
+      }
+    },
+  });
+  if (run.aborted) throw new Error(run.reason);
+  log(`n8n ready in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+
+  // Credentials, workflows and publishing through n8n's REST API.
+  const t1 = Date.now();
+  let rest;
+  try {
+    rest = await n8nRest(base);
+    const dispatcher = await rest.createWorkflow(
+      buildDispatcher({ id: DISPATCHER_ID }),
+    );
+    await rest.activateWorkflow(dispatcher.id, dispatcher.versionId);
+  } catch (error) {
+    if (await run.gone()) throw new Error(run.reason);
+    throw error;
+  }
+  const ready = [];
+  await pool(workflowCases, 8, async (entry) => {
+    if (run.aborted) return;
+    const { c, ci, result } = entry;
+    try {
+      const names = c.steps.map((step, si) => `e2e ${ci}.${si} ${step.name}`);
+      // An OAuth2 credential goes in connected, with its tokens: n8n's
+      // internal REST API keeps `oauthTokenData` on create (it drops it on
+      // update only), so the one long-lived n8n needs no restart and no
+      // `n8n import:credentials`, which boots n8n again for seconds.
+      const credentials = await Promise.all(
+        c.steps.map((step, si) =>
+          rest.createCredential(
+            caseCredential(c, {
+              name: names[si],
+              key: entry.keys.get(step.name),
+            }),
+          ),
+        ),
+      );
+      // The workflow refers to each credential by its id and its real name.
+      const credentialRefs = new Map(
+        c.steps.map((step, si) => [
+          step.name,
+          { id: credentials[si].id, name: names[si] },
+        ]),
+      );
+      const workflow = buildCaseWorkflow(c, {
+        id: entry.workflowId,
+        credentialIdFor: (name) => credentialRefs.get(name),
+        latestVersion: ctx.nodeLatest,
+      });
+      const created = await rest.createWorkflow(workflow);
+      await rest.activateWorkflow(created.id, created.versionId);
+      ready.push(entry);
+    } catch (error) {
+      if (await run.gone()) return;
+      result.status = 'case-error';
+      result.failures.push({
+        kind: 'case-error',
+        message: `n8n rejected the case workflow: ${error.message}`,
+      });
+    }
+  });
+  if (run.aborted) throw new Error(run.reason);
+  ready.sort((a, b) => a.ci - b.ci);
+  const unpublished = new Set(
+    await waitForPublished({
+      userFolder: ctx.userFolder,
+      workflowIds: ready.map((entry) => entry.workflowId),
+      signal: run.controller.signal,
+    }),
+  );
+  if (run.aborted) throw new Error(run.reason);
+  for (const entry of ready) {
+    if (!unpublished.has(entry.workflowId)) continue;
+    entry.result.status = 'case-error';
+    entry.result.failures.push({
+      kind: 'case-error',
+      message: 'n8n did not publish the case workflow within 20 s',
+    });
+  }
+  const published = ready.filter((e) => !unpublished.has(e.workflowId));
+  log(
+    `published ${published.length} case workflow(s) in ${((Date.now() - t1) / 1000).toFixed(1)} s`,
+  );
+  const runnableNow = await checkPreload(ctx, published);
+  const waitTracker = await checkWaitTracker(ctx);
+
+  const n8n = { rest, url: `http://localhost:${port}`, waitTracker };
+  const toRun = [...runnableNow, ...serverCases].sort((a, b) => a.ci - b.ci);
+  await pool(toRun, opts.concurrency, async (entry) => {
+    if (run.aborted) return;
+    if (entry.server) await runServerOne(ctx, n8n, entry);
+    else await runOne(ctx, base, entry);
+  });
+  if (run.aborted) throw new Error(run.reason);
+}
+
+/**
+ * Every n8n process that can make requests must have loaded the preload,
+ * which says so with `POST /__fake/hello`. n8n itself must have; without
+ * it nothing runs. Cases with Code nodes (`input`) run only once the task
+ * runner has too. Returns the cases that may run.
+ */
+async function checkPreload(ctx, ready) {
+  const { fake, run, log } = ctx;
+  const waitFor = async (key, ms) => {
+    const deadline = Date.now() + ms;
+    while (!preloadCoverage(fake.hellos)[key] && Date.now() < deadline) {
+      if (run.aborted) throw new Error(run.reason);
+      await pause(100);
+    }
+    return preloadCoverage(fake.hellos)[key];
+  };
+  if (!(await waitFor('main', 2000))) {
+    throw new Error(
+      'n8n did not announce the e2e preload (no POST /__fake/hello), so its requests are not contained; no case ran',
+    );
+  }
+  const withCode = ready.filter((e) => e.c.steps.some((s) => s.input));
+  if (withCode.length === 0 || (await waitFor('taskRunner', 15000))) {
+    return ready;
+  }
+  const message =
+    "n8n's task runner (Code nodes) did not announce the e2e preload within 15 s, so cases with `input` steps did not run: their Code nodes could reach the network";
+  log(message);
+  for (const entry of withCode) {
+    entry.result.status = 'case-error';
+    entry.result.failures.push({ kind: 'case-error', message });
+  }
+  return ready.filter((e) => !withCode.includes(e));
+}
+
+/**
+ * Whether the preload shortened the 60 s poll of n8n's WaitTracker
+ * (e2e/wait-tracker-patch.mjs), as `waitTrackerStatus` says. n8n loads the
+ * file as it starts, so the preload's report is in, or comes within 2 s.
+ * Without the patch the run goes on, and a server case that needs short
+ * waits errors (`t.waitPollMs()`).
+ */
+async function checkWaitTracker(ctx) {
+  const { fake, run, log } = ctx;
+  const deadline = Date.now() + 2000;
+  while (
+    !fake.patches.some((p) => p.name === 'waitTracker') &&
+    Date.now() < deadline
+  ) {
+    if (run.aborted) throw new Error(run.reason);
+    await pause(100);
+  }
+  const status = waitTrackerStatus(fake.patches);
+  if (!status.applied) {
+    log(
+      `warning: n8n's WaitTracker still polls every 60 s (${status.reason}); a server case that needs a short wait (t.waitPollMs()) will error`,
+    );
+  }
+  return status;
+}
+
+async function runOne(ctx, base, entry) {
+  const { run, fake, log, userFolder } = ctx;
+  const { c, result, account, workflowId } = entry;
+  const started = Date.now();
+  const blockedFrom = fake.blocked.length;
+  let dispatched;
+  try {
+    const res = await fetch(`${base}/webhook/${DISPATCH_PATH}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ workflowId }),
+      signal: AbortSignal.any([
+        run.controller.signal,
+        AbortSignal.timeout(CASE_TIMEOUT_MS),
+      ]),
+    });
+    dispatched = `${res.status} ${(await res.text()).slice(0, 300)}`;
+  } catch (error) {
+    if (await run.gone()) return;
+    dispatched = `failed: ${error.message}`;
+  }
+  let execution;
+  try {
+    execution = await readExecution({
+      userFolder,
+      n8nDir: n8nDir(),
+      workflowId,
+      timeoutMs: 10000,
+      signal: run.controller.signal,
+    });
+  } catch (error) {
+    if (run.aborted) return;
+    dispatched += `; reading the execution failed: ${error.message}`;
+  }
+  if (run.aborted) return;
+  // The account as its clock has it, and the webhook deliveries the case
+  // set off done, before the checks read it.
+  fake.settle(account);
+  await fake.whenDelivered(account);
+  result.ms = Date.now() - started;
+  const records = fake.records.filter((r) => r.accountId === account.id);
+  result.requests = records;
+  if (!execution) {
+    result.status = 'case-error';
+    result.failures.push(
+      {
+        kind: 'case-error',
+        message: `no finished execution of ${workflowId} (dispatcher: ${dispatched})`,
+      },
+      ...checkFakeErrors(account),
+    );
+  } else {
+    result.executionId = execution.id;
+    result.failures = await checkCase(c, {
+      execution,
+      records,
+      blocked: fake.blocked.slice(blockedFrom),
+      account,
+    });
+    result.status = caseStatus(c, result.failures);
+    for (const failure of result.failures) {
+      if (isKnownFailure(c, failure)) failure.known = true;
+    }
+    if (result.status !== 'passed') result.steps = stepsForReport(execution);
+  }
+  logResult(log, result);
+}
+
+const logResult = (log, result) => {
+  const mark =
+    result.status === 'passed' ? 'PASS' : result.status.toUpperCase();
+  log(`${mark} ${result.file} (${(result.ms / 1000).toFixed(1)} s)`);
+};
+
+/**
+ * A server case: its `run(t)` drives n8n through a ServerTest
+ * (runner/server.mjs); then, with the account settled and its webhook
+ * deliveries done, the runner checks `expect` and what the fake saw.
+ * `n8n` is `{ rest, url, waitTracker }`: the REST client, n8n's webhook
+ * base URL, and whether its WaitTracker polls fast (`checkWaitTracker`).
+ */
+async function runServerOne(ctx, n8n, entry) {
+  const { run, fake, log, userFolder } = ctx;
+  const { c, result, account } = entry;
+  const started = Date.now();
+  const blockedFrom = fake.blocked.length;
+  const ran = await runServerCase(c, {
+    fake,
+    account,
+    n8nUrl: n8n.url,
+    rest: n8n.rest,
+    userFolder,
+    n8nDir: n8nDir(),
+    nodeKey: entry.nodeKey,
+    callKey: entry.callKey,
+    slug: entry.slug,
+    caseName: c.name,
+    workflowIdBase: entry.workflowIdBase,
+    signal: run.controller.signal,
+    waitTracker: n8n.waitTracker,
+  });
+  if (ran.outcome === 'aborted' || run.aborted) return;
+  const failures = [];
+  if (ran.outcome === 'threw') {
+    const failure = failureOf(ran.error);
+    // A broken call to n8n can be n8n going away: then the run reports it.
+    if (failure.kind === 'case-error' && (await run.gone())) return;
+    if (run.aborted) return;
+    failures.push(failure);
+  }
+  failures.push(...ran.failures);
+  result.ran = operationsOfWorkflows(ran.registered);
+  result.ranTriggers = triggerVersionsOfWorkflows(ran.registered);
+  if (run.aborted) return;
+  fake.settle(account);
+  await fake.whenDelivered(account);
+  result.ms = Date.now() - started;
+  const records = fake.records.filter((r) => r.accountId === account.id);
+  result.requests = records;
+  failures.push(
+    ...(await checkServerCase(c, {
+      records,
+      blocked: fake.blocked.slice(blockedFrom),
+      account,
+    })),
+  );
+  result.failures = failures;
+  result.status = caseStatus(c, failures);
+  for (const failure of failures) {
+    if (isKnownFailure(c, failure)) failure.known = true;
+  }
+  logResult(log, result);
+}
+
+main()
+  .then((code) => process.exit(code))
+  .catch((error) => {
+    console.error(`[e2e] ${error.message}`);
+    process.exit(2);
+  });
