@@ -3,9 +3,13 @@
  */
 import { isDeepStrictEqual } from 'node:util';
 
+// `text` escaped to match as is in a RegExp.
+export { escapeRegex } from '../fake/routes.mjs';
 // CASE_CALL_STEP: the step name a server case's own calls (`t.call`) have
 // in `expect.requests`.
 export { absent, any, CASE_CALL_STEP, fromStep } from '../runner/expect.mjs';
+// The OAuth2 client an `oAuth2` case's credentials were issued to.
+export { E2E_OAUTH_CLIENT_ID } from '../runner/workflow.mjs';
 
 /** Matches a value deeply equal to `value`, with no extra keys. */
 export const exactly = (value) => (actual) => isDeepStrictEqual(actual, value);

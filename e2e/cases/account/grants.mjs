@@ -55,14 +55,15 @@ export default {
   ],
   expect: {
     steps: {
-      // Newest first, revoked ones too, times as Resend's list writes them.
+      // Newest first, revoked ones too, times as Resend's list writes them
+      // (Postgres's text: no trailing zeros in the fraction of a second).
       'List grants': {
         json: [
           {
             id: ACTIVE,
             client_id: CLIENT,
             scopes: ['emails:send', 'full_access'],
-            created_at: '2026-01-15 10:00:00.000000+00',
+            created_at: '2026-01-15 10:00:00+00',
             revoked_at: null,
             revoked_reason: null,
             client: { name: 'Resend CLI' },
@@ -71,7 +72,7 @@ export default {
             id: REVOKED,
             client_id: any('string'),
             scopes: ['emails:send'],
-            revoked_at: '2026-01-02 00:00:00.000000+00',
+            revoked_at: '2026-01-02 00:00:00+00',
             revoked_reason: 'revoked_from_api',
           },
         ],
@@ -87,7 +88,7 @@ export default {
       },
       'List after revoke': {
         json: [
-          { id: ACTIVE, revoked_at: '2026-01-15 10:00:00.000000+00' },
+          { id: ACTIVE, revoked_at: '2026-01-15 10:00:00+00' },
           { id: REVOKED },
         ],
       },

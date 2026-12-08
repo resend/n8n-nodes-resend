@@ -1,13 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { validationError } from '../errors.mjs';
+import { escapeRegex } from '../routes.mjs';
 import { htmlToText } from './broadcasts-store.mjs';
-import { isObject, reply, unknownKey } from './contacts-store.mjs';
+import { isObject, reply, seedTime, unknownKey } from './contacts-store.mjs';
 import { findDomainByName } from './domains-store.mjs';
 import {
   addressError,
   attachmentsError,
   byActivity,
   cursorPage,
+  emailFolder,
   emailView,
   findInbox,
   inboxAt,
@@ -16,11 +18,13 @@ import {
   isRead,
   labelNotFound,
   missingLabel,
+  nextSeq,
   prefixed,
   recipientsError,
-  replyAllCc,
+  replyCc,
   replyRecipients,
   reservedHeaderError,
+  restingFolder,
   sendFromInbox,
   threadAt,
   threadEmailAt,
@@ -30,6 +34,7 @@ import {
   threadView,
 } from './inboxes-store.mjs';
 import {
+  addressesError,
   contentTypeOf,
   domainOf,
   listOf,
@@ -42,8 +47,9 @@ import {
  * Inbox threads and their emails (inboxes-store.mjs): lists, search,
  * folders, read state, labels, and replies and forwards, which the inbox
  * sends (`sendFromInbox`). A thread sits in one folder: `sent` while all
- * its emails are outbound, else `inbox`, until it is moved; deleting it
- * moves it to `trash`.
+ * its emails are outbound, else `inbox` (`restingFolder`), until it is
+ * moved; deleting it moves it to `trash`. `folders` filters by the folder
+ * each email is in (`emailFolder`).
  */
 
 export const setupKeys = ['threads'];
@@ -97,10 +103,10 @@ function seedEmail(inbox, thread, entry, at, when) {
   if (inbound && entry.bcc !== undefined) {
     throw new Error(`${at}: a received email has no bcc`);
   }
-  const receivedAt = entry.received_at ?? new Date(when).toISOString();
-  if (Number.isNaN(Date.parse(receivedAt))) {
-    throw new Error(`${at}.received_at is not a time`);
-  }
+  const receivedAt =
+    entry.received_at === undefined
+      ? new Date(when).toISOString()
+      : seedTime(entry.received_at, `${at}.received_at`);
   const id = entry.id ?? randomUUID();
   const from =
     entry.from ?? (inbound ? 'sender@example.org' : inbox.email_address);
@@ -128,7 +134,7 @@ function seedEmail(inbox, thread, entry, at, when) {
       content_type: a.content_type ?? contentTypeOf(a.filename),
     })),
     read: entry.read ?? !inbound,
-    received_at: new Date(receivedAt).toISOString(),
+    received_at: receivedAt,
   };
 }
 
@@ -182,14 +188,18 @@ export function seed(account, setup) {
         throw new Error(`${at}.emails[${j}]: the id ${seeded.id} is taken`);
       }
       emailIds.add(seeded.id);
-      return seeded;
+      return { ...seeded, seq: nextSeq(account) };
     });
     thread.created_at = thread.emails[0].received_at;
-    thread.folder =
-      entry.folder ??
-      (thread.emails.every((e) => e.direction === 'outbound')
-        ? 'sent'
-        : 'inbox');
+    // `inbox` and `sent` follow from the emails; only a move changes them.
+    const resting = restingFolder(thread);
+    if (entry.folder === 'sent' && resting !== 'sent') {
+      throw new Error(`${at}: a thread in "sent" holds only outbound emails`);
+    }
+    if (entry.folder === 'inbox' && resting !== 'inbox') {
+      throw new Error(`${at}: a thread in "inbox" holds a received email`);
+    }
+    thread.folder = entry.folder ?? resting;
   });
 }
 
@@ -197,8 +207,9 @@ export function seed(account, setup) {
 
 /**
  * The thread filters of a list or search (`folders`, `labels`, `read`)
- * as `{ test }`, or `{ error }`: a label the inbox doesn't have is a 404.
- * Without `folders`: Inbox, or with `labels` Inbox, Archive and Sent.
+ * as `{ folders, test }`, or `{ error }`: a label the inbox doesn't have
+ * is a 404. Without `folders`: Inbox, or with `labels` Inbox, Archive and
+ * Sent. A thread is in every folder one of its emails is in (the spec).
  */
 function threadFilter(ctx, inbox) {
   const labels = listOf(ctx.query.labels);
@@ -213,8 +224,11 @@ function threadFilter(ctx, inbox) {
   const read =
     ctx.query.read === undefined ? undefined : `${ctx.query.read}` === 'true';
   return {
+    folders,
     test: (thread) =>
-      folders.includes(thread.folder) &&
+      thread.emails.some((email) =>
+        folders.includes(emailFolder(thread, email)),
+      ) &&
       (labels.length === 0 ||
         thread.labels.some((id) => labels.includes(id))) &&
       (read === undefined || isRead(thread) === read),
@@ -232,8 +246,6 @@ function parseQuery(text) {
   }
   return terms;
 }
-
-const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** Whether `words` appear in `text` in a row, as whole words. */
 const hasWords = (text, words) =>
@@ -257,14 +269,24 @@ const searchText = (email) =>
     .join('\n')
     .toLowerCase();
 
-const addressOf = (value) =>
-  (parseAddress(value)?.email ?? String(value)).toLowerCase();
+/**
+ * Whether `part` (lower case) is in the address or the name of `value`
+ * (`a@b` or `Name <a@b>`), as a search's `from`, `to`, `cc` and `bcc`
+ * match (the spec).
+ */
+function hasPerson(value, part) {
+  const parsed = parseAddress(value);
+  return [parsed?.email ?? String(value), parsed?.name ?? ''].some((text) =>
+    text.toLowerCase().includes(part),
+  );
+}
 
 /**
  * The email filters of a search (`query`, `from`, `to`, `cc`, `bcc`,
  * `has_attachment`, `start_date`, `end_date`), which one email must meet
- * together, as `{ test }`, or `{ error }`: the 422s the docs list. Every
- * word must appear, a quoted phrase as it is, and a `-` one not at all.
+ * together, as `{ filtered, test }` (`filtered`: whether any is set), or
+ * `{ error }`: the 422s the docs list. Every word must appear, a quoted
+ * phrase as it is, and a `-` one not at all.
  */
 // unverified: Resend's word matching (the fake's is whole words, any
 // case) and its ranking (the fake's match is the newest email).
@@ -301,20 +323,27 @@ function emailFilter(query) {
   }
   const terms = parseQuery(query.query);
   const people = ['from', 'to', 'cc', 'bcc']
-    .map((field) => [field, listOf(query[field]).map(addressOf)])
+    .map((field) => [field, listOf(query[field]).map((v) => v.toLowerCase())])
     .filter(([, values]) => values.length > 0);
   const attachment =
     query.has_attachment === undefined
       ? undefined
       : `${query.has_attachment}` === 'true';
   return {
+    filtered:
+      terms.length > 0 ||
+      people.length > 0 ||
+      attachment !== undefined ||
+      Object.keys(bounds).length > 0,
     test(email) {
       const at = Date.parse(email.received_at);
       const text = terms.length > 0 ? searchText(email) : '';
       return (
         terms.every((t) => hasWords(text, t.words) !== t.exclude) &&
         people.every(([field, values]) =>
-          [email[field]].flat().some((a) => values.includes(addressOf(a))),
+          [email[field]]
+            .flat()
+            .some((a) => values.some((part) => hasPerson(a, part))),
         ) &&
         (attachment === undefined ||
           email.attachments.length > 0 === attachment) &&
@@ -380,7 +409,11 @@ export const overrides = {
     );
   },
 
-  /** `matched_email_id` is the newest email that meets the filters. */
+  /**
+   * `matched_email_id` is the newest email that meets the filters. With an
+   * email filter set, that email must itself be in a folder searched (the
+   * spec): for `sent`, one the inbox sent.
+   */
   'GET /inboxes/{inbox_id}/threads/search'(ctx) {
     const { inbox, error } = inboxAt(ctx);
     if (error) return error;
@@ -390,8 +423,13 @@ export const overrides = {
     if (threads.error) return threads.error;
     const rows = [];
     for (const thread of byActivity(threadsOf(ctx.store, inbox).values())) {
-      const matched =
-        threads.test(thread) && thread.emails.findLast(emails.test);
+      if (!threads.test(thread)) continue;
+      const matched = thread.emails.findLast(
+        (email) =>
+          emails.test(email) &&
+          (!emails.filtered ||
+            threads.folders.includes(emailFolder(thread, email))),
+      );
       if (matched) rows.push({ id: thread.id, thread, matched });
     }
     return cursorPage(
@@ -410,7 +448,12 @@ export const overrides = {
     return error ?? reply(200, threadView(ctx.store, inbox, thread));
   },
 
-  /** `read` marks every email; `folder` moves the thread. */
+  /**
+   * `read` marks every email; `folder` moves the thread. Moved to Inbox, a
+   * thread that holds no received email goes to Sent, which is assigned,
+   * not set (the docs).
+   */
+  // unverified: Resend's folder for such a thread moved to Inbox.
   [`PATCH ${THREAD}`](ctx) {
     const { inbox, thread, error } = threadAt(ctx);
     if (error) return error;
@@ -418,7 +461,9 @@ export const overrides = {
     if (read !== undefined) {
       for (const email of thread.emails) email.read = read;
     }
-    if (folder !== undefined) thread.folder = folder;
+    if (folder !== undefined) {
+      thread.folder = folder === 'inbox' ? restingFolder(thread) : folder;
+    }
     return reply(200, threadView(ctx.store, inbox, thread));
   },
 
@@ -454,21 +499,28 @@ export const overrides = {
   },
 
   /**
-   * To the email's Reply-To, else its sender, or for one the inbox sent
-   * its `to`; with `reply_all`, the others on it are copied. The subject
-   * defaults to the thread's with `Re:`.
+   * To the email's Reply-To or sender (`replyRecipients`), a 422 when
+   * that leaves no one (the spec); with `reply_all`, the others on it are
+   * copied (`replyCc`). The subject defaults to the thread's with `Re:`.
    */
   [`POST ${EMAIL}/reply`](ctx) {
     const { inbox, thread, email, error } = threadEmailAt(ctx);
     if (error) return error;
     const { body } = ctx;
-    const problem = bodyError(body);
+    const problem = addressesError(body, ['cc', 'bcc']) ?? bodyError(body);
     if (problem) return problem;
-    const to = replyRecipients(email);
-    const cc = [
-      ...recipients(body.cc),
-      ...(body.reply_all ? replyAllCc(inbox, email, to) : []),
-    ];
+    const to = replyRecipients(inbox, email);
+    if (to.length === 0) {
+      // unverified: the wording.
+      return validationError('No recipient could be found for the reply.');
+    }
+    const cc = replyCc(
+      inbox,
+      email,
+      to,
+      recipients(body.cc),
+      body.reply_all === true,
+    );
     const bcc = recipients(body.bcc);
     const tooMany = recipientsError(to, cc, bcc);
     if (tooMany) return tooMany;
@@ -494,7 +546,8 @@ export const overrides = {
     const { inbox, thread, email, error } = threadEmailAt(ctx);
     if (error) return error;
     const { body } = ctx;
-    const problem = bodyError(body);
+    const problem =
+      addressesError(body, ['to', 'cc', 'bcc']) ?? bodyError(body);
     if (problem) return problem;
     if (email.attachments.some((a) => a.path !== undefined)) {
       // unverified: the wording.

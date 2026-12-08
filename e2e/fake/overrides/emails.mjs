@@ -3,6 +3,7 @@ import { notFound, validationError } from '../errors.mjs';
 import { listReply, reply } from './contacts-store.mjs';
 import { emailMetrics } from './email-metrics.mjs';
 import {
+  addressesError,
   addToOutbox,
   attachmentView,
   DAY_MS,
@@ -84,11 +85,8 @@ function prepareEmail(ctx, body) {
     return { error: validationError('Missing `to` field.') };
   }
   if (!parseAddress(email.from)) return { error: invalidAddress('from') };
-  for (const field of ['to', 'cc', 'bcc', 'reply_to']) {
-    if (recipients(email[field]).some((address) => !parseAddress(address))) {
-      return { error: invalidAddress(field) };
-    }
-  }
+  const malformed = addressesError(email, ['to', 'cc', 'bcc', 'reply_to']);
+  if (malformed) return { error: malformed };
   const sender = senderError(ctx.account, email.from);
   if (sender) return { error: sender };
   if (email.scheduled_at !== undefined) {

@@ -161,6 +161,24 @@ describe('loadCases', () => {
         join(sub, 'steps.mjs'),
         caseSource({ name: 's', steps: [step], expect: { steps: [] } }),
       );
+      // A request without `method` is one of any method; a path is a must.
+      const requests = (request) => ({
+        name: 'q',
+        steps: [step],
+        expect: { requests: [request] },
+      });
+      writeFileSync(
+        join(sub, 'any-method.mjs'),
+        caseSource(requests({ step: 'A', path: '/topics', count: 0 })),
+      );
+      writeFileSync(
+        join(sub, 'bad-method.mjs'),
+        caseSource(requests({ method: 5, path: '/topics' })),
+      );
+      writeFileSync(
+        join(sub, 'no-path.mjs'),
+        caseSource(requests({ method: 'GET' })),
+      );
       const results = await loadCases(sub, { description });
       const errorOf = (file) => results.find((r) => r.file === file).error;
       expect(errorOf('input.mjs')).toContain(
@@ -174,6 +192,11 @@ describe('loadCases', () => {
       expect(errorOf('steps.mjs')).toBe(
         'expect.steps must be an object keyed by step name',
       );
+      expect(errorOf('any-method.mjs')).toBeUndefined();
+      expect(errorOf('bad-method.mjs')).toBe(
+        'expect.requests[0].method must be a string, or left out for any method',
+      );
+      expect(errorOf('no-path.mjs')).toBe('expect.requests[0] needs a path');
     } finally {
       rmSync(sub, { recursive: true, force: true });
     }

@@ -7,14 +7,13 @@
  * starting with `_` are not cases.
  */
 import { randomUUID } from 'node:crypto';
+import { escapeRegex } from '../_helpers.mjs';
 
 /** A sender on `example.com`, the domain a fake account has verified. */
 export const FROM = 'n8n e2e <me@example.com>';
 export const TO = 'delivered@resend.dev';
 export const SUBJECT = 'Approve?';
 export const MESSAGE = 'Please approve';
-
-const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** The workflow's node names. */
 export const START = 'Start';
@@ -52,7 +51,7 @@ export const ONE_EMAIL = {
     from: FROM,
     to: TO,
     subject: SUBJECT,
-    html: new RegExp(escapeRegExp(MESSAGE)),
+    html: new RegExp(escapeRegex(MESSAGE)),
   },
   count: 1,
 };
@@ -78,7 +77,7 @@ export const NO_ACTION = /<h1>No action required<\/h1>/;
  */
 export const confirmation = (label) =>
   new RegExp(
-    `<h1>Confirm your response</h1>[\\s\\S]*<form method="POST">\\s*<button type="submit">${escapeRegExp(label)}</button>\\s*</form>`,
+    `<h1>Confirm your response</h1>[\\s\\S]*<form method="POST">\\s*<button type="submit">${escapeRegex(label)}</button>\\s*</form>`,
   );
 
 const ISO_TIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/;
@@ -247,7 +246,7 @@ export function expectButtons(t, email, expected) {
     Object.keys(expected).sort(),
     "the email's buttons",
   );
-  const base = escapeRegExp(`${t.n8nUrl}/webhook-waiting/`);
+  const base = escapeRegex(`${t.n8nUrl}/webhook-waiting/`);
   t.check(
     links,
     Object.fromEntries(

@@ -1,3 +1,5 @@
+import { escapeRegex } from './routes.mjs';
+
 /**
  * One account's state: a map of collections, each keyed by its concrete path
  * with parent ids filled in (such as `/inboxes/<id>/labels`).
@@ -130,8 +132,6 @@
 export const ENGINE_SETUP_KEYS = ['quota', 'rateLimit', 'faults'];
 
 const normalize = (path) => (path.length > 1 ? path.replace(/\/+$/, '') : path);
-
-const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** `/inboxes/{inbox_id}/labels` matches `/inboxes/<any id>/labels`. */
 function templateRegex(template) {

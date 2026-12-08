@@ -326,6 +326,21 @@ describe('checkCase', () => {
     expect(failures[0].message).toMatch(/2.*1/);
   });
 
+  it('matches a request of any method when the expectation names none', async () => {
+    const check = (records) =>
+      checkCase(
+        topicCase({ requests: [{ step: 'Get topic', path: /./, count: 0 }] }),
+        { execution: okExecution(), records },
+      );
+    expect(await check([])).toEqual([]);
+    for (const method of ['GET', 'DELETE']) {
+      const [failure] = await check([record({ method })]);
+      expect(failure.message).toBe(
+        'expected 0 ANY /./ (step "Get topic") request(s), got 1',
+      );
+    }
+  });
+
   it('reports a failed input node and the step that never ran', async () => {
     const c = {
       name: 'input',

@@ -161,9 +161,16 @@ function validateExpect(expect, stepNames, outputs = stepNames) {
             `${at} names a step that doesn't exist: ${quote(request.step)}`,
           );
         }
-        if (typeof request.method !== 'string' || request.path === undefined) {
-          problems.push(`${at} needs method and path`);
+        // Without `method`, it is a request of any method.
+        if (
+          request.method !== undefined &&
+          typeof request.method !== 'string'
+        ) {
+          problems.push(
+            `${at}.method must be a string, or left out for any method`,
+          );
         }
+        if (request.path === undefined) problems.push(`${at} needs a path`);
       });
     }
   }

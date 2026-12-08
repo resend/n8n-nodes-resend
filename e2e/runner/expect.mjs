@@ -360,8 +360,9 @@ async function requestDiff(record, spec, context) {
   return diff;
 }
 
+/** `METHOD path (step "…")`; `ANY` for an expectation of any method. */
 const describeRequest = (spec) =>
-  `${spec.method} ${spec.path}${spec.step ? ` (step "${spec.step}")` : ''}`;
+  `${spec.method ?? 'ANY'} ${spec.path}${spec.step ? ` (step "${spec.step}")` : ''}`;
 
 async function checkRequests(c, records, context) {
   const failures = [];
@@ -371,7 +372,7 @@ async function checkRequests(c, records, context) {
         (spec.step === undefined
           ? r.step !== CASE_CALL_STEP
           : r.step === spec.step) &&
-        r.method === spec.method.toUpperCase() &&
+        (spec.method === undefined || r.method === spec.method.toUpperCase()) &&
         pathMatches(r, spec.path),
     );
     const scored = [];

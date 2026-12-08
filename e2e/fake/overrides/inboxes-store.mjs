@@ -26,8 +26,10 @@ import {
  * path? }` (and their bytes, if known, in a hidden `content`). A draft is
  * `{ id, type, to, cc, bcc, subject, html, text, thread_id,
  * reply_to_email_id, email_id, attachments, created_at, updated_at }`,
- * `email_id` set once it is sent. What the inbox sends (a reply, a
- * forward, a sent draft) is in the outbox too, with the same id.
+ * `email_id` set once it is sent. A thread email and a draft also have a
+ * `seq` (`nextSeq`), set when the email joins its thread and whenever the
+ * draft changes. What the inbox sends (a reply, a forward, a sent draft)
+ * is in the outbox too, with the same id.
  */
 
 export const INBOXES = '/inboxes';
@@ -37,6 +39,21 @@ export const threadsOf = (store, inbox) =>
   store.collection(`${INBOXES}/${inbox.id}/threads`);
 export const draftsOf = (store, inbox) =>
   store.collection(`${INBOXES}/${inbox.id}/drafts`);
+
+/** Each account's last sequence number (`nextSeq`). */
+const sequences = new WeakMap();
+
+/**
+ * The account's next sequence number. The fake clock moves only when a
+ * case moves it, so most of a case happens at one instant: lists in time
+ * order (drafts by update, threads by activity) break ties by it, so the
+ * thing that changed last comes first.
+ */
+export function nextSeq(account) {
+  const seq = (sequences.get(account) ?? 0) + 1;
+  sequences.set(account, seq);
+  return seq;
+}
 
 // ---------- inboxes ----------
 
@@ -244,16 +261,44 @@ export const randomColor = () =>
 export const isRead = (thread) => thread.emails.every((email) => email.read);
 const lastEmail = (thread) => thread.emails.at(-1);
 
+/** The folders a thread is moved to, out of Inbox or Sent. */
+const MOVED = new Set(['archive', 'spam', 'trash']);
+
+/**
+ * Where a thread rests unless it is moved: Inbox while it holds a received
+ * email, else Sent. `sent` is assigned automatically (the Update Thread
+ * docs).
+ */
+export const restingFolder = (thread) =>
+  thread.emails.some((email) => email.direction === 'inbound')
+    ? 'inbox'
+    : 'sent';
+
+/**
+ * The folder an email of `thread` is in, which `folders` filters on (the
+ * spec's List Threads and Search Threads): the thread's, if it was moved
+ * to Archive, Spam or Trash; otherwise Sent for an email the inbox sent
+ * and Inbox for one it received. So a thread in Inbox with an email the
+ * inbox sent is in Sent too.
+ */
+// unverified: that an email the inbox sent moves with its thread to
+// Archive, Spam or Trash; the spec tells only how a thread in Inbox counts.
+export function emailFolder(thread, email) {
+  if (MOVED.has(thread.folder)) return thread.folder;
+  return email.direction === 'outbound' ? 'sent' : 'inbox';
+}
+
 export const unsentDrafts = (store, inbox) =>
   [...draftsOf(store, inbox).values()].filter((d) => d.email_id === null);
 
-/** Threads most recently active first; of two as active, the newer one. */
+/**
+ * Threads most recently active first: by their newest email's time, and at
+ * one instant by the email that joined its thread last.
+ */
 export function byActivity(threads) {
-  const active = (thread) => Date.parse(lastEmail(thread).received_at);
-  return [...threads]
-    .map((thread, i) => ({ thread, i }))
-    .sort((a, b) => active(b.thread) - active(a.thread) || b.i - a.i)
-    .map(({ thread }) => thread);
+  const at = (thread) => Date.parse(lastEmail(thread).received_at);
+  const seq = (thread) => lastEmail(thread).seq;
+  return [...threads].sort((a, b) => at(b) - at(a) || seq(b) - seq(a));
 }
 
 /** Stores a new thread of `inbox`, its emails still to add. */
@@ -328,33 +373,57 @@ export const emailView = (email) => ({
 
 // ---------- sending ----------
 
-const addressOf = (value) =>
+/** The lower-cased address of `a@b` or `Name <a@b>`, to compare. */
+export const addressOf = (value) =>
   (parseAddress(value)?.email ?? String(value)).toLowerCase();
 
-/**
- * Who a reply to `email` goes to (the Reply docs): its Reply-To addresses,
- * else its sender; for an email the inbox sent, its `to`.
- */
-export function replyRecipients(email) {
-  if (email.direction === 'outbound') return [...email.to];
-  return email.reply_to.length > 0 ? [...email.reply_to] : [email.from];
-}
-
-/** Everyone else on `email`, for a reply to all: not the inbox, not `to`. */
-// unverified: whom Resend copies on a reply to all.
-export function replyAllCc(inbox, email, to) {
-  const seen = new Set([
-    inbox.email_address.toLowerCase(),
-    ...to.map(addressOf),
-  ]);
+/** `list` without the addresses in `seen` (lower-cased), each once. */
+function distinct(list, seen) {
   const out = [];
-  for (const address of [...email.to, ...email.cc]) {
+  for (const address of list) {
     const key = addressOf(address);
     if (seen.has(key)) continue;
     seen.add(key);
     out.push(address);
   }
   return out;
+}
+
+/** The inbox's own address, as `distinct` takes it. */
+const own = (inbox) => new Set([inbox.email_address.toLowerCase()]);
+
+/**
+ * Who a reply to `email` goes to (the spec's Reply and its `reply_all`):
+ * for an email the inbox received, its Reply-To addresses, else its
+ * sender; for one the inbox sent, its Reply-To addresses that aren't the
+ * inbox, else its `to`. Never the inbox, each address once: it may be no
+ * one.
+ */
+// unverified: that a reply without `reply_all` and a reply draft go to
+// the Reply-To of an email the inbox sent too; the spec gives that rule
+// under `reply_all`, and "that message's `to` recipients" elsewhere.
+export function replyRecipients(inbox, email) {
+  if (email.direction === 'outbound') {
+    const replyTo = distinct(email.reply_to, own(inbox));
+    return replyTo.length > 0 ? replyTo : distinct(email.to, own(inbox));
+  }
+  const to = email.reply_to.length > 0 ? email.reply_to : [email.from];
+  return distinct(to, own(inbox));
+}
+
+/**
+ * A reply's `cc` (the spec's Reply `cc` and `reply_all`): the `cc` sent;
+ * with `reply_all`, merged with the others on `email` (for an email the
+ * inbox received, the rest of its `to` and its `cc`; for one it sent, its
+ * `cc`), without duplicates, the inbox or the reply's `to`.
+ */
+export function replyCc(inbox, email, to, cc, replyAll) {
+  if (!replyAll) return cc;
+  const copied =
+    email.direction === 'outbound' ? email.cc : [...email.to, ...email.cc];
+  const seen = own(inbox);
+  for (const address of to) seen.add(addressOf(address));
+  return distinct([...cc, ...copied], seen);
 }
 
 /** `subject` with `prefix` (`Re:`), as a reply's default subject. */
@@ -473,6 +542,7 @@ export function sendFromInbox(ctx, inbox, thread, fields) {
     // unverified: that what the inbox sends counts as read.
     read: true,
     received_at: sent.created_at,
+    seq: nextSeq(account),
   };
   const target =
     thread ??

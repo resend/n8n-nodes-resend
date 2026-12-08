@@ -7,6 +7,7 @@ import {
   cursorPage,
   draftsOf,
   inboxAt,
+  nextSeq,
   prefixed,
   recipientsError,
   replyRecipients,
@@ -15,7 +16,7 @@ import {
   threadsOf,
   unsentDrafts,
 } from './inboxes-store.mjs';
-import { recipients, storeAttachment } from './outbox.mjs';
+import { addressesError, recipients, storeAttachment } from './outbox.mjs';
 
 /**
  * Inbox drafts (inboxes-store.mjs): a standalone draft starts a thread
@@ -134,18 +135,17 @@ function unsendable(draft) {
 const DRAFT = '/inboxes/{inbox_id}/drafts/{draft_id}';
 
 export const overrides = {
-  /** Unsent drafts, most recently updated first. */
+  /**
+   * Unsent drafts, most recently updated first; at one instant, the one
+   * that changed last first (`seq`).
+   */
   'GET /inboxes/{inbox_id}/drafts'(ctx) {
     const { inbox, error } = inboxAt(ctx);
     if (error) return error;
-    const drafts = unsentDrafts(ctx.store, inbox)
-      .map((draft, i) => ({ draft, i }))
-      .sort(
-        (a, b) =>
-          Date.parse(b.draft.updated_at) - Date.parse(a.draft.updated_at) ||
-          b.i - a.i,
-      )
-      .map(({ draft }) => draft);
+    const drafts = unsentDrafts(ctx.store, inbox).sort(
+      (a, b) =>
+        Date.parse(b.updated_at) - Date.parse(a.updated_at) || b.seq - a.seq,
+    );
     return cursorPage(ctx.query, drafts, draftListView, 'a draft');
   },
 
@@ -158,7 +158,9 @@ export const overrides = {
     const { inbox, error } = inboxAt(ctx);
     if (error) return error;
     const body = ctx.body ?? {};
-    const problem = attachmentsError(body.attachments, { draft: true });
+    const problem =
+      addressesError(body, ['to', 'cc', 'bcc']) ??
+      attachmentsError(body.attachments, { draft: true });
     if (problem) return problem;
     const { thread_id: threadId, reply_to_email_id: emailId } = body;
     if ((threadId === undefined) !== (emailId === undefined)) {
@@ -183,6 +185,7 @@ export const overrides = {
         if ('attachments' in body) {
           applyFields(existing, { attachments: body.attachments });
           existing.updated_at = now;
+          existing.seq = nextSeq(ctx.account);
         }
         return reply(200, { object: 'inbox_draft', id: existing.id });
       }
@@ -202,10 +205,11 @@ export const overrides = {
       attachments: [],
       created_at: now,
       updated_at: now,
+      seq: nextSeq(ctx.account),
     };
     applyFields(draft, body);
     if (original && (body.to === undefined || body.to === null)) {
-      draft.to = replyRecipients(original);
+      draft.to = replyRecipients(inbox, original);
     }
     if (!hasSomething(draft)) {
       // unverified: the wording.
@@ -232,7 +236,9 @@ export const overrides = {
     const { draft, error } = draftAt(ctx);
     if (error) return error;
     if (draft.email_id !== null) return alreadySent();
-    const problem = attachmentsError(ctx.body.attachments, { draft: true });
+    const problem =
+      addressesError(ctx.body, ['to', 'cc', 'bcc']) ??
+      attachmentsError(ctx.body.attachments, { draft: true });
     if (problem) return problem;
     // `html` or `text` replaces both: the one left out becomes null.
     const { body } = ctx;
@@ -247,7 +253,10 @@ export const overrides = {
     }
     const tooMany = recipientsError(next.to ?? [], next.cc, next.bcc);
     if (tooMany) return tooMany;
-    Object.assign(draft, next, { updated_at: ctx.clock.iso() });
+    Object.assign(draft, next, {
+      updated_at: ctx.clock.iso(),
+      seq: nextSeq(ctx.account),
+    });
     return reply(200, { object: 'inbox_draft', id: draft.id });
   },
 

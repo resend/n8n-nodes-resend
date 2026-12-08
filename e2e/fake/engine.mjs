@@ -258,8 +258,9 @@ export function createFake({
   const newId = () => randomUUID();
   const keys = new Map();
   /**
-   * OAuth refresh tokens: `{ accessToken, entry, clientId }`, the key they
-   * go with and the OAuth client they were issued to.
+   * OAuth refresh tokens: `{ accessToken, entry, clientId, rotatedAt }`,
+   * the key they go with, the OAuth client they were issued to and when
+   * (ms, the account's clock) a refresh used them up, or null.
    */
   const refreshTokens = new Map();
   const accounts = new Map();
@@ -399,14 +400,19 @@ export function createFake({
     const entry = { account, step, scope, kind };
     keys.set(key, entry);
     if (refreshToken !== undefined) {
-      refreshTokens.set(refreshToken, { accessToken: key, entry, clientId });
+      refreshTokens.set(refreshToken, {
+        accessToken: key,
+        entry,
+        clientId,
+        rotatedAt: null,
+      });
     }
   }
 
   /**
    * The access token, key entry and OAuth client a refresh token goes with
-   * (`{ accessToken, entry, clientId }`), or undefined for a token never
-   * issued.
+   * and when it rotated (`{ accessToken, entry, clientId, rotatedAt }`),
+   * or undefined for a token never issued.
    */
   function findRefreshToken(token) {
     return typeof token === 'string' ? refreshTokens.get(token) : undefined;
@@ -680,6 +686,8 @@ export function createFake({
     }
     if (auth.error) {
       // Seen by the account (its case), but not in its logs.
+      // unverified: that Resend leaves a request it refused for its
+      // credentials out of GET /logs; the logs docs don't say.
       record.authFailed = true;
       return auth.error;
     }

@@ -319,6 +319,11 @@ describe('inbox setup', () => {
       [thread({ emails: [] }), /one email or more/],
       [thread({ inbox: 'a@elsewhere.org' }), /no domain/],
       [thread({ folder: 'drafts' }), /folder/],
+      [thread({ folder: 'sent' }), /"sent" holds only outbound/],
+      [
+        thread({ folder: 'inbox' }, { direction: 'outbound' }),
+        /"inbox" holds a received email/,
+      ],
       [thread({}, { bcc: ['x@example.org'] }), /no bcc/],
       [thread({}, { received_at: 'soon' }), /received_at/],
       [{ threads: {} }, /setup.threads must be an array/],
@@ -370,6 +375,12 @@ describe('inbox labels', () => {
     expectError(
       await call('PATCH', `${INBOX}/labels/${later.id}`, { name: 'urgent' }),
       422,
+    );
+    // No body at all: a 422 as on the other routes, not a crash.
+    expectError(
+      await call('PATCH', `${INBOX}/labels/${later.id}`),
+      422,
+      /^request body is required$/,
     );
     await ok('PUT', `${INBOX}/threads/${T_INVOICE}/labels`, {
       labels: [urgent.id, later.id],
@@ -428,6 +439,12 @@ describe('inbox threads', () => {
       `${INBOX}/threads?folders=inbox,sent,spam&limit=1&after=${T_SPAM}`,
     );
     expect([ids(page), page.has_more]).toEqual([[T_SENT], true]);
+    // A thread is in each folder one of its emails is in: in Inbox with an
+    // email the inbox sent, it is in Sent too.
+    expect(ids(await ok('GET', `${INBOX}/threads?folders=sent`))).toEqual([
+      T_SENT,
+      T_INVOICE,
+    ]);
     expect(
       ids(await ok('GET', `${INBOX}/threads?folders=sent&read=true`)),
     ).toEqual([T_SENT]);
@@ -478,9 +495,22 @@ describe('inbox threads', () => {
       'from=ADA@example.org&has_attachment=true&start_date=2026-01-15',
     );
     expect(byPeople.data.map((t) => t.matched_email_id)).toEqual([E_ASK_AGAIN]);
+    // The matching email must itself be in a folder searched: one the inbox
+    // sent is in Sent, not Inbox.
     expect(
       ids(await search('to=ada@example.org&has_attachment=false')),
-    ).toEqual([T_INVOICE]);
+    ).toEqual([]);
+    const sentToAda = await search(
+      'to=ada@example.org&has_attachment=false&folders=sent',
+    );
+    expect(sentToAda.data.map((t) => [t.id, t.matched_email_id])).toEqual([
+      [T_INVOICE, E_ANSWER],
+    ]);
+    // A person matches by any part of the address or name, in any case.
+    expect(ids(await search('from=LOVELACE'))).toEqual([T_INVOICE]);
+    expect(ids(await search('from=nobody,prize&folders=spam'))).toEqual([
+      T_SPAM,
+    ]);
     expect(ids(await search('end_date=2026-01-14'))).toEqual([]);
     // Without email filters, the newest email.
     expect((await search('')).data[0].matched_email_id).toBe(E_ASK_AGAIN);
@@ -552,6 +582,13 @@ describe('inbox threads', () => {
     expect((await ok('DELETE', url)).deleted).toBe(false);
     await ok('PATCH', url, { folder: 'inbox' });
     expect((await ok('GET', url)).folder).toBe('inbox');
+    // Back from Archive, a thread of sent emails only goes to Sent, which
+    // is assigned, not set.
+    const sentUrl = `${INBOX}/threads/${T_SENT}`;
+    await ok('PATCH', sentUrl, { folder: 'archive' });
+    expect((await ok('PATCH', sentUrl, { folder: 'inbox' })).folder).toBe(
+      'sent',
+    );
     expectError(
       await call('GET', `${INBOX}/threads/${MISSING}`),
       404,
@@ -700,8 +737,11 @@ describe('replies and forwards', () => {
     expect(violations()).toEqual([]);
   });
 
-  it('replies to all on the original message', async () => {
-    const { ok } = setup({
+  it('replies to all on the original message, each address once', async () => {
+    const OWN = 'e1000000-0000-4000-8000-000000000010';
+    const OWN_TO_US = 'e1000000-0000-4000-8000-000000000011';
+    const LOOP = 'e1000000-0000-4000-8000-000000000012';
+    const { ok, call } = setup({
       threads: [
         {
           id: T_INVOICE,
@@ -715,19 +755,97 @@ describe('replies and forwards', () => {
               cc: ['cy@example.org'],
               text: 'Hi all',
             },
+            // Sent by the inbox, with a Reply-To elsewhere, or its own.
+            {
+              id: OWN,
+              direction: 'outbound',
+              to: ['bob@example.org'],
+              cc: ['cy@example.org'],
+              reply_to: ['ops@example.org'],
+              text: 'Ask ops',
+            },
+            {
+              id: OWN_TO_US,
+              direction: 'outbound',
+              to: ['bob@example.org'],
+              reply_to: [SUPPORT],
+              text: 'Ask us',
+            },
+            // A Reply-To of the inbox alone leaves no one to reply to.
+            { id: LOOP, from: 'dee@example.org', reply_to: [SUPPORT] },
           ],
         },
       ],
     });
     const url = `${INBOX}/threads/${T_INVOICE}/emails`;
-    const { id } = await ok('POST', `${url}/${E_ASK}/reply`, {
-      text: 'Hi',
-      reply_all: true,
-    });
-    expect(await ok('GET', `${url}/${id}`)).toMatchObject({
+    const reply = async (emailId, body) => {
+      const sent = await ok('POST', `${url}/${emailId}/reply`, {
+        text: 'Hi',
+        ...body,
+      });
+      const { to, cc } = await ok('GET', `${url}/${sent.id}`);
+      return { to, cc };
+    };
+    // The cc sent first, then the others on the email who aren't in yet;
+    // never the inbox or the reply's `to`.
+    expect(
+      await reply(E_ASK, {
+        reply_all: true,
+        cc: [
+          'Cy <CY@example.org>',
+          'SUPPORT@example.com',
+          'ada@example.org',
+          'dee@example.org',
+        ],
+      }),
+    ).toEqual({
       to: ['ada@example.org'],
-      cc: ['bob@example.org', 'cy@example.org'],
+      cc: ['Cy <CY@example.org>', 'dee@example.org', 'bob@example.org'],
     });
+    // Without reply_all, only the cc sent.
+    expect(await reply(E_ASK, { cc: 'eve@example.org' })).toEqual({
+      to: ['ada@example.org'],
+      cc: ['eve@example.org'],
+    });
+    // An email the inbox sent: to its Reply-To unless that is the inbox,
+    // else to its `to`; reply_all copies its cc.
+    expect(await reply(OWN, { reply_all: true })).toEqual({
+      to: ['ops@example.org'],
+      cc: ['cy@example.org'],
+    });
+    expect(await reply(OWN, {})).toEqual({ to: ['ops@example.org'], cc: [] });
+    expect(await reply(OWN_TO_US, {})).toEqual({
+      to: ['bob@example.org'],
+      cc: [],
+    });
+    expectError(
+      await call('POST', `${url}/${LOOP}/reply`, { text: 'Hi' }),
+      422,
+      /recipient/,
+    );
+  });
+
+  it('refuses an address that is not one, as POST /emails does', async () => {
+    const { call, account } = setup();
+    const url = `${INBOX}/threads/${T_INVOICE}/emails/${E_ASK}`;
+    for (const [action, body, field] of [
+      ['reply', { text: 'x', cc: 'not an address' }, 'cc'],
+      ['reply', { text: 'x', bcc: ['ok@example.org', 'nope'] }, 'bcc'],
+      ['forward', { to: 'not an address' }, 'to'],
+      ['forward', { to: '' }, 'to'],
+      ['forward', { to: 'ok@example.org', cc: ['nope'] }, 'cc'],
+      ['forward', { to: 'ok@example.org', bcc: 'nope' }, 'bcc'],
+    ]) {
+      expectError(
+        await call('POST', `${url}/${action}`, body),
+        422,
+        new RegExp(`^Invalid \`${field}\` field`),
+        'validation_error',
+      );
+    }
+    // `to` must name someone: an empty list breaks the spec's minItems.
+    expectError(await call('POST', `${url}/forward`, { to: [] }), 422);
+    expect(account.outbox).toEqual([]);
   });
 
   it('forwards an email with its attachments and a note', async () => {
@@ -887,9 +1005,26 @@ describe('inbox drafts', () => {
     expect(violations()).toEqual([]);
   });
 
-  it('refuses a draft with nothing, half a reply, or too many recipients', async () => {
+  it('refuses a draft with nothing, half a reply, a bad address or too many recipients', async () => {
     const { call } = setup();
     expectError(await call('POST', `${INBOX}/drafts`, {}), 422);
+    for (const [body, field] of [
+      [{ to: 'not an address' }, 'to'],
+      [{ subject: 'x', cc: ['ok@example.org', 'nope'] }, 'cc'],
+      [{ subject: 'x', bcc: 'nope' }, 'bcc'],
+    ]) {
+      expectError(
+        await call('POST', `${INBOX}/drafts`, body),
+        422,
+        new RegExp(`^Invalid \`${field}\` field`),
+      );
+    }
+    const draft = await call('POST', `${INBOX}/drafts`, { subject: 'x' });
+    expectError(
+      await call('PATCH', `${INBOX}/drafts/${draft.body.id}`, { to: ['nope'] }),
+      422,
+      /^Invalid `to` field/,
+    );
     expectError(
       await call('POST', `${INBOX}/drafts`, { thread_id: T_INVOICE }),
       422,
@@ -1043,5 +1178,56 @@ describe('inbox drafts', () => {
       undefined,
       'restricted_api_key',
     );
+  });
+});
+
+describe('order at one instant', () => {
+  // The fake clock moves only when a case moves it, so most of a case
+  // happens at one instant: a tie goes to what happened last.
+  it('lists the most recently updated draft first', async () => {
+    const { ok } = setup();
+    const drafts = async () => ids(await ok('GET', `${INBOX}/drafts`));
+    const a = await ok('POST', `${INBOX}/drafts`, { subject: 'A' });
+    const b = await ok('POST', `${INBOX}/drafts`, { subject: 'B' });
+    expect(await drafts()).toEqual([b.id, a.id]);
+    await ok('PATCH', `${INBOX}/drafts/${a.id}`, { subject: 'A again' });
+    expect(await drafts()).toEqual([a.id, b.id]);
+    // A reply draft asked for again changes when its attachments do.
+    const fields = { thread_id: T_INVOICE, reply_to_email_id: E_ASK_AGAIN };
+    const reply = await ok('POST', `${INBOX}/drafts`, { ...fields, text: 'r' });
+    await ok('PATCH', `${INBOX}/drafts/${b.id}`, { subject: 'B again' });
+    expect(await drafts()).toEqual([b.id, reply.id, a.id]);
+    await ok('POST', `${INBOX}/drafts`, {
+      ...fields,
+      attachments: [{ filename: 'x.txt', path: 'https://example.org/x.txt' }],
+    });
+    expect(await drafts()).toEqual([reply.id, b.id, a.id]);
+  });
+
+  it('lists and searches the most recently active thread first', async () => {
+    const { ok } = setup({});
+    await ok('POST', '/inboxes', { email_address: SUPPORT, forwarding: true });
+    const send = async (subject) => {
+      const { id } = await ok('POST', `${INBOX}/drafts`, {
+        to: 'delivered@resend.dev',
+        subject,
+        text: `About ${subject}`,
+      });
+      return (await ok('POST', `${INBOX}/drafts/${id}/send`)).id;
+    };
+    const emailA = await send('A');
+    await send('B');
+    const list = `${INBOX}/threads?folders=sent`;
+    const search = `${INBOX}/threads/search?folders=sent&query=about`;
+    const subjects = async (url) =>
+      (await ok('GET', url)).data.map((thread) => thread.subject);
+    expect(await subjects(list)).toEqual(['B', 'A']);
+    expect(await subjects(search)).toEqual(['B', 'A']);
+    const threadA = (await ok('GET', list)).data[1].id;
+    await ok('POST', `${INBOX}/threads/${threadA}/emails/${emailA}/reply`, {
+      text: 'More about A',
+    });
+    expect(await subjects(list)).toEqual(['A', 'B']);
+    expect(await subjects(search)).toEqual(['A', 'B']);
   });
 });

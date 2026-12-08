@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createFake } from '../../e2e/fake/engine.mjs';
+import { E2E_OAUTH_CLIENT_ID as CLIENT } from '../../e2e/runner/workflow.mjs';
 import { loadSpec } from '../../e2e/spec/load.mjs';
 
 const { spec } = loadSpec();
@@ -7,11 +8,16 @@ const { spec } = loadSpec();
 const START = Date.parse('2026-01-15T10:00:00.000Z');
 const MINUTE = 60 * 1000;
 const at = (ms) => new Date(START + ms).toISOString();
-/** A time as Resend's grant list writes it (Postgres, not ISO). */
-const listed = (ms) => at(ms).replace('T', ' ').replace('Z', '000+00');
+/**
+ * A time as Resend's grant list writes it: Postgres's text, in UTC, its
+ * fraction of a second without trailing zeros.
+ */
+const listed = (ms) =>
+  at(ms)
+    .replace('T', ' ')
+    .replace(/\.?0*Z$/, '+00');
 const MISSING = '00000000-0000-4000-8000-000000000000';
 
-const CLIENT = '0e2e0000-0000-4000-8000-000000000001';
 const OLD = '650e8400-e29b-41d4-a716-446655440001';
 const NEW = '650e8400-e29b-41d4-a716-446655440002';
 
@@ -162,8 +168,37 @@ describe('OAuth grants', () => {
     expect((await call('DELETE', `/oauth/grants/${OLD}`)).status).toBe(404);
   });
 
+  it('reads its times as setup.threads does: any offset, listed in UTC', async () => {
+    const { call } = setup({
+      oauthGrants: [
+        {
+          id: OLD,
+          created_at: '2026-01-01T00:00:00Z',
+          revoked_at: '2026-01-02T01:30:00.250+02:00',
+        },
+      ],
+    });
+    const [grant] = (await call('GET', '/oauth/grants')).body.data;
+    expect([grant.created_at, grant.revoked_at]).toEqual([
+      '2026-01-01 00:00:00+00',
+      '2026-01-01 23:30:00.25+00',
+    ]);
+  });
+
   it('rejects a grant setup it cannot read', () => {
     const fake = createFake({ spec });
+    for (const [grant, problem] of [
+      [{ created_at: 'soon' }, /oauthGrants\[0\]\.created_at is not a time/],
+      [{ revoked_at: 'later' }, /oauthGrants\[0\]\.revoked_at is not a time/],
+      [
+        { revoked_reason: 'revoked_from_api' },
+        /oauthGrants\[0\]\.revoked_reason needs revoked_at/,
+      ],
+    ]) {
+      expect(() =>
+        fake.createAccount({ oauthGrants: [{ id: OLD, ...grant }] }),
+      ).toThrow(problem);
+    }
     expect(() =>
       fake.createAccount({ oauthGrants: [{ id: OLD, colour: 'red' }] }),
     ).toThrow(/oauthGrants\[0\].*colour/);
@@ -266,22 +301,71 @@ describe('OAuth revoke (Disconnect)', () => {
 });
 
 describe('OAuth token refresh', () => {
-  it('refreshes an active connection with the same tokens', async () => {
-    const { fake, refresh } = setup();
-    const res = await refresh({
-      grant_type: 'refresh_token',
-      refresh_token: 'rt_re_oauth_Two',
-      client_id: CLIENT,
-    });
+  const refreshing = (token) => ({
+    grant_type: 'refresh_token',
+    refresh_token: token,
+    client_id: CLIENT,
+  });
+
+  it('rotates both tokens; the new access token is the same step’s', async () => {
+    const { fake, account, call, refresh, revoke } = setup();
+    const res = await refresh(refreshing('rt_re_oauth_Two'));
     expect(res.status).toBe(200);
     expect(res.body).toEqual({
-      access_token: 're_oauth_Two',
+      access_token: 're_oauth_Two_rot1',
       token_type: 'Bearer',
       expires_in: 900,
-      refresh_token: 'rt_re_oauth_Two',
+      refresh_token: 'rt_re_oauth_Two_rot1',
       scope: 'emails:send full_access',
     });
     expect(fake.records.at(-1)).toMatchObject({ step: 'Two', violations: [] });
+    const usage = (token) => call('GET', '/usage', undefined, { token });
+    expect((await usage('re_oauth_Two_rot1')).status).toBe(200);
+    expect(fake.records.at(-1)).toMatchObject({
+      accountId: account.id,
+      step: 'Two',
+      key: 're_…rot1',
+    });
+    // The old access token lasts until it expires, which the fake doesn't
+    // model.
+    expect((await usage('re_oauth_Two')).status).toBe(200);
+    // The new refresh token rotates in its turn, and revokes the grant.
+    const again = await refresh(refreshing('rt_re_oauth_Two_rot1'));
+    expect(again.body).toMatchObject({
+      access_token: 're_oauth_Two_rot2',
+      refresh_token: 'rt_re_oauth_Two_rot2',
+    });
+    const res2 = await revoke({
+      client_id: CLIENT,
+      token: 'rt_re_oauth_Two_rot2',
+    });
+    expect(res2.status).toBe(200);
+    expect(account.oauth.revokedAt).not.toBeNull();
+    expect((await usage('re_oauth_Two_rot2')).status).toBe(401);
+  });
+
+  it('refuses a refresh token used again; from a minute after its rotation, that revokes the grant', async () => {
+    const { account, call, refresh } = setup();
+    const old = refreshing('rt_re_oauth_One');
+    expect((await refresh(old)).status).toBe(200);
+    account.clock.advance(MINUTE);
+    expectOAuthError(await refresh(old), 400, 'invalid_grant');
+    expect(account.oauth.revokedAt).toBeNull();
+    account.clock.advance(1000);
+    expectOAuthError(await refresh(old), 400, 'invalid_grant');
+    expect(account.oauth.revokedAt).toBe(at(MINUTE + 1000));
+    const usage = await call('GET', '/usage', undefined, {
+      token: 're_oauth_One_rot1',
+    });
+    expect(usage.status).toBe(401);
+  });
+
+  it('revokes nothing with a refresh token that has rotated', async () => {
+    const { account, refresh, revoke } = setup();
+    expect((await refresh(refreshing('rt_re_oauth_One'))).status).toBe(200);
+    const res = await revoke({ client_id: CLIENT, token: 'rt_re_oauth_One' });
+    expect(res.status).toBe(200);
+    expect(account.oauth.revokedAt).toBeNull();
   });
 
   it('refuses a revoked connection, a token never issued and a bad client', async () => {

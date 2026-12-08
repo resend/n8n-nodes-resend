@@ -64,6 +64,7 @@ import {
   DISPATCH_PATH,
   E2E_OAUTH_CLIENT_ID,
   refreshTokenOf,
+  usesOAuth2,
 } from './runner/workflow.mjs';
 
 const E2E = join(ROOT, 'e2e');
@@ -250,7 +251,7 @@ function prepareCase(fake, entry, ci) {
   // fake can tell the steps apart, all from the case's one connection:
   // each step's n8n credential holds its token and `refreshTokenOf` it,
   // issued to the client the credential names.
-  const oauth = c.credential === 'oAuth2';
+  const oauth = usesOAuth2(c);
   const keys = new Map();
   c.steps.forEach((step, si) => {
     const key = newKey(si);

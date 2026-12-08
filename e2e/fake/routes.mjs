@@ -8,7 +8,9 @@ import { deref } from '../spec/ref.mjs';
 
 const isParam = (segment) => /^\{[^}]+\}$/.test(segment);
 const paramName = (segment) => segment.slice(1, -1);
-const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** `text` with every RegExp special character escaped, to match as is. */
+export const escapeRegex = (text) =>
+  text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** True when `schema` is (or composes) an object with a `data` array. */
 function hasDataArray(spec, schema, depth = 0) {

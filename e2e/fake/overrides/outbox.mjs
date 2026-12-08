@@ -78,6 +78,18 @@ export const invalidAddress = (field) =>
   );
 
 /**
+ * The 422 for the first of `fields` (`to`, `cc`, ...) of `body` with an
+ * address `parseAddress` can't read, as a send checks its recipients;
+ * undefined when every address is well formed or the field is absent.
+ */
+export function addressesError(body, fields) {
+  const field = fields.find((name) =>
+    recipients(body[name]).some((address) => !parseAddress(address)),
+  );
+  return field === undefined ? undefined : invalidAddress(field);
+}
+
+/**
  * The 403 for sending from `from` when its domain is not verified
  * (`isVerifiedSender`); undefined when it may send.
  */

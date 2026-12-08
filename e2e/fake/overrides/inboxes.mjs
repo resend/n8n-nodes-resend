@@ -134,8 +134,8 @@ export const overrides = {
     const { inbox, error } = inboxAt(ctx);
     if (error) return error;
     ctx.store.collection(INBOXES).delete(inbox.id);
-    for (const of of [labelsOf, threadsOf, draftsOf]) {
-      of(ctx.store, inbox).clear();
+    for (const collectionOf of [labelsOf, threadsOf, draftsOf]) {
+      collectionOf(ctx.store, inbox).clear();
     }
     return reply(200, { object: 'inbox', id: inbox.id, deleted: true });
   },
@@ -206,9 +206,17 @@ export const overrides = {
     return reply(201, { object: 'inbox_label', id: label.id });
   },
 
+  /**
+   * The spec doesn't mark this body required, unlike every other inbox
+   * write; without one, the fake answers as the engine does for those.
+   */
+  // unverified: Resend's answer to an update without a body.
   'PATCH /inboxes/{inbox_id}/labels/{label_id}'(ctx) {
     const { labels, label, error } = labelAt(ctx);
     if (error) return error;
+    if (ctx.body === undefined) {
+      return validationError('request body is required');
+    }
     const { name, color } = ctx.body;
     if (name !== undefined) {
       const taken = nameTaken(labels, name, label);

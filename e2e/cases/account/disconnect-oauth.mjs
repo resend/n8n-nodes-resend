@@ -1,4 +1,4 @@
-const CLIENT = '0e2e0000-0000-4000-8000-000000000001';
+import { E2E_OAUTH_CLIENT_ID as CLIENT } from '../_helpers.mjs';
 
 /**
  * Disconnect revokes the OAuth2 connection, so every token of it stops

@@ -33,9 +33,12 @@ export const E2E_OAUTH_CLIENT_ID = '0e2e0000-0000-4000-8000-000000000001';
 /** The refresh token the runner pairs with an OAuth2 case's access token. */
 export const refreshTokenOf = (key) => `rt_${key}`;
 
+/** Whether a case's steps sign in with OAuth2 (`credential: 'oAuth2'`). */
+export const usesOAuth2 = (c) => c.credential === 'oAuth2';
+
 /** The n8n credential type of a case's steps (`credential`, default API key). */
 export const credentialTypeOf = (c) =>
-  c.credential === 'oAuth2' ? 'resendOAuth2Api' : 'resendApi';
+  usesOAuth2(c) ? 'resendOAuth2Api' : 'resendApi';
 
 /**
  * The n8n credential holding a step's `key`, as `POST /rest/credentials`
@@ -121,7 +124,7 @@ function resendNode(c, step, credentialId, latestVersion) {
     type: RESEND_NODE_TYPE,
     typeVersion: step.version ?? c.nodeVersion ?? latestVersion,
     parameters: {
-      authentication: c.credential === 'oAuth2' ? 'oAuth2' : 'apiKey',
+      authentication: usesOAuth2(c) ? 'oAuth2' : 'apiKey',
       resource: step.resource,
       operation: step.operation,
       ...(step.params ?? {}),

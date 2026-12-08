@@ -43,6 +43,16 @@ export function unknownKey(entry, keys) {
     : `unknown key "${key}" (known: ${keys.join(', ')})`;
 }
 
+/**
+ * A seeded time, in any form `Date` reads (an offset included), as ISO in
+ * UTC; throws `<label> is not a time` otherwise.
+ */
+export function seedTime(value, label) {
+  const ms = typeof value === 'string' ? Date.parse(value) : Number.NaN;
+  if (Number.isNaN(ms)) throw new Error(`${label} is not a time`);
+  return new Date(ms).toISOString();
+}
+
 /** A response with a body the override built itself. */
 export const reply = (status, body) => ({ status, headers: {}, body });
 

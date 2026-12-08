@@ -11,9 +11,7 @@ export default {
         },
       },
     },
-    requests: [
-      { step: 'Disconnect', method: 'POST', path: /./, count: 0 },
-      { step: 'Disconnect', method: 'GET', path: /./, count: 0 },
-    ],
+    // No request of any method, to any path.
+    requests: [{ step: 'Disconnect', path: /./, count: 0 }],
   },
 };
