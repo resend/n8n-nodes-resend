@@ -6,7 +6,6 @@ import {
   expectResumed,
   expectStillWaiting,
   expectWaiting,
-  KNOWN_ISSUE,
   ONE_EMAIL,
   RECORDED,
   sentEmail,
@@ -17,7 +16,6 @@ import {
 export default {
   name: 'send and wait: approve and decline buttons with their own labels; the decline link resumes with approved: false',
   kind: 'server',
-  knownIssue: KNOWN_ISSUE,
   async run(t) {
     const { workflowId, path } = await setUp(t, {
       params: {

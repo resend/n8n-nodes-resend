@@ -1,11 +1,4 @@
-import {
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -177,27 +170,6 @@ describe('loadCases', () => {
     );
     expect(results.filter((r) => r.error)).toEqual([]);
     expect(results.map((r) => r.file)).toContain('topics/crud.mjs');
-  });
-
-  it("writes Send and Wait's user-agent known issue once, for every case that has it", async () => {
-    const root = join(import.meta.dirname, '../../e2e/cases');
-    const { USER_AGENT_ISSUE } = await import(
-      pathToFileURL(join(root, 'send-and-wait', '_common.mjs')).href
-    );
-    expect(USER_AGENT_ISSUE).toMatch(/\S/);
-    // Filing the bug changes the text in one place.
-    const writers = readdirSync(root, { recursive: true })
-      .filter((file) => file.endsWith('.mjs'))
-      .filter((file) =>
-        readFileSync(join(root, file), 'utf8').includes(USER_AGENT_ISSUE),
-      );
-    expect(writers).toEqual([join('send-and-wait', '_common.mjs')]);
-    const results = await loadCases(root, { description });
-    const carriers = results
-      .filter((r) => r.case?.knownIssue?.issue === USER_AGENT_ISSUE)
-      .map((r) => r.file);
-    expect(carriers).toContain('emails/send-and-wait-items.mjs');
-    expect(carriers).toContain('send-and-wait/time-limit.mjs');
   });
 });
 

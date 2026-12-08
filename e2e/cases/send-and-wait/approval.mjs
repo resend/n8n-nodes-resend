@@ -4,7 +4,6 @@ import {
   expectPage,
   expectResumed,
   expectWaiting,
-  KNOWN_ISSUE,
   NO_ACTION,
   ONE_EMAIL,
   RECORDED,
@@ -16,7 +15,6 @@ import {
 export default {
   name: 'send and wait: a browser opening the Approve link resumes the workflow with approved: true',
   kind: 'server',
-  knownIssue: KNOWN_ISSUE,
   async run(t) {
     const { workflowId, path } = await setUp(t);
     await start(t, path);

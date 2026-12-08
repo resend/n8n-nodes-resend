@@ -5,7 +5,6 @@ import {
   expectResumed,
   expectStillWaiting,
   expectWaiting,
-  KNOWN_ISSUE,
   ONE_EMAIL,
   RECORDED,
   sentEmail,
@@ -27,7 +26,6 @@ function withParam(url, name, value) {
 export default {
   name: 'send and wait: a resume link with a tampered signature gets 401 or 403 and the workflow stays waiting',
   kind: 'server',
-  knownIssue: KNOWN_ISSUE,
   async run(t) {
     const { workflowId, path } = await setUp(t);
     await start(t, path);

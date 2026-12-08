@@ -11,11 +11,7 @@ import {
   updateDisplayOptions,
   WAIT_INDEFINITELY,
 } from 'n8n-workflow';
-import {
-  getCredentialType,
-  handleResendApiError,
-  RESEND_API_BASE,
-} from '../../transport';
+import { apiRequest } from '../../transport';
 import { limitWaitTimeOption } from './descriptions';
 import {
   ACTION_RECORDED_PAGE,
@@ -794,7 +790,7 @@ export async function sendResendEmail(
   context: IExecuteFunctions,
   email: IEmail,
 ): Promise<void> {
-  const requestBody: Record<string, unknown> = {
+  const requestBody: IDataObject = {
     from: email.from,
     to: email.to,
     subject: email.subject,
@@ -813,21 +809,5 @@ export async function sendResendEmail(
     requestBody.reply_to = email.replyTo;
   }
 
-  try {
-    await context.helpers.httpRequestWithAuthentication.call(
-      context,
-      getCredentialType(context),
-      {
-        url: `${RESEND_API_BASE}/emails`,
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: requestBody,
-        json: true,
-      },
-    );
-  } catch (error) {
-    handleResendApiError(context.getNode(), error);
-  }
+  await apiRequest.call(context, 'POST', '/emails', requestBody);
 }

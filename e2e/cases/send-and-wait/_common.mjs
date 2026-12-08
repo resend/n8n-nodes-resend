@@ -24,25 +24,6 @@ export const AFTER = 'After';
 /** The Resend node's latest version. */
 const NODE_VERSION = 2.1;
 
-/**
- * The node bug every Send and Wait email runs into: it goes out with n8n's
- * own user agent. Written only here, so filing the bug changes one line;
- * emails/send-and-wait-items.mjs imports it too.
- */
-export const USER_AGENT_ISSUE =
-  'pending: Send and Wait sends its email without the n8n-nodes-resend User-Agent';
-
-/**
- * The known issue each case carries: it excuses that one failure of the
- * runner's user-agent invariant, for the case's one email; any other
- * failure still fails the case.
- */
-export const KNOWN_ISSUE = {
-  issue: USER_AGENT_ISSUE,
-  match:
-    /^1 request\(s\) without the n8n-nodes-resend user agent \(first: POST \/emails sent "n8n"\)$/,
-};
-
 /** The one email Send and Wait sends, for `expect.requests`. */
 export const ONE_EMAIL = {
   method: 'POST',
