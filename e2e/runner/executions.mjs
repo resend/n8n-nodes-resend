@@ -51,7 +51,16 @@ const httpCodeOf = (value) => {
   return Number.isInteger(code) && code > 0 ? code : undefined;
 };
 
-/** n8n's error object as `{ message, description?, httpCode?, itemIndex? }`. */
+/**
+ * n8n's error object as `{ message, description?, httpCode?, itemIndex?,
+ * name?, wraps? }`. `name` is its class as n8n stored it (`NodeApiError`,
+ * `NodeOperationError`, ...); `wraps` is the name of what a NodeApiError
+ * was made from (`errorResponse`). The Resend node wraps every error but
+ * n8n's node errors, so a TypeError, or an ExpressionError from a
+ * parameter, arrives as `{ name: 'NodeApiError', wraps: 'TypeError' }`; an
+ * API error's `wraps` is the API's error name. A step that continues on
+ * fail outputs only the message (`fromErrorItem`): no class.
+ */
 function fromNodeError(error) {
   const out = { message: error.message ?? String(error) };
   if (error.description) out.description = error.description;
@@ -59,6 +68,9 @@ function fromNodeError(error) {
   if (httpCode) out.httpCode = httpCode;
   const itemIndex = error.context?.itemIndex ?? error.itemIndex;
   if (itemIndex !== undefined) out.itemIndex = itemIndex;
+  if (typeof error.name === 'string') out.name = error.name;
+  const wraps = error.errorResponse?.name;
+  if (typeof wraps === 'string') out.wraps = wraps;
   return out;
 }
 

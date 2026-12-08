@@ -8,6 +8,7 @@ import {
   checkChaos,
   createChaos,
   mutateWithChanges,
+  takeTinyPage,
   tinyPageSize,
 } from './chaos.mjs';
 import { createClock } from './clock.mjs';
@@ -281,7 +282,7 @@ export function createFake({
    * `cursorPage` (all through `page`), answers pages cut short with
    * `has_more`, whatever `limit` the request sent; `record.query` keeps
    * what it sent. Chaos mode's `tinyPages` passes a page size of 1 here
-   * (`tinyPageSize`).
+   * (`tinyPageSize`), for the route's first 2xx list answers.
    */
   const handlerQuery = (route, query, pageSize) => {
     if (pageSize === undefined || !paged.has(route.key)) return query;
@@ -686,24 +687,41 @@ export function createFake({
   }
 
   /**
-   * A successful answer as chaos mode has it (chaos.mjs), on an account in
-   * chaos mode: the body bent within the response schema, or held back in
-   * `slow` mode. Errors go out as they are. What chaos did goes on the
-   * record as `chaos`: `{ mode, changes?, pageSize?, delayMs? }`, which
-   * the runner's chaos verdict reads.
+   * A handler's successful answer as chaos mode has it (chaos.mjs), on an
+   * account in chaos mode: the body bent within the response schema, or
+   * held back in `slow` mode. Errors go out as they are. What chaos did
+   * goes on the record as `chaos`: `{ mode, changes?, pageSize?, delayMs?,
+   * replayed? }`, which the runner's chaos verdict reads. `tinyPage` is
+   * the page size `tinyPages` gave the request (undefined for none), and
+   * `usualLimit` the `limit` its handler would have had without it.
    */
-  async function bend(chaos, route, response, record, pageSize) {
+  async function bend(
+    chaos,
+    route,
+    response,
+    record,
+    { tinyPage, usualLimit },
+  ) {
     if (response.status < 200 || response.status >= 300) return response;
     const { mode, rng } = chaos;
     record.chaos = { mode };
-    if (pageSize !== undefined) record.chaos.pageSize = pageSize;
     if (mode === 'slow') {
       record.chaos.delayMs = chaosDelay(rng);
       if (record.chaos.delayMs > 0) await sleep(record.chaos.delayMs);
       return response;
     }
-    // Its pages are cut short in `pipeline`; the body stays as it is.
-    if (mode === 'tinyPages') return response;
+    if (mode === 'tinyPages') {
+      // The query was cut in `pipeline`; the body stays as it is. Only a
+      // page that left out items the request would have got counts as
+      // `pageSize` (what chaos changed).
+      if (tinyPage !== undefined) {
+        takeTinyPage(chaos, route.key);
+        if (response.body?.has_more === true && usualLimit > tinyPage) {
+          record.chaos.pageSize = tinyPage;
+        }
+      }
+      return response;
+    }
     const schema = validator.responseSchema(route.operation, response.status);
     if (schema === undefined || response.body === undefined) return response;
     const { body, changes } = mutateWithChanges(
@@ -802,6 +820,11 @@ export function createFake({
     const pagination = paginationError(record.query);
     if (pagination) return validationError(pagination);
 
+    const usualQuery = handlerQuery(
+      route,
+      record.query,
+      account.config.pageSize,
+    );
     const tinyPage = paged.has(route.key)
       ? tinyPageSize(account.chaos, route.key)
       : undefined;
@@ -811,11 +834,10 @@ export function createFake({
       route,
       params,
       /** The request's query, `limit` capped by `pageSize` (handlerQuery). */
-      query: handlerQuery(
-        route,
-        record.query,
-        tinyPage ?? account.config.pageSize,
-      ),
+      query:
+        tinyPage === undefined
+          ? usualQuery
+          : handlerQuery(route, record.query, tinyPage),
       body,
       headers: req.headers,
       record,
@@ -839,15 +861,28 @@ export function createFake({
       emit: emitFor(account),
     };
     const override = overrides[route.key];
-    let response = await runHooks(ctx, () =>
-      override ? override(ctx) : generic(ctx),
-    );
+    const chaos =
+      account.chaos && !CHAOS_SKIP.has(route.key) ? account.chaos : undefined;
+    let response = await runHooks(ctx, async () => {
+      const answer = await (override ? override(ctx) : generic(ctx));
+      // Chaos bends the handler's own answer, inside the hooks: the
+      // idempotency hook keeps it as it went out, so a replay sends it
+      // again unchanged. A fault's own answer is the case's, not the API's.
+      if (!chaos || !isObject(answer) || typeof answer.status !== 'number') {
+        return answer;
+      }
+      return bend(chaos, route, answer, record, {
+        tinyPage,
+        usualLimit: limitOf(usualQuery),
+      });
+    });
     if (!isObject(response) || typeof response.status !== 'number') {
       throw new Error('returned no response');
     }
     response = { ...response, headers: response.headers ?? {} };
-    if (account.chaos && !CHAOS_SKIP.has(route.key)) {
-      response = await bend(account.chaos, route, response, record, tinyPage);
+    if (chaos && record.replayed && response.status < 300) {
+      // The answer chaos bent the first time, as it went out then.
+      record.chaos = { mode: chaos.mode, replayed: true };
     }
 
     const responseViolations = validator.validateResponse(

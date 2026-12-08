@@ -238,7 +238,7 @@ const SCOPED = { 'POST /events/send': sendScope };
  * on the account's fake clock. Only 2xx responses are kept, so a failed
  * request can be retried with the same key (// unverified: for the
  * operations whose docs don't say so, Resend may also keep error
- * responses).
+ * responses). A replay marks its record `replayed`.
  */
 export async function idempotency(ctx, next) {
   const key = ctx.headers['idempotency-key'];
@@ -281,6 +281,7 @@ export async function idempotency(ctx, next) {
     // Resend's docs name the header for `POST /events/send`.
     // unverified: that other operations send it.
     replay.headers = { ...replay.headers, 'idempotent-replayed': 'true' };
+    ctx.record.replayed = true;
     return replay;
   }
   const pending = { hash, at: now, response: undefined };

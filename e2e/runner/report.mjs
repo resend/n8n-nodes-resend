@@ -1,5 +1,6 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { EXEMPTION_REASONS } from './chaos.mjs';
 import { coverageSection } from './coverage.mjs';
 
 /**
@@ -57,6 +58,8 @@ export function chaosSummaryLine(report) {
       `${s.changed} of ${plural(s.answers, 'answer')} changed`,
     plural(s.findings, 'finding'),
     s.covered && `${s.covered} covered by CHAOS_OUTPUT_TRANSFORMS`,
+    s.exempted &&
+      plural(s.exempted, 'step error not judged', 'step errors not judged'),
     s.skipped &&
       plural(s.skipped, 'server case skipped', 'server cases skipped'),
     s.caseError && plural(s.caseError, 'case error'),
@@ -131,16 +134,24 @@ function formatFinding(finding) {
     '',
   ];
   const { request } = finding;
-  lines.push(
-    `- Request: \`${request.method} ${request.path}\` → ${request.status}`,
-    `- Response: \`${short(finding.response)}\``,
-  );
-  const bent = [
-    ...finding.changes,
-    finding.pageSize && `page size ${finding.pageSize}`,
-    finding.delayMs !== undefined && `held back ${finding.delayMs} ms`,
-  ].filter(Boolean);
-  lines.push(`- Chaos: ${bent.length ? bent.join('; ') : 'nothing changed'}`);
+  if (request) {
+    const from =
+      request.step && request.step !== finding.step
+        ? ` (step "${request.step}")`
+        : '';
+    lines.push(
+      `- Request: \`${request.method} ${request.path}\` → ${request.status}${from}`,
+      `- Response: \`${short(finding.response)}\``,
+    );
+    const bent = [
+      ...(finding.changes ?? []),
+      finding.pageSize && `page size ${finding.pageSize}`,
+      finding.delayMs !== undefined && `held back ${finding.delayMs} ms`,
+    ].filter(Boolean);
+    lines.push(`- Chaos: ${bent.length ? bent.join('; ') : 'nothing changed'}`);
+  } else {
+    lines.push('- Request: no answer that chaos bent came before the error');
+  }
   lines.push(`- Output: \`${short(finding.output)}\``);
   lines.push(`- Rerun: \`${finding.rerun}\``, '');
   return lines;
@@ -183,13 +194,37 @@ export function formatChaosReport(report) {
     lines.push('');
   }
   const unjudged = report.cases.filter((c) => FAILING.has(c.status));
-  if (chaos.skipped.length || unjudged.some((c) => c.status !== 'failed')) {
+  const exempted = chaos.exempted ?? [];
+  if (
+    chaos.skipped.length ||
+    exempted.length ||
+    unjudged.some((c) => c.status !== 'failed')
+  ) {
     lines.push('## Not judged', '');
     if (chaos.skipped.length) {
       lines.push(
         `Server cases, skipped in chaos mode: ${chaos.skipped.map((s) => s.file).join(', ')}`,
         '',
       );
+    }
+    if (exempted.length) {
+      lines.push(
+        'Step errors without an HTTP status that the verdict let pass, each with the rounds it happened in:',
+        '',
+      );
+      // One line per case, step and reason; the message is the first one's
+      // (they differ at most in names, such as a credential's).
+      const byStep = Map.groupBy(exempted, (e) =>
+        [e.case, e.step, e.reason].join('\u0000'),
+      );
+      for (const list of byStep.values()) {
+        const [e] = list;
+        const modes = [...new Set(list.map((x) => x.mode))].join(', ');
+        lines.push(
+          `- ${e.case} — step "${e.step}", ${EXEMPTION_REASONS[e.reason]} (${modes}): ${e.message}`,
+        );
+      }
+      lines.push('');
     }
     for (const result of unjudged.filter((c) => c.status !== 'failed')) {
       lines.push(

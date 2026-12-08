@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  decodeRunData,
   listExecutions,
   nextExecution,
   outboxMark,
@@ -238,6 +239,96 @@ function executionsFolder() {
       .run(id);
   return { dir, add, finish, close: () => db.close() };
 }
+
+describe('decodeRunData', () => {
+  /** A node's last run, as n8n stores it: its error and output items. */
+  const task = (error, items = []) => [
+    {
+      ...(error ? { error } : {}),
+      data: { main: [items.map((json) => ({ json }))] },
+    },
+  ];
+  const TYPE_ERROR = "Cannot read properties of null (reading 'value')";
+
+  it("keeps a step error's class, and the class of the error it wraps", () => {
+    // As n8n 2.50.8 stores them, for steps that stop on error: the Resend
+    // node wraps any error but n8n's node errors in a NodeApiError, which
+    // keeps the original's name in `errorResponse`.
+    const run = decodeRunData(1, 'error', {
+      resultData: {
+        runData: {
+          Expression: task({
+            name: 'NodeApiError',
+            message: 'ExpressionError (undefined)',
+            description: "Referenced node doesn't exist",
+            httpCode: 'undefined',
+            errorResponse: {
+              name: 'ExpressionError',
+              message: "Referenced node doesn't exist",
+            },
+            context: { itemIndex: 0 },
+          }),
+          Type: task({
+            name: 'NodeApiError',
+            message: 'TypeError (undefined)',
+            description: TYPE_ERROR,
+            httpCode: 'undefined',
+            errorResponse: { name: 'TypeError', message: TYPE_ERROR },
+            context: { itemIndex: 0 },
+          }),
+          Operation: task({
+            name: 'NodeOperationError',
+            message: 'Binary property "nope" not found in item 0',
+            context: { itemIndex: 0 },
+          }),
+          Api: task({
+            name: 'NodeApiError',
+            message: 'Validation Error (422)',
+            description: 'Invalid `to` field.',
+            httpCode: '422',
+            errorResponse: {
+              name: 'validation_error',
+              message: 'Invalid `to` field.',
+              statusCode: 422,
+            },
+          }),
+          // A step that continues on fail outputs only the message.
+          Continued: task(undefined, [{ error: TYPE_ERROR }]),
+        },
+      },
+    });
+    expect(run.steps.Expression.error).toEqual({
+      message: 'ExpressionError (undefined)',
+      description: "Referenced node doesn't exist",
+      itemIndex: 0,
+      name: 'NodeApiError',
+      wraps: 'ExpressionError',
+    });
+    expect(run.steps.Type.error).toEqual({
+      message: 'TypeError (undefined)',
+      description: TYPE_ERROR,
+      itemIndex: 0,
+      name: 'NodeApiError',
+      wraps: 'TypeError',
+    });
+    expect(run.steps.Operation.error).toEqual({
+      message: 'Binary property "nope" not found in item 0',
+      itemIndex: 0,
+      name: 'NodeOperationError',
+    });
+    expect(run.steps.Api.error).toEqual({
+      message: 'Validation Error (422)',
+      description: 'Invalid `to` field.',
+      httpCode: 422,
+      name: 'NodeApiError',
+      wraps: 'validation_error',
+    });
+    expect(run.steps.Continued.error).toEqual({
+      message: TYPE_ERROR,
+      itemIndex: 0,
+    });
+  });
+});
 
 describe('readExecution', () => {
   it("waits for the workflow's newest finished or failed execution", async () => {

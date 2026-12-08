@@ -28,6 +28,7 @@ import {
 } from './runner/cases.mjs';
 import {
   CHAOS_OUTPUT_TRANSFORMS,
+  chaosCase,
   chaosSummary,
   chaosTally,
   chaosVerdict,
@@ -266,6 +267,7 @@ function prepareCase(fake, entry, ci, chaos) {
       seed: chaos.seed,
       mode: chaos.mode,
       findings: [],
+      exempted: [],
     });
   } else {
     const known = knownIssueOf(entry.case);
@@ -342,7 +344,9 @@ function prepareCase(fake, entry, ci, chaos) {
     result,
     runnable: {
       ci,
-      c,
+      // A chaos run's steps stop on error, so the verdict gets each
+      // error's class (runner/chaos.mjs).
+      c: chaos ? chaosCase(c) : c,
       result,
       account,
       keys,
@@ -567,6 +571,7 @@ async function main() {
       rounds: opts.rounds,
       modes: plan.rounds,
       findings: results.flatMap((r) => r.findings ?? []),
+      exempted: results.flatMap((r) => r.exempted ?? []),
       skipped: plan.skipped,
       transforms: Object.keys(CHAOS_OUTPUT_TRANSFORMS),
     };
@@ -892,16 +897,17 @@ async function runOne(ctx, base, entry) {
 /**
  * A chaos run's verdict on a case run (runner/chaos.mjs), not its
  * `expect`: `failed` with a finding `CHAOS_OUTPUT_TRANSFORMS` doesn't
- * cover. An error inside the fake makes it a case error, since a broken
- * fake proves nothing. Only case runs with findings keep their requests
- * in the report: a chaos run makes three times a full run's.
+ * cover; the step errors it let pass go in `exempted`. An error inside the
+ * fake makes it a case error, since a broken fake proves nothing. Only
+ * case runs with findings keep their requests in the report: a chaos run
+ * makes three times a full run's.
  */
 async function judgeChaos(entry, execution, records) {
   const { c, result, account, chaos } = entry;
   result.bent = chaosTally(records);
   result.failures = checkFakeErrors(account);
   if (result.failures.length === 0) {
-    result.findings = await chaosVerdict(c, {
+    const verdict = await chaosVerdict(c, {
       execution,
       records,
       file: result.file,
@@ -909,6 +915,8 @@ async function judgeChaos(entry, execution, records) {
       seed: chaos.seed,
       mode: chaos.mode,
     });
+    result.findings = verdict.findings;
+    result.exempted = verdict.exempted;
   }
   result.status = result.failures.length
     ? 'case-error'

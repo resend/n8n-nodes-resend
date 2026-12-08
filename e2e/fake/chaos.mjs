@@ -178,15 +178,21 @@ export function createChaos({ seed, mode }, name = '') {
 }
 
 /**
- * The page size of a list request in `tinyPages` mode: 1 for each route's
- * first `TINY_PAGES` requests on the account, then none (the usual).
+ * The page size of a list request in `tinyPages` mode: 1 until the route
+ * has given the account `TINY_PAGES` list answers (`takeTinyPage`), then
+ * none (the usual).
  */
 export function tinyPageSize(chaos, routeKey) {
   if (chaos?.mode !== 'tinyPages') return undefined;
-  const seen = chaos.pages.get(routeKey) ?? 0;
-  if (seen >= TINY_PAGES) return undefined;
-  chaos.pages.set(routeKey, seen + 1);
-  return 1;
+  return (chaos.pages.get(routeKey) ?? 0) < TINY_PAGES ? 1 : undefined;
+}
+
+/**
+ * Counts a list answer a route gave in a tiny page: only a 2xx one, so a
+ * 404 or a 429 leaves the route its tiny pages.
+ */
+export function takeTinyPage(chaos, routeKey) {
+  chaos.pages.set(routeKey, (chaos.pages.get(routeKey) ?? 0) + 1);
 }
 
 /** `slow` mode's delay for one answer: none half the time, else 100–1200 ms. */

@@ -20,6 +20,7 @@ import { buildRoutes } from '../../e2e/fake/routes.mjs';
 import { createValidator } from '../../e2e/fake/validate.mjs';
 import {
   CHAOS_OUTPUT_TRANSFORMS,
+  chaosCase,
   chaosRounds,
   chaosSummary,
   chaosTally,
@@ -491,6 +492,7 @@ describe('the fake in chaos mode', () => {
     const { fake, call } = chaosFake('tinyPages', {
       setup: {
         topics: ['A', 'B', 'C', 'D', 'E', 'F'].map((name) => ({ name })),
+        segments: [{ name: 'S1' }, { name: 'S2' }],
       },
     });
     const sizes = [];
@@ -515,26 +517,121 @@ describe('the fake in chaos mode', () => {
     // Another route counts its own pages.
     const segments = await call('GET', '/segments');
     expect(fake.records.at(-1).chaos.pageSize).toBe(1);
-    expect(segments.status).toBe(200);
+    expect([segments.body.data.length, segments.body.has_more]).toEqual([
+      1,
+      true,
+    ]);
   });
 
-  it('holds a slow response back at most MAX_DELAY_MS, body unchanged', async () => {
+  it('holds slow answers back by their delay, at most MAX_DELAY_MS', async () => {
+    // Seed 50 draws no delay for the case's first answer, then 107 ms.
     const { fake, call } = chaosFake('slow', {
+      seed: 50,
       setup: { topics: [{ name: 'News' }] },
     });
-    const started = Date.now();
-    const res = await call('GET', '/topics');
-    const took = Date.now() - started;
-    const { chaos } = fake.records.at(-1);
-    expect(chaos.mode).toBe('slow');
-    expect(chaos.delayMs).toBeLessThanOrEqual(MAX_DELAY_MS);
-    expect(took).toBeGreaterThanOrEqual(chaos.delayMs - 5);
-    expect(res.body.data.map((t) => t.name)).toEqual(['News']);
-    expect(Object.keys(res.body).sort()).toEqual([
-      'data',
-      'has_more',
-      'object',
+    const took = [];
+    for (let i = 0; i < 2; i++) {
+      const started = performance.now();
+      const res = await call('GET', '/topics');
+      took.push(performance.now() - started);
+      expect(res.body.data.map((t) => t.name)).toEqual(['News']);
+      expect(Object.keys(res.body).sort()).toEqual([
+        'data',
+        'has_more',
+        'object',
+      ]);
+    }
+    const delays = fake.records.map((r) => r.chaos.delayMs);
+    expect(delays[0]).toBe(0);
+    expect(delays[1]).toBeGreaterThan(0);
+    expect(delays[1]).toBeLessThanOrEqual(MAX_DELAY_MS);
+    expect(took[1]).toBeGreaterThanOrEqual(delays[1] - 5);
+    expect(chaosTally(fake.records)).toEqual({ answers: 2, changed: 1 });
+  });
+
+  it('counts a tiny page as changed only when it cut the page', async () => {
+    const one = chaosFake('tinyPages', { setup: { topics: [{ name: 'A' }] } });
+    const res = await one.call('GET', '/topics');
+    expect([res.body.data.length, res.body.has_more]).toEqual([1, false]);
+    expect(one.fake.records.at(-1).chaos).toEqual({ mode: 'tinyPages' });
+    // A request for one item per page gets what it asked for.
+    const six = chaosFake('tinyPages', {
+      setup: {
+        topics: ['A', 'B', 'C', 'D', 'E', 'F'].map((name) => ({ name })),
+      },
+    });
+    const asked = await six.call('GET', '/topics?limit=1');
+    expect([asked.body.data.length, asked.body.has_more]).toEqual([1, true]);
+    expect(six.fake.records.at(-1).chaos).toEqual({ mode: 'tinyPages' });
+    await six.call('GET', '/topics');
+    expect(six.fake.records.at(-1).chaos).toEqual({
+      mode: 'tinyPages',
+      pageSize: 1,
+    });
+    expect(chaosTally(six.fake.records)).toEqual({ answers: 2, changed: 1 });
+  });
+
+  it('takes a tiny page only for a 2xx list answer', async () => {
+    const { fake, call } = chaosFake('tinyPages', {
+      setup: {
+        topics: ['A', 'B', 'C', 'D', 'E', 'F'].map((name) => ({ name })),
+        faults: [{ match: 'GET /topics', status: 429 }],
+      },
+    });
+    const missing = await call(
+      'GET',
+      '/inboxes/00000000-0000-4000-8000-000000000000/threads',
+    );
+    expect(missing.status).toBe(404);
+    const sizes = [];
+    for (let i = 0; i < TINY_PAGES + 2; i++) {
+      const res = await call('GET', '/topics');
+      sizes.push(res.status === 200 ? res.body.data.length : res.status);
+    }
+    // The 429 and the 404 left all of the route's tiny pages.
+    expect(sizes).toEqual([429, 1, 1, 1, 6]);
+    expect(fake.records.map((r) => r.chaos?.pageSize)).toEqual([
+      undefined,
+      undefined,
+      1,
+      1,
+      1,
+      undefined,
     ]);
+    const threads = fake.records[0].operationKey;
+    expect(fake.records.filter((r) => r.operationKey === threads)).toHaveLength(
+      1,
+    );
+  });
+
+  it("replays an idempotent request's bent answer unchanged", async () => {
+    const { fake } = chaosFake('extraFields');
+    const post = () =>
+      fake.handle({
+        method: 'POST',
+        url: '/topics',
+        headers: {
+          authorization: 'Bearer re_chaos_0',
+          'content-type': 'application/json',
+          'idempotency-key': 'once',
+        },
+        body: Buffer.from(
+          JSON.stringify({ name: 'News', default_subscription: 'opt_in' }),
+        ),
+      });
+    const first = await post();
+    const replay = await post();
+    expect(first.status).toBe(201);
+    expect(fake.records[0].chaos.changes.length).toBeGreaterThan(0);
+    expect(replay.status).toBe(first.status);
+    expect(replay.body).toEqual(first.body);
+    expect(replay.headers['idempotent-replayed']).toBe('true');
+    // Not bent again: no new draws, nothing new changed.
+    expect(fake.records[1].chaos).toEqual({
+      mode: 'extraFields',
+      replayed: true,
+    });
+    expect(chaosTally(fake.records)).toEqual({ answers: 2, changed: 1 });
   });
 
   it('gives the same mutations for the same seed, whatever the case order', async () => {
@@ -610,8 +707,19 @@ const shaped = (step, response, extra = {}) => ({
   ...extra,
 });
 const at = { file: 'topics/x.mjs', round: 0, seed: 1, mode: 'nulls' };
-const judge = (steps, records, c = { name: 'topics: x', steps: STEPS }) =>
+/** The whole verdict: `{ findings, exempted }`. */
+const verdict = (steps, records, c = { name: 'topics: x', steps: STEPS }) =>
   chaosVerdict(c, { execution: { status: 'success', steps }, records, ...at });
+const judge = async (...args) => (await verdict(...args)).findings;
+/** A step error as n8n stores it for a step that stops on error. */
+const stopped = (wraps, message, extra = {}) => ({
+  message: `${wraps} (undefined)`,
+  description: message,
+  itemIndex: 0,
+  name: 'NodeApiError',
+  wraps,
+  ...extra,
+});
 
 describe('chaosVerdict', () => {
   it('flags a TypeError (no httpCode) after a response as a crash', async () => {
@@ -670,20 +778,111 @@ describe('chaosVerdict', () => {
     expect(findings).toEqual([]);
   });
 
-  it('does not count an error before any response chaos could shape', async () => {
-    const message = "Cannot read properties of undefined (reading 'id')";
-    // The step failed on its parameters: it got no 2xx answer at all.
-    expect(
-      await judge(
-        {
-          Get: {
-            items: [{ error: message }],
-            error: { message, itemIndex: 0 },
-          },
+  it('flags a node error with no 2xx answer at its step as a crash', async () => {
+    // nulls gave "Get" a `name: null`; "List" read it through an expression
+    // and the node threw before it sent anything.
+    const message = "Cannot read properties of null (reading 'trim')";
+    const get = shaped('Get', { object: 'topic', id: 't1', name: null });
+    get.chaos.changes = ['null /name'];
+    const findings = await judge(
+      {
+        Get: { items: [{ object: 'topic', id: 't1', name: null }] },
+        List: { items: [], error: stopped('TypeError', message) },
+      },
+      [get],
+    );
+    expect(findings).toEqual([
+      expect.objectContaining({
+        step: 'List',
+        operation: 'topics/list',
+        kind: 'crash',
+        errorClass: 'TypeError',
+        covered: false,
+        detail: expect.stringContaining(message),
+        // The answer chaos bent last, before the error: the step's own, else
+        // an earlier step's.
+        request: expect.objectContaining({ step: 'Get', path: '/topics' }),
+        changes: ['null /name'],
+      }),
+    ]);
+    // With no answer chaos bent before it, the finding has no evidence.
+    const bare = await judge(
+      { List: { items: [], error: stopped('TypeError', message) } },
+      [],
+    );
+    expect(bare.map((f) => [f.kind, f.errorClass, f.request])).toEqual([
+      ['crash', 'TypeError', undefined],
+    ]);
+  });
+
+  it('exempts a node error on its parameters before any request, and lists it', async () => {
+    // dropOptional left "Batch add" without `data`: the case's expression
+    // over it came out empty, and the node turned the step down.
+    const error = {
+      message: 'Provide at least one suppression ID to remove',
+      itemIndex: 0,
+      name: 'NodeOperationError',
+    };
+    const { findings, exempted } = await verdict(
+      { List: { items: [], error } },
+      [shaped('Get', { object: 'topic', id: 't1' })],
+    );
+    expect(findings).toEqual([]);
+    expect(exempted).toEqual([
+      expect.objectContaining({
+        step: 'List',
+        reason: 'parameters',
+        errorClass: 'NodeOperationError',
+        message: error.message,
+      }),
+    ]);
+    // Once the step has called the API, the node's own error counts: it
+    // may have turned down an answer.
+    const answered = await judge({ List: { items: [], error } }, [
+      shaped('List', { object: 'list', data: [] }),
+    ]);
+    expect(answered.map((f) => [f.kind, f.errorClass])).toEqual([
+      ['crash', 'NodeOperationError'],
+    ]);
+  });
+
+  it('exempts n8n expression errors, and lists each one', async () => {
+    const message = "Referenced node doesn't exist";
+    const { findings, exempted } = await verdict(
+      {
+        Create: { items: [], error: stopped('ExpressionError', message) },
+        Get: {
+          items: [],
+          error: { message, itemIndex: 0, name: 'ExpressionError' },
         },
-        [shaped('Get', undefined, { status: 404, chaos: undefined })],
-      ),
-    ).toEqual([]);
+        List: {
+          items: [],
+          error: stopped('ExpressionExtensionError', 'toInt() only on numbers'),
+        },
+      },
+      [shaped('Create', { object: 'topic', id: 't1' })],
+    );
+    expect(findings).toEqual([]);
+    expect(exempted).toEqual([
+      expect.objectContaining({
+        case: 'topics/x.mjs',
+        round: 0,
+        seed: 1,
+        mode: 'nulls',
+        step: 'Create',
+        operation: 'topics/create',
+        reason: 'expression',
+        errorClass: 'ExpressionError',
+        message: `ExpressionError (undefined) — ${message}`,
+        rerun: 'pnpm test:e2e --chaos --seed 1 --rounds 1 --only topics/x.mjs',
+      }),
+      expect.objectContaining({ step: 'Get', reason: 'expression' }),
+      expect.objectContaining({
+        step: 'List',
+        reason: 'expression',
+        errorClass: 'ExpressionExtensionError',
+      }),
+    ]);
   });
 
   it('does not count the error the case expects at that step', async () => {
@@ -697,7 +896,15 @@ describe('chaosVerdict', () => {
       Create: { items: [{ error: message }], error: { message, itemIndex: 0 } },
     };
     const records = [shaped('Create', { object: 'topic', id: 't1' })];
-    expect(await judge(steps, records, c)).toEqual([]);
+    const { findings, exempted } = await verdict(steps, records, c);
+    expect(findings).toEqual([]);
+    expect(exempted).toEqual([
+      expect.objectContaining({
+        step: 'Create',
+        reason: 'expected',
+        message,
+      }),
+    ]);
     const other = {
       ...c,
       expect: { steps: { Create: { error: { message: /something else/ } } } },
@@ -778,7 +985,7 @@ describe('chaosVerdict', () => {
   it('marks dropped data of an operation that reshapes its output as covered', async () => {
     const steps = { Get: { items: [{ object: 'topic', id: 't1' }] } };
     const records = [shaped('Get', { object: 'topic', id: 't1', name: 'x' })];
-    const findings = await chaosVerdict(
+    const { findings } = await chaosVerdict(
       { name: 'topics: x', steps: STEPS },
       {
         execution: { status: 'success', steps },
@@ -836,7 +1043,7 @@ describe('chaosVerdict', () => {
       },
     ];
     const property = { object: 'contact_property', id };
-    const findings = await chaosVerdict(
+    const { findings } = await chaosVerdict(
       { name: 'contacts: x', steps },
       {
         execution: {
@@ -897,6 +1104,45 @@ describe('planChaos', () => {
   });
 });
 
+describe('chaosCase', () => {
+  it('stops a step on error unless the case expects an error there', () => {
+    const c = {
+      name: 'topics: x',
+      steps: [
+        { name: 'Create', resource: 'topics', operation: 'create' },
+        { name: 'Get missing', resource: 'topics', operation: 'get' },
+        { name: 'Wait', clock: { advance: '1m' } },
+        {
+          name: 'List',
+          resource: 'topics',
+          operation: 'list',
+          continueOnFail: false,
+        },
+      ],
+      expect: {
+        steps: {
+          'Get missing': { error: { statusCode: 404 } },
+          List: { items: 0 },
+        },
+      },
+    };
+    const before = structuredClone(c);
+    const chaotic = chaosCase(c);
+    expect(chaotic.steps.map((step) => step.continueOnFail)).toEqual([
+      false,
+      undefined,
+      undefined,
+      false,
+    ]);
+    // The steps keep their names, and the case itself is left as it was.
+    expect(chaotic.steps.map((step) => step.name)).toEqual(
+      c.steps.map((step) => step.name),
+    );
+    expect(chaotic.expect).toBe(c.expect);
+    expect(c).toEqual(before);
+  });
+});
+
 describe('chaosTally and chaosSummary', () => {
   it('counts the answers chaos could bend and those it changed', () => {
     expect(
@@ -914,11 +1160,17 @@ describe('chaosTally and chaosSummary', () => {
 
   it('sums case runs, answers and findings up', () => {
     const results = [
-      { status: 'passed', bent: { answers: 3, changed: 1 }, findings: [] },
+      {
+        status: 'passed',
+        bent: { answers: 3, changed: 1 },
+        findings: [],
+        exempted: [{ reason: 'expected' }, { reason: 'expression' }],
+      },
       {
         status: 'failed',
         bent: { answers: 2, changed: 2 },
         findings: [{ covered: false }, { covered: true }],
+        exempted: [],
       },
       { status: 'case-error', findings: [] },
       { status: 'not-run', findings: [] },
@@ -937,6 +1189,7 @@ describe('chaosTally and chaosSummary', () => {
       changed: 3,
       findings: 1,
       covered: 1,
+      exempted: 2,
       skipped: 1,
     });
     expect(
@@ -947,7 +1200,7 @@ describe('chaosTally and chaosSummary', () => {
         chaos: { seed: 4, rounds: 1, modes: chaosRounds(4, 1) },
       }),
     ).toBe(
-      'chaos seed 4, 1 round (tinyPages): 2 case runs judged, 3 of 5 answers changed, 1 finding, 1 covered by CHAOS_OUTPUT_TRANSFORMS, 1 server case skipped, 1 case error, 1 not run, 2 blocked host request(s) (n8n 2.50.8, 1.0 s)',
+      'chaos seed 4, 1 round (tinyPages): 2 case runs judged, 3 of 5 answers changed, 1 finding, 1 covered by CHAOS_OUTPUT_TRANSFORMS, 2 step errors not judged, 1 server case skipped, 1 case error, 1 not run, 2 blocked host request(s) (n8n 2.50.8, 1.0 s)',
     );
   });
 });
@@ -993,6 +1246,17 @@ describe('the chaos report', () => {
         { ...finding, operation: 'contactProperties/update', covered: true },
       ],
       skipped: [{ file: 'trigger/a.mjs', name: 'A', reason: 'server case' }],
+      exempted: [0, 1, 2].map((round) => ({
+        case: 'emails/x.mjs',
+        round,
+        seed: 1 + round,
+        mode: chaosRounds(1, 3)[round].mode,
+        step: 'Send and wait',
+        operation: 'email/sendAndWait',
+        reason: 'expected',
+        errorClass: undefined,
+        message: 'Limit Wait Time is in the past',
+      })),
     },
     cases: [],
   };
@@ -1017,5 +1281,29 @@ describe('the chaos report', () => {
     expect(md).toContain('## Reshaped output (CHAOS_OUTPUT_TRANSFORMS)');
     expect(md).toContain('contactProperties/update');
     expect(md).toContain('trigger/a.mjs');
+    // Each step error the verdict let pass, once per case and step.
+    expect(md).toContain(
+      '- emails/x.mjs — step "Send and wait", the error the case expects (nulls, extraFields, emptyLists): Limit Wait Time is in the past',
+    );
+  });
+
+  it('shows a crash with no answer chaos bent before it', () => {
+    const crash = {
+      ...finding,
+      kind: 'crash',
+      errorClass: 'NodeOperationError',
+      detail: 'failed with no HTTP status (NodeOperationError): boom',
+      request: undefined,
+      response: undefined,
+      changes: undefined,
+    };
+    const md = formatReport({
+      ...report,
+      chaos: { ...report.chaos, findings: [crash] },
+    });
+    expect(md).toContain('### CRASH: topics/x.mjs — step "Get" (topics/get)');
+    expect(md).toContain(
+      '- Request: no answer that chaos bent came before the error',
+    );
   });
 });
