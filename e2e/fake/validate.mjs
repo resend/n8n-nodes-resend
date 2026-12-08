@@ -344,13 +344,6 @@ export function createValidator(spec) {
      */
     parameters,
 
-    /**
-     * The JSON schema the spec gives the operation's `status` response,
-     * with every `$ref` inlined (the one `validateResponse` checks), or
-     * undefined when it has none. The same object each time.
-     */
-    responseSchema,
-
     validateRequest(operation, { pathParams, query, body, contentType } = {}) {
       return [
         ...checkParams(operation, 'path', 'path', pathParams),

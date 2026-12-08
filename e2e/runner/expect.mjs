@@ -418,17 +418,6 @@ const errorView = (error) => ({
 const describeError = (error) =>
   `${error.message}${error.httpCode ? ` (HTTP ${error.httpCode})` : ''}${error.description ? ` — ${error.description}` : ''}`;
 
-/**
- * Whether a step's decoded `error` is the one `want` (a case's
- * `expect.steps[step].error`) describes, matched as `checkCase` matches
- * it; false without a `want`. `context.steps` resolves `fromStep`.
- */
-export async function isExpectedError(error, want, context = {}) {
-  if (want === undefined || error === undefined) return false;
-  const diff = await matchAsync(errorView(error), want, '$.error', context);
-  return diff.length === 0;
-}
-
 /** Why a step has no run data, from the nodes before it. */
 function didNotRunHint(c, index, runData) {
   const step = c.steps[index];

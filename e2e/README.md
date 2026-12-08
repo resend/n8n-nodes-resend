@@ -12,8 +12,7 @@ This guide is meant to be enough to add a case without reading the runner's code
 4. [Writing a case](#4-writing-a-case)
 5. [Adding fake behavior](#5-adding-fake-behavior)
 6. [Coverage and the maps](#6-coverage-and-the-maps)
-7. [Chaos mode](#7-chaos-mode)
-8. [Keeping the spec current](#8-keeping-the-spec-current)
+7. [Keeping the spec current](#7-keeping-the-spec-current)
 
 ## 1. What it is
 
@@ -36,7 +35,7 @@ This guide is meant to be enough to add a case without reading the runner's code
 | `e2e/cases/<area>/*.mjs` | The cases, one per file. Files and folders whose names start with `_` or `.` are helpers, not cases. |
 | `e2e/cases/_helpers.mjs` | Helpers for any case: `rl`, `ref`, `textFile`, the matchers, `MISSING_ID`, `PIXEL`, `CASE_CALL_STEP`, `E2E_OAUTH_CLIENT_ID` and `escapeRegex` (text escaped for `new RegExp`, to match it as is). |
 | `e2e/cases/<area>/_common.mjs` | Helpers for one area's cases, such as `transport/_common.mjs` (`listTopics`, `createTopic`, `resendError`) and `trigger/_common.mjs` (`triggerWorkflow`, `expectCall`). |
-| `e2e/runner/` | Loading and checking case files (`cases.mjs`), building workflows (`workflow.mjs`), the checks (`expect.mjs`), server cases (`server.mjs`), reports, coverage and chaos. |
+| `e2e/runner/` | Loading and checking case files (`cases.mjs`), building workflows (`workflow.mjs`), the checks (`expect.mjs`), server cases (`server.mjs`), reports and coverage. |
 | `e2e/fake/` | The fake API: the request pipeline and generic handlers (`engine.mjs`), faults, rate limit and idempotency (`hooks.mjs`), the `Setup` reference (`store.mjs`), Resend's behavior per area (`overrides/<area>.mjs`). |
 | `e2e/spec/` | The pinned spec (`resend.json`), where it came from (`source.json`), the corrections (`overlay.json`), the loader (`load.mjs`). |
 | `e2e/preload.mjs` | The network guard loaded into n8n. |
@@ -53,7 +52,7 @@ The suite never contacts Resend. On the first run, when `E2E_N8N_DIR` has no n8n
 - **n8n's outbound features are off.** The runner switches off telemetry, version and news checks, templates, the community package registry, license renewal and the AI features in n8n's environment. It also drops proxy variables and any Resend credentials you have in your environment (`DROPPED` in `e2e/runner/n8n.mjs`).
 - **The fake delivers webhooks to loopback only.** It sends webhook events only to endpoints on `localhost`, 127.0.0.0/8 or `[::1]`. For any other endpoint it records a failed attempt without connecting (`http_status_code: 0`, response `fake: not delivered, the fake only delivers to loopback endpoints (<endpoint>)`) and retries on Resend's schedule, on the fake clock.
 
-The only network code in the e2e work is that one-time `npm install` of n8n and `pnpm spec:update`, which downloads the spec from GitHub (section 8) and is not part of the suite.
+The only network code in the e2e work is that one-time `npm install` of n8n and `pnpm spec:update`, which downloads the spec from GitHub (section 7) and is not part of the suite.
 
 ## 2. Running it
 
@@ -79,7 +78,6 @@ pnpm test:e2e --skip-build --only topics/crud    # reuse dist/: nothing in nodes
 pnpm test:e2e --rerun-failed                     # the cases that didn't pass last time
 pnpm test:e2e --keep --only topics/crud          # keep n8n's user folder to look into
 pnpm test:e2e --json --only topics/crud          # the report as JSON on stdout
-pnpm test:e2e --chaos                            # chaos mode (section 7)
 ```
 
 ### Options
@@ -87,14 +85,11 @@ pnpm test:e2e --chaos                            # chaos mode (section 7)
 | Option | What it does |
 | --- | --- |
 | `--only <a,b,…>` | Runs only the cases whose path under `e2e/cases/` contains one of the comma-separated strings. Paths use `/`, as in `topics/crud.mjs`. `topics` also matches `contacts/segments-topics.mjs`; `topics/` matches the folder only. The coverage is then partial. When nothing matches, the run stops (exit 2). |
-| `--rerun-failed` | Runs the cases whose status was neither `passed` nor `known-issue` in the newest earlier run that wasn't a chaos run, in place of `--only`. With none, it logs `nothing to rerun` and exits 0. Not with `--chaos`. |
+| `--rerun-failed` | Runs the cases whose status was neither `passed` nor `known-issue` in the newest earlier run, in place of `--only`. With none, it logs `nothing to rerun` and exits 0. |
 | `--skip-build` | Uses `dist/` as it is. Only when nothing in `nodes/` or `credentials/` changed since the last build. |
 | `--keep` | Keeps n8n's user folder, `e2e/.runs/<run id>/n8n/`, with its SQLite database of executions. Without it the folder is deleted at the end. |
 | `--json` | Prints `report.json` to stdout; the log goes to stderr. |
 | `--concurrency <n>` | How many cases run at a time, from 1. Default: the number of CPUs (`os.availableParallelism()`). |
-| `--chaos` | Chaos mode (section 7). |
-| `--seed <n>` | Chaos mode's seed, a whole number from 0. Default: a random one below 1,000,000, which the log prints. Needs `--chaos`. |
-| `--rounds <n>` | Chaos mode's number of rounds, a whole number from 1. Default: 3. Needs `--chaos`. |
 
 Any other argument stops the run (exit 2).
 
@@ -116,13 +111,13 @@ The runner sets `E2E_FAKE_URL` for n8n, and the integration test sets `E2E_TEST_
 
 | Code | When |
 | --- | --- |
-| 0 | Every case is `passed` or `known-issue` (in chaos mode: every case run passed), no blocked request failed the run, `fakeViolations` is empty, there were no unhandled rejections, and the run wasn't stopped. |
+| 0 | Every case is `passed` or `known-issue`, no blocked request failed the run, `fakeViolations` is empty, there were no unhandled rejections, and the run wasn't stopped. |
 | 1 | Anything else that reaches the report: a failed case, a case error, a known issue that passes now, a case that didn't run, a blocked request that failed the run, a fake response violation, an unhandled rejection in a case's async code (report.md lists these under "Unhandled rejections" while the run still finishes), or a run stopped part way (report.md then says `Run stopped: <why>` under its summary line). |
-| 2 | The run couldn't start: a bad option, no case matching `--only`, `--chaos` matching only server cases, n8n's Node isn't 24, the n8n install or the build failed, `--skip-build` found no `dist/`, the fake refused to start over an unknown override key, or `--rerun-failed` found no earlier run. |
+| 2 | The run couldn't start: a bad option, no case matching `--only`, n8n's Node isn't 24, the n8n install or the build failed, `--skip-build` found no `dist/`, the fake refused to start over an unknown override key, or `--rerun-failed` found no earlier run. |
 
 ### How long it takes
 
-With n8n installed, a full run (91 cases today) takes about 45 s on a 16-core machine: a few seconds to build, about 11 s for n8n to start, and the cases run in parallel. One case with `--skip-build` takes about 13 s, nearly all of it n8n starting. The first run adds n8n's install, which takes a few minutes. Chaos runs take longer (section 7).
+With n8n installed, a full run (91 cases today) takes about 45 s on a 16-core machine: a few seconds to build, about 11 s for n8n to start, and the cases run in parallel. One case with `--skip-build` takes about 13 s, nearly all of it n8n starting. The first run adds n8n's install, which takes a few minutes.
 
 ## 3. Reading the report
 
@@ -138,7 +133,7 @@ Each run writes `e2e/.runs/<run id>/`. The run id is the start time in UTC and 4
 | `bin/node` | The shim that runs Node 24 with the preload. |
 | `n8n/` | n8n's user folder, with the SQLite database of executions. Only with `--keep`. |
 
-While it runs, the runner logs one line per case: `PASS topics/crud.mjs (1.4 s)`, or the status in capitals, such as `FAILED` or `KNOWN-ISSUE`. When the run doesn't pass (a failing case, a blocked request failed the run, a fake response violation, an unhandled rejection or the run stopped), any case isn't `passed` (a known issue counts), or a chaos run has findings, it then prints report.md without its case list; otherwise it prints the coverage block. It ends with the summary line and the report's path:
+While it runs, the runner logs one line per case: `PASS topics/crud.mjs (1.4 s)`, or the status in capitals, such as `FAILED` or `KNOWN-ISSUE`. When the run doesn't pass (a failing case, a blocked request failed the run, a fake response violation, an unhandled rejection or the run stopped) or any case isn't `passed` (a known issue counts), it then prints report.md without its case list; otherwise it prints the coverage block. It ends with the summary line and the report's path:
 
 ```
 [e2e] 79 passed, 0 failed, 12 known issue (n8n 2.50.8, 47.1 s)
@@ -247,7 +242,7 @@ When no request of that step, method and path was made at all, the message is `n
 
 ### report.json
 
-The top level has `runId`, `n8n` (the version), `startedAt`, `durationMs`, `readExecutionVia` (`'sqlite'`), `summary`, `cases`, `blockedHosts`, `preload` (`main`, `taskRunner`, `waitTracker`, and `processes` with each n8n process's check-in), `fakeViolations`, `coverage` and, after `--only` or `--rerun-failed`, `partial: true`. A stopped run has `error`, a run with an unhandled promise rejection has `unhandledRejections`, and a chaos run has `chaos`. In a default run, `summary` has `passed`, `failed`, `knownIssue`, `fixedKnownIssue`, `caseError`, `notRun`, `blocked` and `fakeViolations`; in a chaos run it has `passed`, `failed`, `caseError`, `notRun`, `blocked`, `answers`, `changed`, `findings`, `covered`, `exempted`, `skipped` and `fakeViolations`.
+The top level has `runId`, `n8n` (the version), `startedAt`, `durationMs`, `readExecutionVia` (`'sqlite'`), `summary`, `cases`, `blockedHosts`, `preload` (`main`, `taskRunner`, `waitTracker`, and `processes` with each n8n process's check-in), `fakeViolations`, `coverage` and, after `--only` or `--rerun-failed`, `partial: true`. A stopped run has `error`, and a run with an unhandled promise rejection has `unhandledRejections`. `summary` has `passed`, `failed`, `knownIssue`, `fixedKnownIssue`, `caseError`, `notRun`, `blocked` and `fakeViolations`.
 
 Each entry of `cases` has `file`, `name`, `status`, `ms`, `failures`, `requests` (every request the case's account got) and `ran` (the operations its steps or registered workflows ran). A workflow case has `executionId`; a server case has `ranTriggers` instead of `executionId`. A `not-run` case has `reason` when the run stopped before it. A case that didn't pass also has `steps`: each node's first 3 output items and `itemCount`. A case with a known issue has `knownIssue` and `knownIssueMatch`, and each excused failure in `failures` has `known: true` (shown in report.md as `, known issue`). The failure above reads:
 
@@ -1146,7 +1141,7 @@ Each request goes through this pipeline (`e2e/fake/engine.mjs`):
 3. **Request check.** The path, query and body are checked against the spec. A violation gets 422 `validation_error` and fails the case as a `spec` failure.
 4. **Hooks** (`hooks.mjs`): faults, then the rate limit, then idempotency (`Idempotency-Key`, replays carrying `idempotent-replayed: true`).
 5. **The handler.** The operation's override, when its area has one; otherwise a generic handler picked by the route's shape (list, create, get, update, delete, link, unlink, action), which stores objects in the account's store and builds answers from the spec's schemas.
-6. **Response check.** The answer is checked against the spec. A violation is a bug in the fake: it goes to `fakeViolations` in report.json and to "Fake response violations (bugs in the fake)" in report.md, and fails the run (exit 1) in both default and chaos runs.
+6. **Response check.** The answer is checked against the spec. A violation is a bug in the fake: it goes to `fakeViolations` in report.json and to "Fake response violations (bugs in the fake)" in report.md, and fails the run (exit 1).
 7. **Record.** The request, the answer and their violations are recorded for the case's checks.
 
 A generic handler only knows the spec's shapes. Where Resend does more (checks a field, computes a value, has a side effect, emits an event, answers an error its docs describe), the area's override does it.
@@ -1266,7 +1261,7 @@ When the pinned spec rejects a request Resend accepts, or allows something Resen
 
 ## 6. Coverage and the maps
 
-Every run but a chaos run works out what the cases covered, at the end of report.md under "Coverage" (also printed when a run passes) and in report.json as `coverage`. A full run gives, today:
+Every run works out what the cases covered, at the end of report.md under "Coverage" (also printed when a run passes) and in report.json as `coverage`. A full run gives, today:
 
 ```
 Coverage: 138/139 operations passing, 1 known, 0 uncovered, 0 failing
@@ -1284,42 +1279,11 @@ A new case for an operation that is `uncovered`, or covered only by a known issu
 `pnpm coverage:map` draws the two maps the root README shows:
 
 - `.github/media/api-coverage.svg`: which spec endpoints the node calls, from the node's source (`node scripts/node-endpoints.mjs` lists them, with the file that calls each).
-- `.github/media/test-coverage.svg`: which node operations the suite passes, from the newest full default run in `e2e/.runs/` (not `--only`, `--rerun-failed`, `--chaos`, a stopped run or one with an unhandled rejection). Without such a run it writes the API map only.
+- `.github/media/test-coverage.svg`: which node operations the suite passes, from the newest full run in `e2e/.runs/` (not `--only`, `--rerun-failed`, a stopped run or one with an unhandled rejection). Without such a run it writes the API map only.
 
 Its options: `--api-only` (the API map only), `--out <dir>` (where to write) and `--runs <dir>` (where to look for runs). The same data always gives the same SVG bytes, so a map changes in git only when coverage changed. To refresh the test map after changing cases, run the full suite, then `pnpm coverage:map`.
 
-## 7. Chaos mode
-
-`pnpm test:e2e --chaos [--seed <n>] [--rounds <n>]` looks for places where the node crashes or loses data on answers Resend may give but the cases don't. The fake bends its successful answers within what the spec allows: each change is checked against the response schema and undone if it breaks it, and `id` and `object` are never changed.
-
-Each round runs every workflow case once in one mode. Round `r` of seed `s` uses seed `s + r` and the mode `MODES[(s + r) % 7]`:
-
-| # | Mode | What the fake does |
-| --- | --- | --- |
-| 0 | `dropOptional` | leaves out optional fields |
-| 1 | `nulls` | sets fields to `null` where the schema allows it |
-| 2 | `extraFields` | adds unknown fields to every object |
-| 3 | `emptyLists` | empties lists |
-| 4 | `tinyPages` | answers each list route's first 3 pages with 1 item each |
-| 5 | `longStrings` | makes strings long and adds Unicode |
-| 6 | `slow` | holds answers back up to 1.2 s |
-
-So `--seed 1` (3 rounds: `nulls`, `extraFields`, `emptyLists`) and `--seed 4 --rounds 4` (`tinyPages`, `longStrings`, `slow`, `dropOptional`) cover all seven. They take about 90 s and 140 s.
-
-A chaos run ignores the cases' expectations, which assume the usual answers, and server cases, which it skips. It judges each step instead:
-
-- **`crash`**: the step failed without an HTTP status, so not with an API error. Exempt, and listed under "Not judged": an n8n expression error, an error the node raised from its parameters before sending anything, and the error the case itself expects at that step.
-- **`dropped`**: the step succeeded, but a top-level key of the answer it got (of each item, for a list) is in none of its output items. An operation that reshapes its output on purpose is listed in `CHAOS_OUTPUT_TRANSFORMS` in `e2e/runner/chaos.mjs`, with the reason; its `dropped` findings are only reported, under "Reshaped output". Today that is `contactProperties/update` only.
-
-The run exits 0 only when every case run passed: no finding outside `CHAOS_OUTPUT_TRANSFORMS`, no case error, no blocked request that failed the run, no fake response violations, no unhandled rejections, and the run wasn't stopped. Each finding in report.md shows the step and operation, the round, seed and mode, the request, the bent answer, what chaos changed, the step's output, and the command that reruns just that case and round:
-
-```bash
-pnpm test:e2e --chaos --seed <seed of the round> --rounds 1 --only <case file>
-```
-
-A finding is a node bug unless the node reshapes that output on purpose; then add the operation to `CHAOS_OUTPUT_TRANSFORMS` with a comment that says why.
-
-## 8. Keeping the spec current
+## 7. Keeping the spec current
 
 `e2e/spec/resend.json` is a pinned copy of `resend.json` from [resend/resend-openapi](https://github.com/resend/resend-openapi), and `e2e/spec/source.json` says which commit and version it is. `pnpm spec:update` refreshes it:
 

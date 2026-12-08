@@ -167,25 +167,12 @@ describe('report', () => {
     ]) {
       expect(runPassed({ ...passing, cases: [{ status }] })).toBe(false);
     }
-    // In a chaos run, every case run must have passed.
-    expect(runPassed({ ...passing, chaos: {} })).toBe(false);
-    expect(
-      runPassed({ ...passing, chaos: {}, cases: [{ status: 'passed' }] }),
-    ).toBe(true);
     expect(
       runPassed({ ...passing, summary: { blocked: 1, fakeViolations: 0 } }),
     ).toBe(false);
     expect(runPassed({ ...passing, fakeViolations: [{ message: 'x' }] })).toBe(
       false,
     );
-    expect(
-      runPassed({
-        ...passing,
-        chaos: {},
-        cases: [{ status: 'passed' }],
-        fakeViolations: [{ message: 'x' }],
-      }),
-    ).toBe(false);
     expect(runPassed({ ...passing, unhandledRejections: ['Error: x'] })).toBe(
       false,
     );

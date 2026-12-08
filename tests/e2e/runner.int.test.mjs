@@ -25,6 +25,21 @@ function runE2e(args, env = {}) {
   return { ...res, report };
 }
 
+describe('runner flags', () => {
+  it.each([
+    [['--chaos', '--concurrency', '0'], '--chaos'],
+    [['--seed', '1'], '--seed'],
+    [['--rounds', '2'], '--rounds'],
+  ])('rejects %j as an unknown option', (args, flag) => {
+    const res = spawnSync(process.execPath, ['e2e/run.mjs', ...args], {
+      cwd: ROOT,
+      encoding: 'utf8',
+    });
+    expect(res.status).toBe(2);
+    expect(res.stderr).toContain(`unknown option ${flag}`);
+  });
+});
+
 describe.skipIf(process.env.E2E_INT !== '1')('e2e runner', () => {
   beforeAll(() => {
     const res = spawnSync(join(ROOT, 'node_modules', '.bin', 'tsdown'), [], {
@@ -43,38 +58,6 @@ describe.skipIf(process.env.E2E_INT !== '1')('e2e runner', () => {
     expect(report.blockedHosts.filter((b) => b.source === 'node')).toEqual([]);
     expect(report.durationMs).toBeLessThan(15000);
     expect(report.preload).toMatchObject({ main: true, taskRunner: true });
-  }, 240000);
-
-  it('runs a case in chaos mode, once per round', () => {
-    const res = runE2e([
-      '--chaos',
-      '--seed',
-      '2',
-      '--rounds',
-      '2',
-      '--only',
-      'topics/crud',
-      '--json',
-      '--skip-build',
-    ]);
-    expect(res.status, res.stderr).toBe(0);
-    const { report } = res;
-    expect(report.chaos).toMatchObject({
-      seed: 2,
-      rounds: 2,
-      modes: [
-        { round: 0, seed: 2, mode: 'extraFields' },
-        { round: 1, seed: 3, mode: 'emptyLists' },
-      ],
-      findings: [],
-    });
-    expect(report.cases.map((c) => [c.status, c.mode, c.seed])).toEqual([
-      ['passed', 'extraFields', 2],
-      ['passed', 'emptyLists', 3],
-    ]);
-    expect(report.summary.changed).toBeGreaterThan(0);
-    expect(report.coverage).toBeUndefined();
-    expect(report.durationMs).toBeLessThan(20000);
   }, 240000);
 
   it('n8n crash mid-run writes report', () => {

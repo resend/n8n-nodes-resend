@@ -1,6 +1,5 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { EXEMPTION_REASONS } from './chaos.mjs';
 import { coverageSection } from './coverage.mjs';
 
 /**
@@ -46,8 +45,6 @@ const short = (value) => {
 const show = (value) =>
   value === undefined ? 'undefined' : (JSON.stringify(value) ?? String(value));
 
-const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-
 /**
  * The summary line's parts for what fails a run besides its cases: blocked
  * requests, the fake's answers that broke the spec, unhandled rejections
@@ -66,14 +63,13 @@ const runProblems = (report) => {
 
 /**
  * Whether a run passes, which is exit code 0: every case run is `passed`
- * (or `known-issue`, outside chaos mode), no blocked request fails the
- * run, every answer of the fake kept to the spec, no rejection went
- * unhandled, and nothing stopped the run.
+ * (or `known-issue`), no blocked request fails the run, every answer of
+ * the fake kept to the spec, no rejection went unhandled, and nothing
+ * stopped the run.
  */
 export function runPassed(report) {
-  const passing = report.chaos ? ['passed'] : ['passed', 'known-issue'];
   return (
-    report.cases.every((r) => passing.includes(r.status)) &&
+    report.cases.every((r) => ['passed', 'known-issue'].includes(r.status)) &&
     !report.summary.blocked &&
     !report.fakeViolations?.length &&
     !report.unhandledRejections?.length &&
@@ -81,29 +77,7 @@ export function runPassed(report) {
   );
 }
 
-/** A chaos run's summary line (`report.chaos`, runner/chaos.mjs). */
-export function chaosSummaryLine(report) {
-  const s = report.summary;
-  const { seed, rounds, modes } = report.chaos;
-  const parts = [
-    plural(s.passed + s.failed, 'case run judged', 'case runs judged'),
-    s.answers !== undefined &&
-      `${s.changed} of ${plural(s.answers, 'answer')} changed`,
-    plural(s.findings, 'finding'),
-    s.covered && `${s.covered} covered by CHAOS_OUTPUT_TRANSFORMS`,
-    s.exempted &&
-      plural(s.exempted, 'step error not judged', 'step errors not judged'),
-    s.skipped &&
-      plural(s.skipped, 'server case skipped', 'server cases skipped'),
-    s.caseError && plural(s.caseError, 'case error'),
-    s.notRun && `${s.notRun} not run`,
-    ...runProblems(report),
-  ].filter(Boolean);
-  return `chaos seed ${seed}, ${plural(rounds, 'round')} (${modes.map((m) => m.mode).join(', ')}): ${parts.join(', ')} (n8n ${report.n8n}, ${(report.durationMs / 1000).toFixed(1)} s)`;
-}
-
 export function summaryLine(report) {
-  if (report.chaos) return chaosSummaryLine(report);
   const s = report.summary;
   const parts = [
     `${s.passed} passed`,
@@ -157,126 +131,11 @@ const FAILING = new Set([
   'fixed-known-issue',
 ]);
 
-function formatFinding(finding) {
-  const lines = [
-    `### ${finding.kind.toUpperCase()}: ${finding.case} — step "${finding.step}" (${finding.operation})`,
-    '',
-    `Round ${finding.round}, seed ${finding.seed}, ${finding.mode}: ${finding.detail}`,
-    '',
-  ];
-  const { request } = finding;
-  if (request) {
-    const from =
-      request.step && request.step !== finding.step
-        ? ` (step "${request.step}")`
-        : '';
-    lines.push(
-      `- Request: \`${request.method} ${request.path}\` → ${request.status}${from}`,
-      `- Response: \`${short(finding.response)}\``,
-    );
-    const bent = [
-      ...(finding.changes ?? []),
-      finding.pageSize && `page size ${finding.pageSize}`,
-      finding.delayMs !== undefined && `held back ${finding.delayMs} ms`,
-    ].filter(Boolean);
-    lines.push(`- Chaos: ${bent.length ? bent.join('; ') : 'nothing changed'}`);
-  } else {
-    lines.push('- Request: no answer that chaos bent came before the error');
-  }
-  lines.push(`- Output: \`${short(finding.output)}\``);
-  lines.push(`- Rerun: \`${finding.rerun}\``, '');
-  return lines;
-}
-
-/**
- * `report.md` of a chaos run: the findings that fail it, with what the
- * fake sent, what chaos changed and the command that reruns each; those
- * `CHAOS_OUTPUT_TRANSFORMS` covers; and what wasn't judged.
- */
-export function formatChaosReport(report) {
-  const { chaos } = report;
-  const lines = [
-    `# E2E chaos run ${report.runId}`,
-    '',
-    summaryLine(report),
-    '',
-  ];
-  if (report.error) lines.push(`Run stopped: ${report.error}`, '');
-  lines.push(
-    `Rounds: ${chaos.modes.map((m) => `${m.round} (seed ${m.seed}, ${m.mode})`).join('; ')}.`,
-    '',
-  );
-  const open = chaos.findings.filter((f) => !f.covered);
-  if (open.length) {
-    lines.push('## Findings', '');
-    for (const finding of open) lines.push(...formatFinding(finding));
-  }
-  const covered = chaos.findings.filter((f) => f.covered);
-  if (covered.length) {
-    lines.push('## Reshaped output (CHAOS_OUTPUT_TRANSFORMS)', '');
-    const byOperation = Map.groupBy(covered, (f) => f.operation);
-    for (const [operation, list] of byOperation) {
-      const keys = [...new Set(list.flatMap((f) => f.keys ?? []))];
-      const cases = [...new Set(list.map((f) => f.case))];
-      lines.push(
-        `- ${operation}: ${plural(list.length, 'finding')} (${cases.join(', ')}); keys: ${keys.join(', ')}`,
-      );
-    }
-    lines.push('');
-  }
-  const unjudged = report.cases.filter((c) => FAILING.has(c.status));
-  const exempted = chaos.exempted ?? [];
-  if (
-    chaos.skipped.length ||
-    exempted.length ||
-    unjudged.some((c) => c.status !== 'failed')
-  ) {
-    lines.push('## Not judged', '');
-    if (chaos.skipped.length) {
-      lines.push(
-        `Server cases, skipped in chaos mode: ${chaos.skipped.map((s) => s.file).join(', ')}`,
-        '',
-      );
-    }
-    if (exempted.length) {
-      lines.push(
-        'Step errors without an HTTP status that the verdict let pass, each with the rounds it happened in:',
-        '',
-      );
-      // One line per case, step and reason; the message is the first one's
-      // (they differ at most in names, such as a credential's).
-      const byStep = Map.groupBy(exempted, (e) =>
-        [e.case, e.step, e.reason].join('\u0000'),
-      );
-      for (const list of byStep.values()) {
-        const [e] = list;
-        const modes = [...new Set(list.map((x) => x.mode))].join(', ');
-        lines.push(
-          `- ${e.case} — step "${e.step}", ${EXEMPTION_REASONS[e.reason]} (${modes}): ${e.message}`,
-        );
-      }
-      lines.push('');
-    }
-    for (const result of unjudged.filter((c) => c.status !== 'failed')) {
-      lines.push(
-        `### ${result.status.toUpperCase()}: ${result.file} — ${result.name}${result.mode ? ` (round ${result.round}, ${result.mode})` : ''}`,
-        '',
-      );
-      if (result.reason) lines.push(`Not run: ${result.reason}`, '');
-      for (const failure of result.failures) {
-        lines.push(...formatFailure(result, failure));
-      }
-    }
-  }
-  lines.push(...formatRunSections(report));
-  return lines.join('\n');
-}
-
 /** Fake response violations report.md lists; report.json has them all. */
 const MAX_VIOLATIONS = 50;
 
 /**
- * The sections either report has: blocked outbound requests, the fake's
+ * The sections that follow the cases: blocked outbound requests, the fake's
  * answers that broke the spec, and unhandled rejections.
  */
 function formatRunSections(report) {
@@ -328,7 +187,6 @@ function formatRunSections(report) {
 
 /** `report.md` as a string; `caseList: false` leaves out the case list. */
 export function formatReport(report, { caseList = true } = {}) {
-  if (report.chaos) return formatChaosReport(report);
   const lines = [`# E2E run ${report.runId}`, '', summaryLine(report), ''];
   if (report.error) lines.push(`Run stopped: ${report.error}`, '');
   if (report.readExecutionVia) {

@@ -241,8 +241,8 @@ export function testMap({ coverage, cases, versions }) {
 
 /**
  * The newest run report that is a full default run (not `--only`,
- * `--rerun-failed`, `--chaos`, a stopped run or one with an unhandled
- * rejection), or undefined.
+ * `--rerun-failed`, a stopped run or one with an unhandled rejection), or
+ * undefined.
  */
 export function newestFullRun(runsDir = RUNS_DIR) {
   if (!existsSync(runsDir)) return undefined;
@@ -259,7 +259,6 @@ export function newestFullRun(runsDir = RUNS_DIR) {
     if (
       report.coverage &&
       !report.partial &&
-      !report.chaos &&
       !report.error &&
       !report.unhandledRejections?.length
     ) {
@@ -295,7 +294,7 @@ export function generate({
   const report = newestFullRun(runsDir);
   if (!report) {
     log(
-      'no test map written: the test map needs a local full `pnpm test:e2e` run (not --only, --rerun-failed or --chaos); CI has none, so it refreshes only the API map',
+      'no test map written: the test map needs a local full `pnpm test:e2e` run (not --only or --rerun-failed); CI has none, so it refreshes only the API map',
     );
     return;
   }

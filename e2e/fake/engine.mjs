@@ -1,16 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { setTimeout as sleep } from 'node:timers/promises';
 import { listOperations, loadSpec } from '../spec/load.mjs';
 import { deref } from '../spec/ref.mjs';
-import {
-  CHAOS_SKIP,
-  chaosDelay,
-  checkChaos,
-  createChaos,
-  mutateWithChanges,
-  takeTinyPage,
-  tinyPageSize,
-} from './chaos.mjs';
 import { createClock } from './clock.mjs';
 import { fakeError, notFound, oauthError, validationError } from './errors.mjs';
 import { fill } from './fill.mjs';
@@ -250,17 +240,14 @@ function checkOverrides(routes, overrides) {
  * `wallClock` is the real clock that rate windows use (n8n retries in real
  * time); tests can pass their own. `seeds` fill a new account from its
  * setup: `(account, setup, { newId, spec }) => void`, throwing on a bad
- * setup. `chaos` (`{ seed, mode }`, chaos.mjs) puts every account in
- * chaos mode unless `createAccount` gives it its own.
+ * setup.
  */
 export function createFake({
   spec,
   overrides = defaultOverrides,
   seeds = defaultSeeds,
-  chaos,
   wallClock = Date.now,
 } = {}) {
-  if (chaos !== undefined) checkChaos(chaos);
   const theSpec = spec ?? loadSpec().spec;
   const routes = buildRoutes(listOperations(theSpec), theSpec);
   checkOverrides(routes, overrides);
@@ -281,8 +268,7 @@ export function createFake({
    * default 20), so every list path, the generic list, `listReply` and
    * `cursorPage` (all through `page`), answers pages cut short with
    * `has_more`, whatever `limit` the request sent; `record.query` keeps
-   * what it sent. Chaos mode's `tinyPages` passes a page size of 1 here
-   * (`tinyPageSize`), for the route's first 2xx list answers.
+   * what it sent.
    */
   const handlerQuery = (route, query, pageSize) => {
     if (pageSize === undefined || !paged.has(route.key)) return query;
@@ -315,7 +301,6 @@ export function createFake({
   const fake = {
     spec: theSpec,
     routes,
-    chaos,
     wallClock,
     accounts,
     records: [],
@@ -346,13 +331,8 @@ export function createFake({
     whenDelivered,
   };
 
-  /**
-   * A new account, seeded from `setup` (see `Setup` in store.mjs). With
-   * `chaos` (`{ seed, mode }`, default the fake's), its successful answers
-   * are bent in that mode, drawing from a generator seeded by `seed` and
-   * `name` (the case's name; chaos.mjs).
-   */
-  function createAccount(setup = {}, { name = '', chaos: own = chaos } = {}) {
+  /** A new account, seeded from `setup` (see `Setup` in store.mjs). */
+  function createAccount(setup = {}) {
     const perSecond = setup.rateLimit?.perSecond;
     if (
       setup.rateLimit !== undefined &&
@@ -406,11 +386,6 @@ export function createFake({
       faultCounts: new WeakMap(),
       /** Idempotency entries by `key method path` (hooks.mjs). */
       idempotency: new Map(),
-      /**
-       * Chaos mode (`createChaos`): `{ seed, mode, name, rng, pages }`, or
-       * undefined for an account answered as usual.
-       */
-      chaos: own === undefined ? undefined : createChaos(own, name),
     };
     for (const seed of seeds) seed(account, setup, { newId, spec: theSpec });
     accounts.set(account.id, account);
@@ -686,54 +661,6 @@ export function createFake({
     return genericHandlers[route.kind](scope);
   }
 
-  /**
-   * A handler's successful answer as chaos mode has it (chaos.mjs), on an
-   * account in chaos mode: the body bent within the response schema, or
-   * held back in `slow` mode. Errors go out as they are. What chaos did
-   * goes on the record as `chaos`: `{ mode, changes?, pageSize?, delayMs?,
-   * replayed? }`, which the runner's chaos verdict reads. `tinyPage` is
-   * the page size `tinyPages` gave the request (undefined for none), and
-   * `usualLimit` the `limit` its handler would have had without it.
-   */
-  async function bend(
-    chaos,
-    route,
-    response,
-    record,
-    { tinyPage, usualLimit },
-  ) {
-    if (response.status < 200 || response.status >= 300) return response;
-    const { mode, rng } = chaos;
-    record.chaos = { mode };
-    if (mode === 'slow') {
-      record.chaos.delayMs = chaosDelay(rng);
-      if (record.chaos.delayMs > 0) await sleep(record.chaos.delayMs);
-      return response;
-    }
-    if (mode === 'tinyPages') {
-      // The query was cut in `pipeline`; the body stays as it is. Only a
-      // page that left out items the request would have got counts as
-      // `pageSize` (what chaos changed).
-      if (tinyPage !== undefined) {
-        takeTinyPage(chaos, route.key);
-        if (response.body?.has_more === true && usualLimit > tinyPage) {
-          record.chaos.pageSize = tinyPage;
-        }
-      }
-      return response;
-    }
-    const schema = validator.responseSchema(route.operation, response.status);
-    if (schema === undefined || response.body === undefined) return response;
-    const { body, changes } = mutateWithChanges(
-      response.body,
-      schema,
-      rng,
-      mode,
-    );
-    record.chaos.changes = changes;
-    return { ...response, body };
-  }
-
   const runHooks = (ctx, dispatch) => {
     const next = (i) =>
       i < fake.hooks.length
@@ -820,24 +747,13 @@ export function createFake({
     const pagination = paginationError(record.query);
     if (pagination) return validationError(pagination);
 
-    const usualQuery = handlerQuery(
-      route,
-      record.query,
-      account.config.pageSize,
-    );
-    const tinyPage = paged.has(route.key)
-      ? tinyPageSize(account.chaos, route.key)
-      : undefined;
     const ctx = {
       fake,
       account,
       route,
       params,
       /** The request's query, `limit` capped by `pageSize` (handlerQuery). */
-      query:
-        tinyPage === undefined
-          ? usualQuery
-          : handlerQuery(route, record.query, tinyPage),
+      query: handlerQuery(route, record.query, account.config.pageSize),
       body,
       headers: req.headers,
       record,
@@ -861,29 +777,13 @@ export function createFake({
       emit: emitFor(account),
     };
     const override = overrides[route.key];
-    const chaos =
-      account.chaos && !CHAOS_SKIP.has(route.key) ? account.chaos : undefined;
-    let response = await runHooks(ctx, async () => {
-      const answer = await (override ? override(ctx) : generic(ctx));
-      // Chaos bends the handler's own answer, inside the hooks: the
-      // idempotency hook keeps it as it went out, so a replay sends it
-      // again unchanged. A fault's own answer is the case's, not the API's.
-      if (!chaos || !isObject(answer) || typeof answer.status !== 'number') {
-        return answer;
-      }
-      return bend(chaos, route, answer, record, {
-        tinyPage,
-        usualLimit: limitOf(usualQuery),
-      });
-    });
+    let response = await runHooks(ctx, () =>
+      override ? override(ctx) : generic(ctx),
+    );
     if (!isObject(response) || typeof response.status !== 'number') {
       throw new Error('returned no response');
     }
     response = { ...response, headers: response.headers ?? {} };
-    if (chaos && record.replayed && response.status < 300) {
-      // The answer chaos bent the first time, as it went out then.
-      record.chaos = { mode: chaos.mode, replayed: true };
-    }
 
     const responseViolations = validator.validateResponse(
       route.operation,

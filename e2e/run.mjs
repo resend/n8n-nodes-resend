@@ -5,8 +5,8 @@
 // See e2e/README.md.
 //
 // pnpm test:e2e [--only a,b] [--rerun-failed] [--json] [--keep] [--skip-build]
-//               [--concurrency N] [--chaos [--seed N] [--rounds N]]
-import { randomBytes, randomInt } from 'node:crypto';
+//               [--concurrency N]
+import { randomBytes } from 'node:crypto';
 import {
   existsSync,
   mkdirSync,
@@ -26,15 +26,6 @@ import {
   keyScopeOf,
   loadCases,
 } from './runner/cases.mjs';
-import {
-  CHAOS_OUTPUT_TRANSFORMS,
-  chaosCase,
-  chaosSummary,
-  chaosTally,
-  chaosVerdict,
-  DEFAULT_ROUNDS,
-  planChaos,
-} from './runner/chaos.mjs';
 import {
   coverageSection,
   operationsOfSteps,
@@ -102,9 +93,6 @@ function parseArgs(argv) {
     keep: false,
     skipBuild: false,
     concurrency: availableParallelism(),
-    chaos: false,
-    seed: undefined,
-    rounds: undefined,
   };
   const value = (i, name) => {
     const v = argv[i + 1];
@@ -112,13 +100,6 @@ function parseArgs(argv) {
       throw new Error(`${name} needs a value`);
     }
     return v;
-  };
-  const whole = (text, name, min) => {
-    const n = Number(text);
-    if (!/^\d+$/.test(text) || !Number.isSafeInteger(n) || n < min) {
-      throw new Error(`${name} must be a whole number from ${min}`);
-    }
-    return n;
   };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -152,35 +133,9 @@ function parseArgs(argv) {
         opts.concurrency = n;
         break;
       }
-      case '--chaos':
-        opts.chaos = true;
-        break;
-      case '--seed':
-        opts.seed = whole(value(i++, arg), arg, 0);
-        break;
-      case '--rounds':
-        opts.rounds = whole(value(i++, arg), arg, 1);
-        break;
       default:
         throw new Error(`unknown option ${arg}`);
     }
-  }
-  if (!opts.chaos) {
-    for (const [name, set] of [
-      ['--seed', opts.seed],
-      ['--rounds', opts.rounds],
-    ]) {
-      if (set !== undefined) throw new Error(`${name} needs --chaos`);
-    }
-  } else {
-    if (opts.rerunFailed) {
-      throw new Error(
-        '--rerun-failed reruns a normal run; a chaos finding prints the command that reruns it',
-      );
-    }
-    // The seed is printed, so any finding can be rerun exactly.
-    opts.seed ??= randomInt(1_000_000);
-    opts.rounds ??= DEFAULT_ROUNDS;
   }
   return opts;
 }
@@ -197,10 +152,7 @@ function newRunId() {
   return `${stamp}${randomBytes(2).toString('hex')}`;
 }
 
-/**
- * Case files to rerun from the newest earlier report of a normal run (a
- * chaos run's case runs pass or fail by another verdict).
- */
+/** Case files to rerun from the newest earlier report. */
 function failedFromLastRun() {
   if (!existsSync(RUNS_DIR)) throw new Error('no earlier run to rerun');
   const runs = readdirSync(RUNS_DIR)
@@ -217,10 +169,8 @@ function failedFromLastRun() {
     } catch {
       continue;
     }
-    if (!read.chaos) {
-      report = read;
-      break;
-    }
+    report = read;
+    break;
   }
   if (!report) throw new Error('no earlier report.json to rerun');
   return report.cases
@@ -253,11 +203,9 @@ const stepsForReport = (execution) =>
 
 /**
  * The case's result skeleton and, unless it can't run, its fake account
- * and keys: `{ result, runnable? }`. `chaos` (`{ round, seed, mode }`, a
- * chaos run's) puts the account in that chaos mode, its generator seeded
- * by the round's seed and the case's name.
+ * and keys: `{ result, runnable? }`.
  */
-function prepareCase(fake, entry, ci, chaos) {
+function prepareCase(fake, entry, ci) {
   const result = {
     file: entry.file,
     name: entry.case?.name ?? entry.file,
@@ -266,20 +214,10 @@ function prepareCase(fake, entry, ci, chaos) {
     failures: [],
     requests: [],
   };
-  if (chaos) {
-    Object.assign(result, {
-      round: chaos.round,
-      seed: chaos.seed,
-      mode: chaos.mode,
-      findings: [],
-      exempted: [],
-    });
-  } else {
-    const known = entry.case?.knownIssue;
-    if (known) {
-      result.knownIssue = known.issue;
-      result.knownIssueMatch = String(known.match);
-    }
+  const known = entry.case?.knownIssue;
+  if (known) {
+    result.knownIssue = known.issue;
+    result.knownIssueMatch = String(known.match);
   }
   const caseError = (message) => {
     result.status = 'case-error';
@@ -290,10 +228,7 @@ function prepareCase(fake, entry, ci, chaos) {
   const c = entry.case;
   let account;
   try {
-    account = fake.createAccount(accountSetup(c), {
-      name: c.name,
-      chaos: chaos && { seed: chaos.seed, mode: chaos.mode },
-    });
+    account = fake.createAccount(accountSetup(c));
   } catch (error) {
     return caseError(`the fake rejected the case setup: ${error.message}`);
   }
@@ -349,14 +284,11 @@ function prepareCase(fake, entry, ci, chaos) {
     result,
     runnable: {
       ci,
-      // A chaos run's steps stop on error, so the verdict gets each
-      // error's class (runner/chaos.mjs).
-      c: chaos ? chaosCase(c) : c,
+      c,
       result,
       account,
       keys,
       workflowId: `e2eCase${String(ci).padStart(9, '0')}`,
-      chaos,
     },
   };
 }
@@ -402,52 +334,22 @@ async function main() {
   if (loaded.length === 0) {
     throw new Error(`no cases match ${only ? only.join(', ') : 'anything'}`);
   }
-  // A chaos run runs each workflow case once per round, each round in its
-  // own chaos mode (runner/chaos.mjs).
-  const plan = opts.chaos
-    ? planChaos(loaded, { seed: opts.seed, rounds: opts.rounds })
-    : undefined;
-  if (plan && plan.runs.length + plan.broken.length === 0) {
-    throw new Error(
-      `no workflow cases match ${only ? only.join(', ') : 'anything'}; chaos mode skips server cases`,
-    );
-  }
-
   mkdirSync(runDir, { recursive: true });
   const fake = createFake();
   const server = await listen(fake);
 
-  // One account per case (per case and round in a chaos run), one key per
-  // step.
+  // One account per case, one key per step.
   const results = [];
   const runnable = [];
-  const prepare = (entry, ci, chaos) => {
-    const prepared = prepareCase(fake, entry, ci, chaos);
+  for (const [ci, entry] of loaded.entries()) {
+    const prepared = prepareCase(fake, entry, ci);
     results.push(prepared.result);
     if (prepared.runnable) runnable.push(prepared.runnable);
-  };
-  if (plan) {
-    let ci = 0;
-    for (const entry of plan.broken) prepare(entry, ci++);
-    for (const run of plan.runs) prepare(run.entry, ci++, run);
-  } else {
-    for (const [ci, entry] of loaded.entries()) prepare(entry, ci);
   }
 
   log(
     `run ${runId}: ${loaded.length} case(s), n8n ${N8N_VERSION}, concurrency ${opts.concurrency}`,
   );
-  if (plan) {
-    log(
-      `chaos seed ${opts.seed}, ${plan.rounds.length} round(s): ${plan.rounds.map((r) => `${r.mode} (seed ${r.seed})`).join(', ')}; ${plan.runs.length} case run(s)`,
-    );
-    if (plan.skipped.length) {
-      log(
-        `chaos mode skips ${plan.skipped.length} server case(s): they have no steps to judge`,
-      );
-    }
-  }
-
   const userFolder = join(runDir, 'n8n');
   const run = {
     aborted: false,
@@ -540,22 +442,16 @@ async function main() {
     strict: process.env.E2E_STRICT_HOSTS === '1',
   });
   const count = (status) => results.filter((r) => r.status === status).length;
-  const summary = plan
-    ? chaosSummary(results, {
-        skipped: plan.skipped,
-        blocked: failingBlocked(blocked),
-        fakeViolations: fake.violations.length,
-      })
-    : {
-        passed: count('passed'),
-        failed: count('failed'),
-        knownIssue: count('known-issue'),
-        fixedKnownIssue: count('fixed-known-issue'),
-        caseError: count('case-error'),
-        notRun: count('not-run'),
-        blocked: failingBlocked(blocked),
-        fakeViolations: fake.violations.length,
-      };
+  const summary = {
+    passed: count('passed'),
+    failed: count('failed'),
+    knownIssue: count('known-issue'),
+    fixedKnownIssue: count('fixed-known-issue'),
+    caseError: count('case-error'),
+    notRun: count('not-run'),
+    blocked: failingBlocked(blocked),
+    fakeViolations: fake.violations.length,
+  };
   const report = {
     runId,
     n8n: N8N_VERSION,
@@ -572,29 +468,17 @@ async function main() {
     },
     fakeViolations: fake.violations,
   };
-  if (plan) {
-    report.chaos = {
-      seed: opts.seed,
-      rounds: opts.rounds,
-      modes: plan.rounds,
-      findings: results.flatMap((r) => r.findings ?? []),
-      exempted: results.flatMap((r) => r.exempted ?? []),
-      skipped: plan.skipped,
-      transforms: Object.keys(CHAOS_OUTPUT_TRANSFORMS),
-    };
-  } else {
-    // `--only` and `--rerun-failed` leave most operations unrun.
-    Object.assign(
-      report,
-      runCoverage({
-        description,
-        version: nodeLatest,
-        specOperations: loadSpec().operations,
-        results,
-        narrowed: Boolean(only),
-      }),
-    );
-  }
+  // `--only` and `--rerun-failed` leave most operations unrun.
+  Object.assign(
+    report,
+    runCoverage({
+      description,
+      version: nodeLatest,
+      specOperations: loadSpec().operations,
+      results,
+      narrowed: Boolean(only),
+    }),
+  );
   const stopped = runError ?? run.reason;
   if (stopped) report.error = stopped;
   if (unhandled.length) report.unhandledRejections = [...unhandled];
@@ -604,11 +488,7 @@ async function main() {
   const passed = runPassed(report);
   if (opts.json) {
     process.stdout.write(`${toJson(report)}\n`);
-  } else if (
-    !passed ||
-    results.some((r) => r.status !== 'passed') ||
-    report.chaos?.findings.length
-  ) {
+  } else if (!passed || results.some((r) => r.status !== 'passed')) {
     out.write(`\n${formatReport(report, { caseList: false })}\n`);
   } else if (report.coverage) {
     const block = coverageSection(report.coverage, {
@@ -872,9 +752,6 @@ async function runOne(ctx, base, entry) {
       },
       ...checkFakeErrors(account),
     );
-  } else if (entry.chaos) {
-    result.executionId = execution.id;
-    await judgeChaos(entry, execution, records);
   } else {
     result.executionId = execution.id;
     result.failures = await checkCase(c, {
@@ -892,50 +769,10 @@ async function runOne(ctx, base, entry) {
   logResult(log, result);
 }
 
-/**
- * A chaos run's verdict on a case run (runner/chaos.mjs), not its
- * `expect`: `failed` with a finding `CHAOS_OUTPUT_TRANSFORMS` doesn't
- * cover; the step errors it let pass go in `exempted`. An error inside the
- * fake makes it a case error, since a broken fake proves nothing. Only
- * case runs with findings keep their requests in the report: a chaos run
- * makes three times a full run's.
- */
-async function judgeChaos(entry, execution, records) {
-  const { c, result, account, chaos } = entry;
-  result.bent = chaosTally(records);
-  result.failures = checkFakeErrors(account);
-  if (result.failures.length === 0) {
-    const verdict = await chaosVerdict(c, {
-      execution,
-      records,
-      file: result.file,
-      round: chaos.round,
-      seed: chaos.seed,
-      mode: chaos.mode,
-    });
-    result.findings = verdict.findings;
-    result.exempted = verdict.exempted;
-  }
-  result.status = result.failures.length
-    ? 'case-error'
-    : result.findings.some((f) => !f.covered)
-      ? 'failed'
-      : 'passed';
-  if (result.status !== 'passed') result.steps = stepsForReport(execution);
-  if (result.status === 'passed' && result.findings.length === 0) {
-    result.requests = undefined;
-  }
-}
-
 const logResult = (log, result) => {
   const mark =
     result.status === 'passed' ? 'PASS' : result.status.toUpperCase();
-  const round = result.mode ? ` [${result.mode}, seed ${result.seed}]` : '';
-  log(`${mark} ${result.file}${round} (${(result.ms / 1000).toFixed(1)} s)`);
-  for (const finding of result.findings ?? []) {
-    if (finding.covered) continue;
-    log(`  ${finding.kind} at step "${finding.step}": ${finding.detail}`);
-  }
+  log(`${mark} ${result.file} (${(result.ms / 1000).toFixed(1)} s)`);
 };
 
 /**

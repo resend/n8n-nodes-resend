@@ -179,7 +179,7 @@ describe('maps', () => {
 });
 
 describe('newestFullRun', () => {
-  it('skips partial, chaos and stopped runs, and runs with an unhandled rejection', () => {
+  it('skips partial and stopped runs, and runs with an unhandled rejection', () => {
     const dir = mkdtempSync(join(tmpdir(), 'runs-'));
     try {
       const put = (id, report) => {
@@ -189,7 +189,6 @@ describe('newestFullRun', () => {
       const coverage = { operations: [], endpoints: [] };
       put('1', { runId: 'full', coverage });
       put('2', { runId: 'only', coverage, partial: true });
-      put('3', { runId: 'chaos', chaos: {} });
       put('4', { runId: 'stopped', coverage, error: 'x' });
       put('5', {
         runId: 'unhandled',
