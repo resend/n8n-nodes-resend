@@ -893,6 +893,11 @@ describe('startN8n', () => {
       );
       expect(outcome.error?.message).toMatch(/^n8n did not become ready/);
       expect(Date.now() - started).toBeLessThan(1500);
+      // The check reached the server, which accepted it and never answered.
+      expect(n8n.received[0]).toMatchObject({
+        method: 'GET',
+        url: '/healthz/readiness',
+      });
     } finally {
       child?.kill('SIGKILL');
       rmSync(runDir, { recursive: true, force: true });
