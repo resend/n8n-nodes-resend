@@ -97,7 +97,11 @@ export function seed(account, setup) {
  */
 // unverified: the trimmed zeros, as Postgres prints a timestamptz.
 const listedTime = (iso) =>
-  iso === null ? null : iso.replace('T', ' ').replace(/\.?0*Z$/, '+00');
+  iso === null
+    ? null
+    : iso
+        .replace('T', ' ')
+        .replace(/(?:\.(\d*?)0*)?Z$/, (_, f) => (f ? `.${f}+00` : '+00'));
 
 const grantView = (grant) => ({
   id: grant.id,

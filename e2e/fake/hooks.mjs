@@ -91,9 +91,20 @@ const isCount = (value) =>
   value === Number.POSITIVE_INFINITY ||
   (Number.isInteger(value) && value > 0);
 
+const FAULT_KEYS = new Set([
+  'match',
+  'nth',
+  'times',
+  'status',
+  'body',
+  'headers',
+  'delayMs',
+]);
+
 /**
- * Throws, naming the fault, unless its `match` is a RegExp or the key of a
- * route in `routes`, and `nth`/`times` are positive counts.
+ * Throws, naming the fault, unless it is an object with only known fault
+ * keys, its `match` is a RegExp or the key of a route in `routes`, and
+ * `nth`/`times` are positive counts.
  */
 export function checkFault(fault, routes) {
   const name = (() => {
@@ -109,6 +120,12 @@ export function checkFault(fault, routes) {
     throw new Error(`Invalid fault ${name}: ${why}`);
   };
   if (typeof fault !== 'object' || fault === null) fail('not an object');
+  const unknown = Object.keys(fault).filter((k) => !FAULT_KEYS.has(k));
+  if (unknown.length) {
+    fail(
+      `unknown key${unknown.length > 1 ? 's' : ''} ${unknown.join(', ')} (allowed: ${[...FAULT_KEYS].join(', ')})`,
+    );
+  }
   const { match } = fault;
   if (typeof match === 'string') {
     if (!routes.some((route) => route.key === match)) {

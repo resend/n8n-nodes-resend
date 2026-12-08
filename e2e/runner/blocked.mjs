@@ -1,7 +1,8 @@
 /**
  * Which blocked outbound requests fail the run. The preload blocks every
- * non-loopback host; this decides the verdict. `source` ('node' | 'n8n')
- * is the preload's best guess and only annotates the report.
+ * non-loopback host; this decides the verdict. A request attributed to the
+ * Resend node (`source: 'node'`) always fails the run regardless of host;
+ * n8n's own services are allowed unless `E2E_STRICT_HOSTS=1`.
  */
 
 /**
@@ -50,7 +51,7 @@ export function summarizeBlocked(blocked, { strict = false } = {}) {
       url: b.url,
       source: b.source,
       count: 1,
-      allowed: allowedReason(b.host, { strict }),
+      allowed: b.source === 'node' ? false : allowedReason(b.host, { strict }),
     });
   }
   return [...groups.values()];

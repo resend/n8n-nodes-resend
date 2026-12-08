@@ -386,10 +386,11 @@ function validateKnownIssue(known) {
 
 /**
  * Whether the case's known issue excuses `failure`: its message matches
- * the known issue's `match`. A known issue without a RegExp `match`, which
- * validateCase rejects, excuses nothing.
+ * the known issue's `match`. Case errors are never excused, and a known
+ * issue without a RegExp `match` (which validateCase rejects) excuses nothing.
  */
 export function isKnownFailure(c, failure) {
+  if (failure?.kind === 'case-error') return false;
   const match = c?.knownIssue?.match;
   if (!(match instanceof RegExp)) return false;
   // `search` ignores `lastIndex`, so a /g RegExp answers the same each time.

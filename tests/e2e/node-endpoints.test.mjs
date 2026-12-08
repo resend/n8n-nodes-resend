@@ -39,9 +39,13 @@ describe('extractNodeEndpoints', () => {
     expect(unknown).toEqual([]);
   });
 
-  it('records the file of each endpoint', () => {
+  it('records the file of each endpoint, including OAuth2 credentials', () => {
     const e = endpoints.find((x) => x.path === '/oauth/revoke');
     expect(e.file).toBe('nodes/Resend/actions/account/disconnect.operation.ts');
+    const token = endpoints.find(
+      (x) => x.method === 'POST' && x.path === '/oauth/token',
+    );
+    expect(token?.file).toBe('credentials/ResendOAuth2Api.credentials.ts');
   });
 
   it('leaves no transport call unresolved', () => {
@@ -111,5 +115,20 @@ describe('scanNodeEndpoints on other sources', () => {
     expect(found.map((e) => `${e.method} ${e.path}`)).toEqual(['GET /ok']);
     expect(unresolved).toHaveLength(4);
     expect(unresolved[0]).toMatchObject({ file: 'nodes/a.ts', line: 5 });
+  });
+
+  it('handles typed let declarations without crashing and flags reassigned ones', () => {
+    const { endpoints: found, unresolved } = scan({
+      'a.ts': `
+        let steady: string = '/steady';
+        let moving: string = '/first';
+        moving = '/second';
+        await apiRequest.call(this, 'GET', steady);
+        await apiRequest.call(this, 'GET', moving);
+      `,
+    });
+    expect(found.map((e) => `${e.method} ${e.path}`)).toEqual(['GET /steady']);
+    expect(unresolved).toHaveLength(1);
+    expect(unresolved[0]).toMatchObject({ file: 'nodes/a.ts', line: 6 });
   });
 });

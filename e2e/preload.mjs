@@ -648,7 +648,14 @@ function refuse(socket, host, url) {
  */
 function connect(...args) {
   if (NORMALIZED === undefined) {
-    return refuse(this, 'unknown', 'tcp://unknown (no connect marker)');
+    // Don't call `report()`: it opens a TCP socket to FAKE and would recurse
+    // back into this branch without a marker. Log to stderr and fail closed.
+    process.stderr.write(
+      '[e2e preload] refusing tcp://unknown (no connect marker)\n',
+    );
+    this.connecting = true;
+    process.nextTick(() => this.destroy(blockedError('unknown')));
+    return this;
   }
   let normalized;
   try {

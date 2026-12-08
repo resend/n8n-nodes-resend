@@ -153,11 +153,10 @@ const normKey = (key) => {
 };
 
 /** The API map's input: spec tags as rows, spec operations as items. */
-export function apiMap({ specOperations, nodeEndpoints, hitKeys = [] }) {
-  const supported = new Set([
-    ...nodeEndpoints.map((e) => `${e.method} ${norm(e.path)}`),
-    ...hitKeys.map(normKey),
-  ]);
+export function apiMap({ specOperations, nodeEndpoints }) {
+  const supported = new Set(
+    nodeEndpoints.map((e) => `${e.method} ${norm(e.path)}`),
+  );
   const rows = [];
   const byTag = new Map();
   for (const op of specOperations) {
@@ -281,7 +280,6 @@ export function generate({
   apiOnly = false,
   log = console.log,
 } = {}) {
-  const report = newestFullRun(runsDir);
   mkdirSync(outDir, { recursive: true });
   const { endpoints, unresolved } = scanNodeEndpoints(ROOT);
   for (const u of unresolved) {
@@ -290,13 +288,11 @@ export function generate({
   const api = apiMap({
     specOperations: loadSpec().operations,
     nodeEndpoints: endpoints,
-    hitKeys: (report?.coverage.endpoints ?? [])
-      .filter((e) => e.status === 'hit')
-      .map((e) => e.key),
   });
   writeFileSync(join(outDir, 'api-coverage.svg'), renderRows(api));
   log(`wrote api-coverage.svg: ${api.title}`);
   if (apiOnly) return;
+  const report = newestFullRun(runsDir);
   if (!report) {
     log(
       'no test map written: the test map needs a local full `pnpm test:e2e` run (not --only, --rerun-failed or --chaos); CI has none, so it refreshes only the API map',

@@ -386,6 +386,16 @@ describe('review fixes', () => {
     expect(() => fake.createAccount({ faults: [{ match: 42 }] })).toThrow(
       /string or RegExp/,
     );
+    expect(() =>
+      fake.createAccount({
+        faults: [{ match: 'POST /emails', statusCode: 500 }],
+      }),
+    ).toThrow(/unknown key statusCode/);
+    expect(() =>
+      fake.createAccount({
+        faults: [{ match: 'GET /contacts', delay: 50, extra: 1 }],
+      }),
+    ).toThrow(/unknown keys delay, extra/);
   });
 
   it('turns a bad fault pushed later into a handlerError naming it', async () => {

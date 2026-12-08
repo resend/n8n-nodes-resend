@@ -126,8 +126,10 @@ describe('maps', () => {
         { key: 'GET /emails', tag: 'Emails' },
         { key: 'GET /api-keys', tag: 'API Keys' },
       ],
-      nodeEndpoints: [{ method: 'GET', path: '/emails/{}' }],
-      hitKeys: ['POST /emails'],
+      nodeEndpoints: [
+        { method: 'POST', path: '/emails' },
+        { method: 'GET', path: '/emails/{}' },
+      ],
     });
     expect(map.rows[0].items.map((i) => i.status)).toEqual([
       'supported',
@@ -259,11 +261,12 @@ describe('CLI', () => {
     );
   });
 
-  it('--api-only writes no test map', () => {
+  it('--api-only reproduces the committed api-coverage.svg without any e2e runs', () => {
     const out = tmp();
-    cli('--api-only', '--out', out, '--runs', fixtureRuns());
+    cli('--api-only', '--out', out, '--runs', join(tmp(), 'none'));
     expect(existsSync(join(out, 'api-coverage.svg'))).toBe(true);
     expect(existsSync(join(out, 'test-coverage.svg'))).toBe(false);
+    expect(readFileSync(join(out, 'api-coverage.svg'), 'utf8')).toBe(before[0]);
   });
 
   it('without a full run, skips the test map and says so', () => {

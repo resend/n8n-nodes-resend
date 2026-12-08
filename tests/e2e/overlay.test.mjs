@@ -73,6 +73,15 @@ describe('applyOverlay', () => {
     const { spec } = run({ op: 'add', path: '/paths/~1x~0y', value: {} });
     expect(spec.paths['/x~y']).toEqual({});
   });
+
+  it('rejects negative and empty array indices', () => {
+    expect(
+      run({ op: 'replace', path: '/a/list/-1', value: 9 }).report.failed,
+    ).toHaveLength(1);
+    expect(
+      run({ op: 'replace', path: '/a/list/', value: 9 }).report.failed,
+    ).toHaveLength(1);
+  });
 });
 
 describe('diffOperations', () => {

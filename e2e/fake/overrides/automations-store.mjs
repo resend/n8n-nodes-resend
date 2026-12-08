@@ -274,8 +274,8 @@ export function graphError(steps, connections) {
  */
 export function topicError(store, steps) {
   for (const step of steps) {
-    const topicId = step.type === 'send_email' && step.config.topic_id;
-    if (topicId && !store.collection(TOPICS).has(topicId)) {
+    const topicId = step.type === 'send_email' ? step.config.topic_id : null;
+    if (topicId != null && !store.collection(TOPICS).has(topicId)) {
       return `The send_email step "${step.key}" names a topic that doesn't exist: "${topicId}". Create the topic first, or leave out \`config.topic_id\`.`;
     }
   }
@@ -567,8 +567,8 @@ function enter(account, run, step, at) {
       endRun(run, 'skipped', at, 'contact_deleted');
       return;
     }
-    const topicId = next.type === 'send_email' && next.config.topic_id;
-    if (topicId && !store.collection(TOPICS).has(topicId)) {
+    const topicId = next.type === 'send_email' ? next.config.topic_id : null;
+    if (topicId != null && !store.collection(TOPICS).has(topicId)) {
       // Resend's docs: a step whose topic was deleted "keeps the deleted
       // Topic's ID and fails every time it runs", and a failed run's
       // status_reason is the step's error code.

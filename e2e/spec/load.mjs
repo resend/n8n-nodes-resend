@@ -51,7 +51,7 @@ function locate(root, tokens) {
 const exists = (loc) =>
   loc !== null &&
   (Array.isArray(loc.parent)
-    ? Number.isInteger(Number(loc.key)) && Number(loc.key) < loc.parent.length
+    ? /^(0|[1-9]\d*)$/.test(loc.key) && Number(loc.key) < loc.parent.length
     : Object.hasOwn(loc.parent, loc.key));
 
 function setValue(loc, value) {

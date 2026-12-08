@@ -8,7 +8,7 @@ export default {
   knownIssue: {
     issue:
       'pending: an automatic Resend Trigger keeps the signing secret it got on activation, so from 24 h after a rotation it answers every delivery 401 until the workflow is reactivated',
-    match: /^the attempts 25 h after the rotation differs/,
+    match: /^the attempt 25 h after the rotation \(got HTTP 401\) differs/,
   },
   async run(t) {
     const path = `${t.id}-rotated`;
@@ -35,10 +35,16 @@ export default {
     const [event] = t.account.store
       .collection(`/webhooks/${webhook.id}/events`)
       .values();
+    const statuses = event.attempts.map((attempt) => attempt.http_status_code);
     t.check(
-      event.attempts.map((attempt) => attempt.http_status_code),
-      [200],
-      'the attempts 25 h after the rotation',
+      statuses.length,
+      1,
+      'number of delivery attempts 25 h after the rotation',
+    );
+    t.check(
+      statuses[0],
+      200,
+      `the attempt 25 h after the rotation (got HTTP ${statuses[0]})`,
     );
     const execution = await t.waitForExecution(workflowId);
     t.check(

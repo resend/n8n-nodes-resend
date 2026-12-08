@@ -434,6 +434,14 @@ describe('PATCH /automations/{automation_id}', () => {
       422,
       /"news".*topic/,
     );
+    expectError(
+      await call('PATCH', `/automations/${id}`, {
+        steps: [trigger(), sendEmail('news', { topic_id: '' })],
+        connections: [link('start', 'news')],
+      }),
+      422,
+      /"news".*topic/,
+    );
     const ok = await call('PATCH', `/automations/${id}`, {
       steps: [trigger(), sendEmail('news', { topic_id: NEWS })],
       connections: [link('start', 'news')],

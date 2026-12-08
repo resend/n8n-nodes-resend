@@ -66,6 +66,7 @@ export const overrides = {
       broadcasts: { used: sentBroadcasts, limit: null },
       ai_credits: { used: 0, limit: null, next_increase_at: null },
       automation_runs: {
+        // unverified: automation runs aren't tallied into usage yet.
         used: 0,
         limit: AUTOMATION_RUNS,
         resets_at: iso(nextMonth),

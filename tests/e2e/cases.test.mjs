@@ -17,6 +17,7 @@ import { createFake } from '../../e2e/fake/engine.mjs';
 import {
   accountSetup,
   caseStatus,
+  isKnownFailure,
   keyScopeOf,
   loadCases,
 } from '../../e2e/runner/cases.mjs';
@@ -977,10 +978,11 @@ describe('caseStatus', () => {
     expect(caseStatus(c, [agent, agent])).toBe('known-issue');
   });
 
-  it('a case error wins over a known issue, even one that matches it', () => {
+  it('a case error wins over a known issue and is never marked known', () => {
     const error = failure('case-error', 'the fake rejected the case setup');
     const any = { knownIssue: { issue: 'pending: x', match: /./ } };
     expect(caseStatus(any, [error])).toBe('case-error');
     expect(caseStatus(matching, [error])).toBe('case-error');
+    expect(isKnownFailure(any, error)).toBe(false);
   });
 });

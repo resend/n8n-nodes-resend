@@ -133,6 +133,9 @@ function parseArgs(argv) {
           .split(',')
           .map((s) => s.trim())
           .filter(Boolean);
+        if (opts.only.length === 0) {
+          throw new Error('--only needs at least one filter');
+        }
         break;
       case '--rerun-failed':
         opts.rerunFailed = true;
@@ -211,9 +214,14 @@ function failedFromLastRun() {
     .reverse();
   let report;
   for (const run of runs) {
-    const read = JSON.parse(
-      readFileSync(join(RUNS_DIR, run, 'report.json'), 'utf8'),
-    );
+    let read;
+    try {
+      read = JSON.parse(
+        readFileSync(join(RUNS_DIR, run, 'report.json'), 'utf8'),
+      );
+    } catch {
+      continue;
+    }
     if (!read.chaos) {
       report = read;
       break;
@@ -964,14 +972,26 @@ async function runServerOne(ctx, n8n, entry) {
   });
   const failures = [];
   const timedOut = Symbol('timed out');
+  const aborted = Symbol('aborted');
   let timer;
+  let onAbort;
+  const abortPromise = new Promise((resolve) => {
+    if (run.controller.signal.aborted) {
+      resolve(aborted);
+      return;
+    }
+    onAbort = () => resolve(aborted);
+    run.controller.signal.addEventListener('abort', onAbort, { once: true });
+  });
   try {
     const outcome = await Promise.race([
       c.run(test),
+      abortPromise,
       new Promise((resolve) => {
         timer = setTimeout(() => resolve(timedOut), SERVER_CASE_TIMEOUT_MS);
       }),
     ]);
+    if (outcome === aborted || run.aborted) return;
     if (outcome === timedOut) {
       failures.push({
         kind: 'case-error',
@@ -986,6 +1006,9 @@ async function runServerOne(ctx, n8n, entry) {
     failures.push(failure);
   } finally {
     clearTimeout(timer);
+    if (onAbort) {
+      run.controller.signal.removeEventListener('abort', onAbort);
+    }
   }
   failures.push(...(await finish()));
   result.ran = operationsOfWorkflows(registered);

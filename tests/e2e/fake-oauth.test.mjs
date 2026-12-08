@@ -131,6 +131,32 @@ describe('OAuth grants', () => {
     expect(res.body).toEqual({ object: 'list', has_more: false, data: [] });
   });
 
+  it('preserves trailing zeros in whole seconds on second-precision timestamps', async () => {
+    const { account, call } = setup({
+      oauthGrants: [
+        {
+          id: OLD,
+          scopes: ['emails:send'],
+          created_at: '2026-01-15T10:00:10Z',
+        },
+        {
+          id: NEW,
+          scopes: ['emails:send'],
+          created_at: '2026-01-15T10:00:20.250Z',
+        },
+      ],
+    });
+    // Set a dotless ISO directly on the stored grant so seedTime() doesn't
+    // normalize it to .000Z before listedTime() runs.
+    account.store.collection('/oauth/grants').get(OLD).created_at =
+      '2026-01-15T10:00:10Z';
+    const res = await call('GET', '/oauth/grants');
+    expect(res.body.data.map((g) => g.created_at)).toEqual([
+      '2026-01-15 10:00:20.25+00',
+      '2026-01-15 10:00:10+00',
+    ]);
+  });
+
   it('revokes a grant, which stays listed as revoked; again is a 404', async () => {
     const { fake, account, call } = setup({ oauthGrants: grants });
     account.clock.advance(MINUTE);

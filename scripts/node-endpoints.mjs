@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // A static scan of the node's TypeScript sources for the Resend API
-// endpoints they call. It reads nodes/**/*.ts as text (no build) and never
-// contacts anything.
+// endpoints they call. It reads nodes/**/*.ts and credentials/**/*.ts as
+// text (no build) and never contacts anything.
 //
 //   node scripts/node-endpoints.mjs      prints "METHOD /path  (file)" lines
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -195,13 +195,13 @@ function resolveExpr(expr, ctx, env = {}, depth = 0) {
     ];
     if (decls.length !== 1) return undefined;
     const [decl] = decls;
-    if (decl[1] !== 'const') {
-      const assigns = ctx.src.match(
-        new RegExp(`(?<![\\w.])${text}\\s*=(?![=>])`, 'g'),
-      );
-      if (assigns.length > 1) return undefined;
-    }
     const from = decl.index + decl[0].length;
+    if (decl[1] !== 'const') {
+      const outside = ctx.src.slice(0, decl.index) + ctx.src.slice(from);
+      if (new RegExp(`(?<![\\w.])${text}\\s*[+\\-]?=(?![=>])`).test(outside)) {
+        return undefined;
+      }
+    }
     const end = topLevelIndex(ctx.src, ';', from);
     return resolveExpr(ctx.src.slice(from, end), ctx, env, depth + 1);
   }
@@ -304,7 +304,33 @@ function fromLiteralUrls(ctx) {
 }
 
 /**
- * Scans `nodes/**\/*.ts` under `root`. Returns `{ endpoints, unresolved }`:
+ * OAuth2 credentials extending n8n's `oAuth2Api` against Resend's server URL:
+ * n8n's built-in OAuth2 machinery exchanges and refreshes tokens at
+ * `POST /oauth/token`.
+ */
+function fromOAuthCredentials(base) {
+  const dir = join(base, 'credentials');
+  if (!existsSync(dir)) return [];
+  const found = [];
+  for (const abs of [...tsFiles(dir)].sort()) {
+    const src = readFileSync(abs, 'utf8');
+    if (
+      /extends\s*=\s*\[[^\]]*['"]oAuth2Api['"]/.test(src) &&
+      /(?:https:\/\/api\.resend\.com|RESEND_API_BASE)/.test(src)
+    ) {
+      found.push({
+        method: 'POST',
+        path: '/oauth/token',
+        file: relative(base, abs),
+      });
+    }
+  }
+  return found;
+}
+
+/**
+ * Scans `nodes/**\/*.ts` (and `credentials/**\/*.ts` for OAuth2 token
+ * endpoints) under `root`. Returns `{ endpoints, unresolved }`:
  * `endpoints` is `Array<{ method, path, file }>`, de-duplicated (`file` is
  * the first file, relative to `root`, that calls it; `${...}` in a path
  * becomes `{}`); `unresolved` is `Array<{ file, line, call }>`, the calls to
@@ -327,6 +353,10 @@ export function scanNodeEndpoints(root = '.') {
       const key = `${method} ${path}`;
       if (!seen.has(key)) seen.set(key, { method, path, file });
     }
+  }
+  for (const entry of fromOAuthCredentials(base)) {
+    const key = `${entry.method} ${entry.path}`;
+    if (!seen.has(key)) seen.set(key, entry);
   }
   return { endpoints: [...seen.values()], unresolved };
 }
