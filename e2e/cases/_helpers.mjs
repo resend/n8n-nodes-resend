@@ -24,9 +24,14 @@ export const PIXEL =
 /** A resource locator in `id` mode, the way the node's id fields take it. */
 export const rl = (value) => ({ __rl: true, mode: 'id', value });
 
-/** An expression reading `path` from the first output item of `step`. */
+/**
+ * An expression reading `path` from the first output item of `step`. The
+ * name goes in as a JSON string, with `}}` escaped as `\}}` (n8n ends an
+ * expression at the first unescaped `}}`, even inside a string), so any
+ * step name works: `Bob's step` too. `path` is written as it is.
+ */
 export const ref = (step, path = 'id') =>
-  `={{ $('${step}').first().json.${path} }}`;
+  `={{ $(${JSON.stringify(step).replaceAll('}}', '\\}}')}).first().json.${path} }}`;
 
 /**
  * An input item's `$binary` value holding `text` as a file in the binary

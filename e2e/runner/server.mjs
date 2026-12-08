@@ -11,6 +11,7 @@ import {
   waitForOutbox,
 } from './executions.mjs';
 import { isAssertion, match } from './expect.mjs';
+import { untilAborted } from './n8n.mjs';
 import { CASE_WORKFLOW_PREFIX, WORKFLOW_SETTINGS } from './workflow.mjs';
 
 /**
@@ -30,6 +31,15 @@ import { CASE_WORKFLOW_PREFIX, WORKFLOW_SETTINGS } from './workflow.mjs';
 const NAME_MAX = 128;
 const PUBLISH_TIMEOUT_MS = 10000;
 const EXECUTION_TIMEOUT_MS = 10000;
+/**
+ * How long a server case's `run(t)` may take: its own waits (publishing,
+ * executions) give up after 10 s each, and the slowest case takes about 4 s.
+ */
+const SERVER_CASE_TIMEOUT_MS = 30000;
+/** How long the runner waits for a stopped case's `run(t)` to end. */
+const STOP_GRACE_MS = 5000;
+/** How long `finish()` waits for workflow registrations still under way. */
+const FINISH_TIMEOUT_MS = 10000;
 /** Svix's tolerance is 5 minutes; this is past it. */
 const STALE_SECONDS = 10 * 60;
 /** Statuses `Response` can't carry a body with. */
@@ -50,6 +60,20 @@ export class ServerFailure extends Error {
     super(message);
     this.name = 'ServerFailure';
     if (diff) this.diff = diff;
+  }
+}
+
+/**
+ * What a `t.*` call throws once its case was stopped: it ran out of time,
+ * it ended, or the run is stopping. `cause` is the stop's reason.
+ */
+export class CaseStopped extends Error {
+  constructor(what, reason) {
+    super(
+      `${what}: the case was stopped (${reason?.message ?? String(reason)})`,
+      { cause: reason },
+    );
+    this.name = 'CaseStopped';
   }
 }
 
@@ -123,8 +147,9 @@ const tamperSignature = (signature) => {
 
 /**
  * The ServerTest for one case, and `finish()`, which the runner awaits
- * after `run(t)`: it waits for workflow registrations still under way and
- * returns, as failures, the ones that failed unseen.
+ * after `run(t)`: it waits up to `finishTimeoutMs` for workflow
+ * registrations still under way and returns, as failures, the ones that
+ * failed unseen, that the case's stop cut short, or that are still going.
  *
  * `rest` is the runner's n8n REST client (n8n.mjs); `nodeKey` the key n8n
  * credentials hold, `callKey` the key `t.call` uses (registered with step
@@ -133,6 +158,11 @@ const tamperSignature = (signature) => {
  * `activate()` and `deactivate()` wait for n8n's outbox; `waitTracker`
  * whether the preload shortened n8n's poll for waiting executions
  * (`waitTrackerStatus` in n8n.mjs).
+ *
+ * `signal` is the case's: once it aborts, every `t.*` call that waits or
+ * calls out (all but `t.check`, `t.expect` and `t.waitPollMs`) fails with a
+ * `CaseStopped`, those under way too, and the calls to n8n under way are
+ * aborted. So a case that runs on past its stop ends at its next call.
  */
 export function createServerTest({
   fake,
@@ -148,9 +178,13 @@ export function createServerTest({
   workflowIdBase,
   signal,
   publishTimeoutMs = PUBLISH_TIMEOUT_MS,
+  finishTimeoutMs = FINISH_TIMEOUT_MS,
   waitTracker,
 }) {
-  /** `{ id, versionId, active, ready, awaited }` per registered workflow. */
+  /**
+   * `{ id, versionId, active, ready, state, error, awaited }` per
+   * registered workflow; `state` is `pending`, `registered` or `failed`.
+   */
   const workflows = [];
   /** Every workflow definition `t.workflow()` took, for coverage. */
   const registered = [];
@@ -158,34 +192,56 @@ export function createServerTest({
   const cursors = new Map();
   let credentials = 0;
 
-  const ready = async (entry) => {
+  /** Throws a CaseStopped, naming the call, once the case is stopped. */
+  const live = (what) => {
+    if (signal?.aborted) throw new CaseStopped(what, signal.reason);
+  };
+  /** Rejects with the stop's reason once the case is stopped. */
+  const stopping = untilAborted(new Promise(() => {}), signal);
+  stopping.catch(() => {});
+  /** `promise`, unless the case is stopped first: then a CaseStopped. */
+  const orStop = (what, promise) =>
+    Promise.race([promise, stopping]).catch((error) => {
+      live(what);
+      throw error;
+    });
+
+  const ready = async (entry, what) => {
     entry.awaited = true;
-    await entry.ready;
+    await orStop(what, entry.ready);
   };
 
   /** Activates or deactivates `entry` and waits until n8n has done it. */
   async function publish(entry, action) {
+    const what = `t.${action}`;
+    live(what);
     const mark = outboxMark({ userFolder, workflowId: entry.id });
     try {
-      if (action === 'activate') {
-        await rest.activateWorkflow(entry.id, entry.versionId);
-      } else {
-        await rest.deactivateWorkflow(entry.id);
-      }
+      await orStop(
+        what,
+        action === 'activate'
+          ? rest.activateWorkflow(entry.id, entry.versionId, { signal })
+          : rest.deactivateWorkflow(entry.id, { signal }),
+      );
     } catch (error) {
+      if (error instanceof CaseStopped) throw error;
       throw new ServerFailure(
         `n8n could not ${action} workflow ${entry.id}: ${error.message}`,
       );
     }
     // n8n answers before its triggers are on (or off): the publication
     // outbox says when they are.
-    const row = await waitForOutbox({
-      userFolder,
-      workflowId: entry.id,
-      mark,
-      timeoutMs: publishTimeoutMs,
-      signal,
-    });
+    const row = await orStop(
+      what,
+      waitForOutbox({
+        userFolder,
+        workflowId: entry.id,
+        mark,
+        timeoutMs: publishTimeoutMs,
+        signal,
+      }),
+    );
+    live(what);
     if (row === undefined) {
       throw new ServerFailure(
         `n8n did not finish ${action === 'activate' ? 'activating' : 'deactivating'} workflow ${entry.id} within ${publishTimeoutMs / 1000} s`,
@@ -226,6 +282,7 @@ export function createServerTest({
      * node, say): see `refuseTaskRunnerNodes`.
      */
     workflow(wf) {
+      live('t.workflow');
       refuseTaskRunnerNodes(wf);
       const n = workflows.length + 1;
       const id = wf.id ?? `${workflowIdBase}w${String(n).padStart(3, '0')}`;
@@ -239,17 +296,31 @@ export function createServerTest({
         pinData: wf.pinData ?? {},
         active: false,
       };
-      const entry = { id, active: false, awaited: false };
+      const entry = { id, active: false, awaited: false, state: 'pending' };
       entry.ready = (async () => {
-        const created = await rest.createWorkflow(body);
+        const created = await orStop(
+          't.workflow',
+          rest.createWorkflow(body, { signal }),
+        );
         entry.versionId = created.versionId;
         if (staticData) {
-          const saved = await rest.saveStaticData(body, staticData);
+          const saved = await orStop(
+            't.workflow',
+            rest.saveStaticData(body, staticData, { signal }),
+          );
           entry.versionId = saved.versionId ?? entry.versionId;
         }
       })();
       // Seen by activate() or finish(), never unhandled.
-      entry.ready.catch(() => {});
+      entry.ready.then(
+        () => {
+          entry.state = 'registered';
+        },
+        (error) => {
+          entry.state = 'failed';
+          entry.error = error;
+        },
+      );
       workflows.push(entry);
       registered.push(wf);
       return id;
@@ -261,20 +332,28 @@ export function createServerTest({
      * as a node's `credentials` entry names it.
      */
     async credential(type, data) {
+      live('t.credential');
       const kind = type ?? 'resendApi';
       const name = `e2e ${slug} ${kind} ${++credentials}`;
-      const created = await rest.createCredential({
-        name,
-        type: kind,
-        data: data ?? (kind === 'resendApi' ? { apiKey: nodeKey } : {}),
-      });
+      const created = await orStop(
+        't.credential',
+        rest.createCredential(
+          {
+            name,
+            type: kind,
+            data: data ?? (kind === 'resendApi' ? { apiKey: nodeKey } : {}),
+          },
+          { signal },
+        ),
+      );
       return { id: created.id, name };
     },
 
     /** Publishes every registered workflow not on yet; resolves once on. */
     async activate() {
+      live('t.activate');
       for (const entry of workflows) {
-        await ready(entry);
+        await ready(entry, 't.activate');
         if (entry.active) continue;
         await publish(entry, 'activate');
         entry.active = true;
@@ -283,6 +362,7 @@ export function createServerTest({
 
     /** Unpublishes every workflow `activate()` turned on; resolves once off. */
     async deactivate() {
+      live('t.deactivate');
       for (const entry of workflows) {
         if (!entry.active) continue;
         await publish(entry, 'deactivate');
@@ -300,6 +380,7 @@ export function createServerTest({
      * `Response`.
      */
     async postSigned(path, { type, data = {}, secret, tamper } = {}) {
+      live('t.postSigned');
       if (typeof type !== 'string') {
         throw new TypeError('postSigned needs { type }');
       }
@@ -325,16 +406,20 @@ export function createServerTest({
         tamper === 'body'
           ? JSON.stringify({ ...payload, data: { ...data, tampered: true } })
           : body;
-      const res = await sendLoopback(target, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          'svix-id': id,
-          'svix-timestamp': String(timestamp),
-          'svix-signature': signature,
-        },
-        body: sent,
-      });
+      const res = await orStop(
+        't.postSigned',
+        sendLoopback(target, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'svix-id': id,
+            'svix-timestamp': String(timestamp),
+            'svix-signature': signature,
+          },
+          body: sent,
+          signal,
+        }),
+      );
       return toResponse(res);
     },
 
@@ -347,16 +432,21 @@ export function createServerTest({
       workflowId,
       { timeoutMs = EXECUTION_TIMEOUT_MS } = {},
     ) {
+      live('t.waitForExecution');
       const afterId = cursors.get(workflowId) ?? 0;
-      const execution = await nextExecution({
-        userFolder,
-        n8nDir,
-        workflowId,
-        afterId,
-        timeoutMs,
-        signal,
-      });
+      const execution = await orStop(
+        't.waitForExecution',
+        nextExecution({
+          userFolder,
+          n8nDir,
+          workflowId,
+          afterId,
+          timeoutMs,
+          signal,
+        }),
+      );
       if (!execution) {
+        live('t.waitForExecution');
         throw new ServerFailure(
           `no execution of workflow ${workflowId}${afterId ? ` after #${afterId}` : ''} finished within ${timeoutMs} ms`,
         );
@@ -367,6 +457,7 @@ export function createServerTest({
 
     /** Every execution of `workflowId` so far: `{ id, status, finished }`. */
     async executions(workflowId) {
+      live('t.executions');
       return listExecutions({ userFolder, workflowId });
     },
 
@@ -385,6 +476,7 @@ export function createServerTest({
 
     /** The account's emails, settled to its clock (copies). */
     sentEmails() {
+      live('t.sentEmails');
       fake.settle(account);
       return account.outbox.map((email) => structuredClone(email));
     },
@@ -396,6 +488,7 @@ export function createServerTest({
      * throws without a connection. Resolves with the `Response`.
      */
     async open(url, { userAgent, method, form } = {}) {
+      live('t.open');
       const target = loopbackTarget(url);
       if (!target) {
         throw new TypeError(`open() reaches loopback URLs only, not ${url}`);
@@ -407,11 +500,15 @@ export function createServerTest({
         body = new URLSearchParams(form).toString();
         headers['content-type'] = 'application/x-www-form-urlencoded';
       }
-      const res = await sendLoopback(target, {
-        method: method ?? (form === undefined ? 'GET' : 'POST'),
-        headers,
-        body,
-      });
+      const res = await orStop(
+        't.open',
+        sendLoopback(target, {
+          method: method ?? (form === undefined ? 'GET' : 'POST'),
+          headers,
+          body,
+          signal,
+        }),
+      );
       return toResponse(res);
     },
 
@@ -420,17 +517,23 @@ export function createServerTest({
      * the node): `{ status, body, headers }`.
      */
     async call(method, path, body) {
-      const res = await fake.handle({
-        method,
-        url: path,
-        headers: {
-          authorization: `Bearer ${callKey}`,
-          'user-agent': 'e2e server case',
-          ...(body === undefined ? {} : { 'content-type': 'application/json' }),
-        },
-        body:
-          body === undefined ? undefined : Buffer.from(JSON.stringify(body)),
-      });
+      live('t.call');
+      const res = await orStop(
+        't.call',
+        fake.handle({
+          method,
+          url: path,
+          headers: {
+            authorization: `Bearer ${callKey}`,
+            'user-agent': 'e2e server case',
+            ...(body === undefined
+              ? {}
+              : { 'content-type': 'application/json' }),
+          },
+          body:
+            body === undefined ? undefined : Buffer.from(JSON.stringify(body)),
+        }),
+      );
       return { status: res.status, body: res.body, headers: res.headers };
     },
 
@@ -447,30 +550,138 @@ export function createServerTest({
 
     /** Settles the account to its clock (fake.settle). */
     settle() {
+      live('t.settle');
       fake.settle(account);
     },
 
     /** Resolves once the account's webhook deliveries are done. */
-    whenDelivered() {
-      return fake.whenDelivered(account);
+    async whenDelivered() {
+      live('t.whenDelivered');
+      await orStop('t.whenDelivered', fake.whenDelivered(account));
     },
   };
 
   async function finish() {
+    const pending = workflows.filter((entry) => entry.state === 'pending');
+    if (pending.length > 0) {
+      let timer;
+      await Promise.race([
+        Promise.allSettled(pending.map((entry) => entry.ready)),
+        new Promise((resolve) => {
+          timer = setTimeout(resolve, finishTimeoutMs);
+        }),
+      ]);
+      clearTimeout(timer);
+    }
     const failures = [];
     for (const entry of workflows) {
-      try {
-        await entry.ready;
-      } catch (error) {
-        if (entry.awaited) continue;
-        failures.push({
-          kind: 'case-error',
-          message: `n8n rejected workflow ${entry.id}: ${error.message}`,
-        });
+      let message;
+      if (entry.state === 'pending') {
+        message = `n8n was still registering workflow ${entry.id} ${finishTimeoutMs / 1000} s after run() ended`;
+      } else if (entry.error instanceof CaseStopped) {
+        // Whether or not activate() waited for it: the case only saw the stop.
+        message = `n8n had not registered workflow ${entry.id} when the case was stopped`;
+      } else if (entry.state === 'failed' && !entry.awaited) {
+        message = `n8n rejected workflow ${entry.id}: ${entry.error.message}`;
       }
+      if (message) failures.push({ kind: 'case-error', message });
     }
     return failures;
   }
 
   return { test: t, finish, registered };
+}
+
+const TIMED_OUT = Symbol('timed out');
+const ABORTED = Symbol('aborted');
+
+/**
+ * What `promise` resolves to; `TIMED_OUT` once `ms` pass first, `ABORTED`
+ * once `signal` aborts first.
+ */
+async function firstOf(promise, ms, signal) {
+  let timer;
+  let onAbort;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise((resolve) => {
+        timer = setTimeout(resolve, ms, TIMED_OUT);
+      }),
+      new Promise((resolve) => {
+        if (!signal) return;
+        onAbort = () => resolve(ABORTED);
+        if (signal.aborted) onAbort();
+        else signal.addEventListener('abort', onAbort, { once: true });
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+    if (onAbort) signal.removeEventListener('abort', onAbort);
+  }
+}
+
+/**
+ * Runs server case `c`: its `run(t)` with a ServerTest made from `options`
+ * (`createServerTest`'s), for at most `timeoutMs`, then `finish()`.
+ *
+ * The case's ServerTest gets a signal of the case's own, which aborts when
+ * `signal` (the run's) does, when the case runs out of time, and when it
+ * ends: every `t.*` call that waits or calls out then fails, those under
+ * way too. So a case that runs on past its time stops at its next call;
+ * the runner waits up to `graceMs` for its `run(t)` to end, then for
+ * `finish()`, which gives up on what it still waits for after
+ * `finishTimeoutMs`. Nothing the case started is left going.
+ *
+ * Resolves with `{ outcome, error, failures, registered }`: `outcome` is
+ * `returned`, `threw` (with `error`), `timed-out` or `aborted` (the run's
+ * signal; then at once, without `finish()`); `failures` are the timeout's
+ * and `finish()`'s.
+ */
+export async function runServerCase(
+  c,
+  {
+    signal,
+    timeoutMs = SERVER_CASE_TIMEOUT_MS,
+    graceMs = STOP_GRACE_MS,
+    ...options
+  },
+) {
+  const stop = new AbortController();
+  const { test, finish, registered } = createServerTest({
+    ...options,
+    signal: signal ? AbortSignal.any([signal, stop.signal]) : stop.signal,
+  });
+  const aborted = { outcome: 'aborted', failures: [], registered };
+  // Settles once run(t) does; never rejects.
+  const running = (async () => c.run(test))().then(
+    () => ({ outcome: 'returned' }),
+    (error) => ({ outcome: 'threw', error }),
+  );
+  try {
+    const ended = await firstOf(running, timeoutMs, signal);
+    if (ended === ABORTED) return aborted;
+    if (ended !== TIMED_OUT) {
+      return { ...ended, failures: await finish(), registered };
+    }
+    const limit = `run() did not finish within ${timeoutMs / 1000} s`;
+    stop.abort(new Error(limit));
+    const settled = await firstOf(running, graceMs, signal);
+    if (settled === ABORTED) return aborted;
+    const failures = [
+      {
+        kind: 'case-error',
+        message:
+          settled === TIMED_OUT
+            ? `${limit}, and was still running ${graceMs / 1000} s after the runner stopped it`
+            : limit,
+      },
+    ];
+    failures.push(...(await finish()));
+    return { outcome: 'timed-out', failures, registered };
+  } finally {
+    // What the case left under way (a call it didn't wait for, a
+    // registration finish() gave up on) ends with it.
+    stop.abort(new Error('the case has ended'));
+  }
 }

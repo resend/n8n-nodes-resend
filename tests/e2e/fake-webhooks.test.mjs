@@ -120,6 +120,19 @@ describe('loopbackTarget', () => {
       expect(loopbackTarget(endpoint), endpoint).toBeUndefined();
     }
   });
+
+  it('keeps an explicit port 0, and takes the default only when there is no port', () => {
+    for (const endpoint of [
+      'http://127.0.0.1:0/hook',
+      'https://localhost:0/hook',
+      'http://[::1]:0/hook',
+    ]) {
+      expect(loopbackTarget(endpoint), endpoint).toMatchObject({ port: 0 });
+    }
+    // The URL parser drops a default port that is written out.
+    expect(loopbackTarget('http://127.0.0.1:80/hook').port).toBe(80);
+    expect(loopbackTarget('https://localhost/hook').port).toBe(443);
+  });
 });
 
 describe('webhooks CRUD', () => {
@@ -589,6 +602,39 @@ describe('delivery', () => {
       ]);
     }
     expect(fake.violations).toEqual([]);
+  });
+
+  it('fails a delivery to port 0 as a refused connection, without connecting to the default port', async () => {
+    const { fake, account, create, send, events, attempts } = setup();
+    const hooks = [];
+    for (const endpoint of [
+      'http://127.0.0.1:0/hook',
+      'http://localhost:0/hook',
+      'https://[::1]:0/hook',
+    ]) {
+      hooks.push(await create(endpoint));
+    }
+    const watch = watchNetwork();
+    try {
+      await send();
+      await fake.whenDelivered(account);
+    } finally {
+      watch.restore();
+    }
+    // Not 127.0.0.1:80 or [::1]:443: no connection at all.
+    expect(watch.connects).toEqual([]);
+    for (const hook of hooks) {
+      const [event] = await events(hook.id);
+      expect(event.status).toBe('attempting');
+      expect(await attempts(hook.id, event.id)).toEqual([
+        {
+          id: expect.stringMatching(ATTEMPT_ID),
+          http_status_code: 0,
+          response: 'fake: ECONNREFUSED',
+          sent_at: at(0),
+        },
+      ]);
+    }
   });
 
   it('answers a send before the endpoint answers, and whenDelivered waits for it', async () => {

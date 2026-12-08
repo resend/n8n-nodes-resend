@@ -9,8 +9,9 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { Workflow } from 'n8n-workflow';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { exactly } from '../../e2e/cases/_helpers.mjs';
+import { exactly, ref } from '../../e2e/cases/_helpers.mjs';
 import { readable } from '../../e2e/cases/transport/_common.mjs';
 import htmlError from '../../e2e/cases/transport/html-error.mjs';
 import { createFake } from '../../e2e/fake/engine.mjs';
@@ -737,6 +738,54 @@ describe('step settings', () => {
       'step "Wait": a clock step takes only name and clock, not continueOnFail, keyPermission',
     );
   });
+
+  it("takes the clock steps the fake's clock control takes, in order from the account clock's start", async () => {
+    const clocks = (name, ...moves) => ({
+      name,
+      steps: moves.map((clock, i) => ({ name: `Clock ${i + 1}`, clock })),
+    });
+    const errors = await errorsOf({
+      'good.mjs': clocks(
+        'good',
+        { advance: '2m' },
+        { advance: 120000 },
+        { advance: '1.5h' },
+        { set: '2026-03-01T00:00:00.000Z' },
+        { advance: 0 },
+      ),
+      'null.mjs': clocks('null', { advance: null }),
+      'negative.mjs': clocks('negative', { advance: -1 }),
+      'words.mjs': clocks('words', { advance: 'tomorrow' }),
+      'days.mjs': clocks('days', { advance: '2d' }),
+      'infinite.mjs':
+        "{ name: 'infinite', steps: [{ name: 'Clock 1', clock: { advance: Infinity } }] }",
+      'bad-set.mjs': clocks('bad set', { set: 'not a date' }),
+      'too-far.mjs': clocks('too far', { advance: 9e15 }),
+      'past-last.mjs': clocks(
+        'past last',
+        { set: '+275760-09-13T00:00:00.000Z' },
+        { advance: 1 },
+      ),
+    });
+    expect(errors['good.mjs']).toBeUndefined();
+    const duration = (shown) =>
+      `step "Clock 1": Invalid duration ${shown}: use milliseconds or a string like 250ms, 3s, 2m or 1h`;
+    expect(errors['null.mjs']).toBe(duration('null'));
+    expect(errors['negative.mjs']).toBe(duration('-1'));
+    expect(errors['words.mjs']).toBe(duration('"tomorrow"'));
+    expect(errors['days.mjs']).toBe(duration('"2d"'));
+    expect(errors['infinite.mjs']).toBe(duration('Infinity'));
+    expect(errors['bad-set.mjs']).toBe(
+      'step "Clock 1": Invalid clock time not a date',
+    );
+    expect(errors['too-far.mjs']).toMatch(
+      /^step "Clock 1": Cannot advance the clock by 9000000000000000 ms from 2026-01-15T10:00:00\.000Z: /,
+    );
+    // The step before moved the clock to the last date a JS Date holds.
+    expect(errors['past-last.mjs']).toMatch(
+      /^step "Clock 2": Cannot advance the clock by 1 ms from \+275760-09-13T00:00:00\.000Z: /,
+    );
+  });
 });
 
 describe('expect.execution', () => {
@@ -835,6 +884,94 @@ describe('expect.execution', () => {
 });
 
 describe('case helpers', () => {
+  /**
+   * What n8n's own expression engine (n8n-workflow's, which runs a node's
+   * parameters) makes of `expression` in the node after step `step`, whose
+   * one output item is `json`.
+   */
+  function evaluateAfter(step, json, expression) {
+    const type = { name: 'e2e.step', properties: [], inputs: ['main'] };
+    const nodeTypes = {
+      getByName: () => ({ description: type }),
+      getByNameAndVersion: () => ({
+        description: { ...type, outputs: ['main'] },
+      }),
+      getKnownTypes: () => ({}),
+    };
+    const next = 'e2e next step';
+    const workflow = new Workflow({
+      id: 'e2e',
+      nodes: [step, next].map((name, i) => ({
+        id: String(i),
+        name,
+        type: 'e2e.step',
+        typeVersion: 1,
+        position: [i * 220, 0],
+        parameters: {},
+      })),
+      connections: {
+        [step]: { main: [[{ node: next, type: 'main', index: 0 }]] },
+      },
+      active: false,
+      nodeTypes,
+    });
+    const run = {
+      startTime: 0,
+      executionTime: 0,
+      executionIndex: 0,
+      source: [],
+    };
+    const runExecutionData = {
+      resultData: {
+        runData: { [step]: [{ ...run, data: { main: [[{ json }]] } }] },
+      },
+    };
+    return workflow.expression.getParameterValue(
+      expression,
+      runExecutionData,
+      0,
+      0,
+      next,
+      [{ json: {} }],
+      'manual',
+      {},
+    );
+  }
+
+  it("ref reads an earlier step's output in n8n, whatever the step's name holds", () => {
+    for (const step of [
+      'Create topic',
+      "Bob's step",
+      'say "hi"',
+      'back\\slash',
+      'a }} b',
+      'a \\}} b',
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: a name that looks like a template
+      '${x}',
+      'line\nbreak',
+    ]) {
+      const json = { id: `id of ${step}`, domain_id: `domain of ${step}` };
+      expect(evaluateAfter(step, json, ref(step)), step).toBe(json.id);
+      expect(evaluateAfter(step, json, ref(step, 'domain_id')), step).toBe(
+        json.domain_id,
+      );
+    }
+  });
+
+  it("ref reads every real case's steps in n8n", async () => {
+    const results = await loadCases(
+      join(import.meta.dirname, '../../e2e/cases'),
+      { description },
+    );
+    const names = results.flatMap(
+      (r) => r.case?.steps?.map((s) => s.name) ?? [],
+    );
+    expect(names.length).toBeGreaterThan(100);
+    for (const step of names) {
+      expect(evaluateAfter(step, { id: 'x' }, ref(step)), step).toBe('x');
+    }
+  });
+
   it('exactly matches a deeply equal value, with no extra keys', () => {
     const match = exactly({ a: 1, list: [{ b: 'x' }] });
     expect(match({ a: 1, list: [{ b: 'x' }] })).toBe(true);

@@ -398,6 +398,35 @@ describe('review fixes', () => {
     ).toThrow(/unknown keys delay, extra/);
   });
 
+  it('takes Infinity for times only: nth stays a finite count', async () => {
+    const fake = createFake({ spec });
+    const fault = (counts) => ({
+      match: 'GET /topics',
+      status: 500,
+      ...counts,
+    });
+    // No request is ever the Infinity-th: such a fault would never apply.
+    for (const nth of [Number.POSITIVE_INFINITY, 0, -1, 1.5, '2', Number.NaN]) {
+      expect(() => fake.createAccount({ faults: [fault({ nth })] })).toThrow(
+        /: nth must be a positive integer$/,
+      );
+    }
+    for (const times of [0, -1, 1.5, Number.NaN, Number.NEGATIVE_INFINITY]) {
+      expect(() => fake.createAccount({ faults: [fault({ times })] })).toThrow(
+        /: times must be a positive integer or Infinity$/,
+      );
+    }
+    const { call } = setup({
+      accountSetup: {
+        faults: [fault({ nth: 2, times: Number.POSITIVE_INFINITY })],
+      },
+    });
+    const statuses = [];
+    for (let i = 0; i < 4; i++)
+      statuses.push((await call('GET', '/topics')).status);
+    expect(statuses).toEqual([200, 500, 500, 500]);
+  });
+
   it('turns a bad fault pushed later into a handlerError naming it', async () => {
     const { fake, account, call } = setup();
     account.config.faults.push({ match: 'GET /nope', status: 500 });

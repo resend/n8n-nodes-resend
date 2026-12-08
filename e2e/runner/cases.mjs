@@ -1,6 +1,7 @@
 import { readdirSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { createClock, moveClock } from '../fake/clock.mjs';
 import { setupKeys } from '../fake/overrides/index.mjs';
 import { ENGINE_SETUP_KEYS } from '../fake/store.mjs';
 import { CASE_CALL_STEP, fromStepRefs } from './expect.mjs';
@@ -153,7 +154,12 @@ function retryProblems(step, label) {
 const noVersion = (version, versions) =>
   `the node has no version ${quote(version)}${versions.length ? ` (it has ${versions.join(', ')})` : ''}`;
 
-function validateStep(step, i, c, operationsAt, versions) {
+/**
+ * Problems with step `i` of case `c`. `clock` is the account clock as the
+ * case's clock steps before this one leave it (`createClock`, moved by
+ * each), which a clock step moves on.
+ */
+function validateStep(step, i, c, operationsAt, versions, clock) {
   const problems = [];
   const label =
     isObject(step) && typeof step.name === 'string'
@@ -177,6 +183,14 @@ function validateStep(step, i, c, operationsAt, versions) {
       (set !== undefined && advance === undefined && typeof set === 'string');
     if (!ok) {
       problems.push(`${label}: clock takes { advance } or { set: iso }`);
+    } else {
+      // The fake's own clock control, on a clock where the case's has to
+      // be: what it refuses, the run would.
+      try {
+        moveClock(clock, step.clock);
+      } catch (error) {
+        problems.push(`${label}: ${error.message}`);
+      }
     }
     const extra = Object.keys(step).filter(
       (key) => STEP_KEYS.has(key) && !CLOCK_STEP_KEYS.has(key),
@@ -500,8 +514,11 @@ export function validateCase(c, operationsAt, versions = []) {
     return problems;
   }
   const nodeNames = new Set([TRIGGER_NAME]);
+  // The account's clock starts where every fake account's does, and only
+  // the case's clock steps move it.
+  const clock = createClock();
   c.steps.forEach((step, i) => {
-    problems.push(...validateStep(step, i, c, operationsAt, versions));
+    problems.push(...validateStep(step, i, c, operationsAt, versions, clock));
     if (typeof step?.name !== 'string') return;
     const names = step.input
       ? [inputNodeName(step.name), step.name]

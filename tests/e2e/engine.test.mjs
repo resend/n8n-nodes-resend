@@ -47,6 +47,27 @@ describe('clock and errors', () => {
     expect(clock.now()).toBe(Date.parse(START) + 60_000);
   });
 
+  it('refuses a move that leaves the dates a JS Date holds, and keeps its time', () => {
+    const clock = createClock();
+    // 9e15 ms is past +275760-09-13, the last Date; twice 1e308 is Infinity.
+    for (const ms of [9e15, 1e308, 1e308, Number.MAX_VALUE]) {
+      expect(() => clock.advance(ms), String(ms)).toThrow(
+        new RegExp(
+          `^Cannot advance the clock by ${String(ms).replace('+', '\\+')} ms from 2026-01-15T10:00:00\\.000Z: `,
+        ),
+      );
+      expect(clock.iso()).toBe(START);
+    }
+    clock.set('+275760-09-13T00:00:00.000Z');
+    expect(clock.now()).toBe(8.64e15);
+    expect(() => clock.advance(1)).toThrow(/^Cannot advance the clock by 1 ms/);
+    clock.advance(0);
+    for (const iso of ['+275760-09-13T00:00:00.001Z', 'soon']) {
+      expect(() => clock.set(iso), iso).toThrow(`Invalid clock time ${iso}`);
+    }
+    expect(clock.iso()).toBe('+275760-09-13T00:00:00.000Z');
+  });
+
   it('builds Resend error bodies', () => {
     expect(fakeError(404, 'not_found', 'x')).toEqual({
       status: 404,

@@ -24,7 +24,7 @@ This guide is meant to be enough to add a case without reading the runner's code
 3. It starts the fake Resend API on 127.0.0.1. The fake is built from Resend's OpenAPI spec: `e2e/spec/resend.json`, a pinned copy, plus the corrections in `e2e/spec/overlay.json`. It checks every request and every answer against that spec.
 4. It starts n8n 2.50.8 on Node 24 with a new user folder, the built package installed as a community node, and the network guard `e2e/preload.mjs` loaded.
 5. For each case it makes a fake Resend account, filled from the case's `setup`, and gives each step its own API key (its own OAuth2 token in an `oAuth2` case). That is how the fake knows which step sent a request.
-6. It creates the credentials and each case's workflow through n8n's REST API, then runs the workflows through a dispatcher webhook (`POST /webhook/e2e-run`), `--concurrency` at a time.
+6. It creates the credentials and each case's workflow through n8n's REST API (a call n8n doesn't answer within 30 s fails), then runs the workflows through a dispatcher webhook (`POST /webhook/e2e-run`), `--concurrency` at a time.
 7. It reads each execution back from n8n's SQLite database. It checks the execution, and the requests the fake recorded for the case's account, against the case's `expect`.
 8. It writes `report.md` and `report.json` to `e2e/.runs/<run id>/` and stops n8n.
 
@@ -476,7 +476,7 @@ faults: [
 | `body` | The body to answer with. Without one, a status below 400 answers with an empty body, and a 4xx or 5xx answers Resend's error for that status: 400 `validation_error`, 401 `missing_api_key`, 403 `validation_error`, 404 `not_found`, 409 `invalid_idempotent_request`, 422 `validation_error`, 429 `rate_limit_exceeded`, each with the message `Injected fault (<match> <status>)` (or `Injected fault (<match> <status> delay <n>ms)` when `delayMs` is set); 500 `application_error` with `An unexpected error occurred.`; 503 `service_unavailable` with `API is temporarily unavailable`. Any other 5xx uses the 500 name and message, and any other 4xx uses the 400 name and message (keeping the fault's status code). |
 | `headers` | Headers to add to the answer, such as `{ 'retry-after': '1' }`. |
 | `delayMs` | Holds the answer back this long. Without `status` and `body`, the request then goes through to the fake as usual. |
-| `nth`, `times` | The fault applies from the `nth` matching request (default 1), `times` times (default 1, `Infinity` for every one after). Each fault counts its own matching requests. When two faults apply, the first one listed wins. |
+| `nth`, `times` | The fault applies from the `nth` matching request (default 1), `times` times (default 1, `Infinity` for every one after). Both are whole numbers from 1; only `times` can be `Infinity`. Each fault counts its own matching requests. When two faults apply, the first one listed wins. |
 
 A fault comes after authentication and request checks, so a request that breaks the spec gets the fake's 422, not the fault. After a 401, n8n sends the request once more with the credential refreshed, so a fault that should answer a step's request with 401 needs `times: 2` (`REQUESTS_PER_401` in `transport/_common.mjs`). The node shows Resend's error name and status as the error message (`Missing Api Key (401)`, `Validation Error (422)`, `Application Error (500)`) and Resend's message as the description:
 
@@ -561,7 +561,7 @@ params: {
 The helpers in `e2e/cases/_helpers.mjs`:
 
 - `rl(value)` is a resource locator in ID mode, `{ __rl: true, mode: 'id', value }`, the way the node's ID fields take one.
-- `ref(step, path = 'id')` is the expression `={{ $('<step>').first().json.<path> }}`: a value from an earlier step's first output item. For another item, write the expression yourself: `rl("={{ $('List topics').all()[1].json.id }}")`.
+- `ref(step, path = 'id')` is the expression `={{ $("<step>").first().json.<path> }}`: a value from an earlier step's first output item. The step name goes in as a JSON string, with `}}` escaped, so any name works; `path` goes in as it is. For another item, write the expression yourself: `rl("={{ $('List topics').all()[1].json.id }}")`.
 - `MISSING_ID` is a UUID no fake account has, for not-found cases.
 
 #### Input items and binary data
@@ -629,7 +629,7 @@ expect: {
 },
 ```
 
-`advance` takes milliseconds or a string: `'250ms'`, `'3s'`, `'2m'`, `'1h'` (no days: use `'24h'`). `set` takes an ISO time. The step outputs `{ now }`. Once the clock has moved, the fake plays what the time passed: scheduled emails and broadcasts go out, imports and domain checks end, automation runs step on, and webhook events go out. A clock step is an HTTP Request node, not a request to the Resend API: it isn't in `expect.requests` and it doesn't count toward coverage.
+`advance` takes milliseconds or a string: `'250ms'`, `'3s'`, `'2m'`, `'1h'` (no days: use `'24h'`). `set` takes an ISO time. The clock stays within the times a JS Date holds, up to `+275760-09-13T00:00:00.000Z`. A clock step the fake would refuse (a bad duration or time, or a move past that) is a case error when the cases load, before anything runs. The step outputs `{ now }`. Once the clock has moved, the fake plays what the time passed: scheduled emails and broadcasts go out, imports and domain checks end, automation runs step on, and webhook events go out. A clock step is an HTTP Request node, not a request to the Resend API: it isn't in `expect.requests` and it doesn't count toward coverage.
 
 #### Step keys in use
 
@@ -1031,7 +1031,7 @@ A server case has `kind: 'server'` and `async run(t)` instead of `steps`. `t` is
 | `t.id` | A name unique in the run (`e2e-c<n>`), for webhook paths. |
 | `t.expect(actual, expected)` | The matcher itself: the list of differences, empty when it matches. |
 
-`run(t)` must finish within 30 s, or the case is a case error: `run() did not finish within 30 s`. A failed `t.check`, a failed `node:assert` assertion or a ServerTest wait that runs out fails the case with kind `server`; any other error thrown is a case error. A server case can't have `credential`, `steps`, `nodeVersion`, `expect.steps`, `expect.execution` or `fromStep`: check what n8n did inside `run(t)`.
+`run(t)` must finish within 30 s, or the case is a case error: `run() did not finish within 30 s`. The runner then stops the case: every `t.*` call that waits or calls out (all but `t.check`, `t.expect` and `t.waitPollMs`) fails, those under way too, and the calls to n8n under way are aborted, so a case that runs on ends at its next call. The runner waits up to 5 s more for `run(t)` to end (or adds `, and was still running 5 s after the runner stopped it`), and each workflow n8n hadn't registered by the stop is a case error too. Once `run(t)` ends, the runner waits up to 10 s for workflow registrations still under way; one still going after that is a case error. A failed `t.check`, a failed `node:assert` assertion or a ServerTest wait that runs out fails the case with kind `server`; any other error thrown is a case error. A server case can't have `credential`, `steps`, `nodeVersion`, `expect.steps`, `expect.execution` or `fromStep`: check what n8n did inside `run(t)`.
 
 When checking a step or execution error returned by `t.waitForExecution`, check `httpCode` (not `statusCode`, which is only in workflow cases' `expect.steps[x].error` view and would be `undefined` here):
 

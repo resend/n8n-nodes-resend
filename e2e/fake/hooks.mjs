@@ -87,9 +87,7 @@ export const rateHeaders = (rate) => ({
 });
 
 const isCount = (value) =>
-  value === undefined ||
-  value === Number.POSITIVE_INFINITY ||
-  (Number.isInteger(value) && value > 0);
+  value === undefined || (Number.isInteger(value) && value > 0);
 
 const FAULT_KEYS = new Set([
   'match',
@@ -103,8 +101,9 @@ const FAULT_KEYS = new Set([
 
 /**
  * Throws, naming the fault, unless it is an object with only known fault
- * keys, its `match` is a RegExp or the key of a route in `routes`, and
- * `nth`/`times` are positive counts.
+ * keys, its `match` is a RegExp or the key of a route in `routes`, `nth` is
+ * a positive count and `times` a positive count or `Infinity`. No request
+ * is ever the `Infinity`-th, so such an `nth` would turn the fault off.
  */
 export function checkFault(fault, routes) {
   const name = (() => {
@@ -135,7 +134,9 @@ export function checkFault(fault, routes) {
     fail('match must be a string or RegExp');
   }
   if (!isCount(fault.nth)) fail('nth must be a positive integer');
-  if (!isCount(fault.times)) fail('times must be a positive integer');
+  if (!isCount(fault.times) && fault.times !== Number.POSITIVE_INFINITY) {
+    fail('times must be a positive integer or Infinity');
+  }
 }
 
 function faultMatches(fault, ctx) {

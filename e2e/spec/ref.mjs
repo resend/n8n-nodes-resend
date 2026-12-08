@@ -13,14 +13,30 @@ export function parsePointer(pointer) {
 }
 
 /**
- * Follows a pointer (with or without a leading `#`) inside `doc`.
- * Returns undefined when any step is missing.
+ * The JSON Pointer a URI fragment (after its `#`) holds: the fragment
+ * percent-decoded (RFC 6901 section 6), so `/c%25d` is `/c%d`.
+ */
+function pointerOfFragment(fragment) {
+  try {
+    return decodeURIComponent(fragment);
+  } catch {
+    throw new Error(
+      `Invalid JSON Pointer fragment "#${fragment}": malformed percent-encoding`,
+    );
+  }
+}
+
+/**
+ * Follows a pointer inside `doc`: a JSON Pointer (`/a/b`), taken as it is,
+ * or a URI fragment (`#/a/b`), percent-decoded first. Returns undefined
+ * when any step is missing; throws for a pointer that is not one, such as
+ * a fragment whose percent-encoding is malformed.
  */
 export function resolvePointer(doc, pointer) {
-  return parsePointer(pointer.replace(/^#/, '')).reduce(
-    (node, token) => node?.[token],
-    doc,
-  );
+  const decoded = pointer.startsWith('#')
+    ? pointerOfFragment(pointer.slice(1))
+    : pointer;
+  return parsePointer(decoded).reduce((node, token) => node?.[token], doc);
 }
 
 /** Follows a chain of `$ref`s at the top of `schema`; `{}` when dangling. */

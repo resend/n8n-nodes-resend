@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { parseDuration } from './clock.mjs';
+import { moveClock } from './clock.mjs';
 import { fakeError, notFound, validationError } from './errors.mjs';
 
 /**
@@ -37,13 +37,7 @@ function clockControl(fake, req, body) {
   const { account } = auth.entry;
   const { clock } = account;
   try {
-    if (body.advance !== undefined) {
-      clock.advance(parseDuration(body.advance));
-    } else if (typeof body.set === 'string') {
-      clock.set(body.set);
-    } else {
-      return validationError('Send `advance` (duration) or `set` (ISO time)');
-    }
+    moveClock(clock, body);
   } catch (error) {
     return validationError(error.message);
   }

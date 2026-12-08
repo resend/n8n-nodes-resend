@@ -147,6 +147,29 @@ describe('control endpoints', () => {
     expect((await bad.json()).name).toBe('validation_error');
   });
 
+  it('answers a move past the last date a JS Date holds with its 422, and keeps the clock', async () => {
+    const { a, post } = await start();
+    // Twice 1e308 would be Infinity, where settling never ends.
+    for (const advance of [9e15, 1e308, 1e308, '99999999999h']) {
+      const res = await post('/__fake/clock', { advance }, 're_a_0001');
+      expect(res.status, String(advance)).toBe(422);
+      expect(await res.json()).toEqual({
+        statusCode: 422,
+        name: 'validation_error',
+        message: expect.stringMatching(
+          /^Cannot advance the clock by \S+ ms from 2026-01-15T10:00:00\.000Z: /,
+        ),
+      });
+      expect(a.clock.iso()).toBe(START);
+    }
+    const last = '+275760-09-13T00:00:00.000Z';
+    const set = await post('/__fake/clock', { set: last }, 're_a_0001');
+    expect(await set.json()).toEqual({ now: last });
+    const past = await post('/__fake/clock', { advance: 1 }, 're_a_0001');
+    expect(past.status).toBe(422);
+    expect(a.clock.iso()).toBe(last);
+  });
+
   it('records a blocked request without a key', async () => {
     const { fake, post } = await start();
     const res = await post('/__fake/blocked', {

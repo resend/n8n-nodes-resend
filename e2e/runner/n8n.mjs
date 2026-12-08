@@ -263,23 +263,69 @@ export async function startN8n(ctx, { onSpawn, timeoutMs = 180000 } = {}) {
 }
 
 /**
+ * How long a call to n8n's REST API may take. n8n answers in milliseconds
+ * (it publishes through an outbox, after answering), so only a hung n8n
+ * runs into it.
+ */
+const REST_TIMEOUT_MS = 30000;
+
+/** `promise`, or a rejection with `signal`'s reason once it aborts first. */
+export function untilAborted(promise, signal) {
+  if (!signal) return promise;
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(signal.reason);
+    if (signal.aborted) onAbort();
+    else signal.addEventListener('abort', onAbort, { once: true });
+    promise
+      .then(resolve, reject)
+      .finally(() => signal.removeEventListener('abort', onAbort));
+  });
+}
+
+/**
  * A client for the running n8n's REST API, signed in as the instance owner
  * it sets up. Creating credentials and workflows and publishing them here
  * takes milliseconds; each `n8n import:*` or `publish:workflow` CLI call
  * boots n8n again and takes seconds.
+ *
+ * Each call gives up after `timeoutMs`, and once the `signal` it is given
+ * (`{ signal }`, its last argument) aborts: then it rejects with the
+ * signal's reason.
  */
-export async function n8nRest(baseUrl) {
+export async function n8nRest(baseUrl, { timeoutMs = REST_TIMEOUT_MS } = {}) {
   let cookie = '';
-  const call = async (method, path, body) => {
-    const res = await fetch(`${baseUrl}/rest${path}`, {
+  /** Fetches `path` under `baseUrl` and reads the body: `{ res, text }`. */
+  const send = async (method, path, init, signal) => {
+    const timeout = AbortSignal.timeout(timeoutMs);
+    try {
+      const res = await fetch(`${baseUrl}${path}`, {
+        ...init,
+        method,
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      });
+      return { res, text: await res.text() };
+    } catch (error) {
+      if (timeout.aborted && !signal?.aborted) {
+        throw new Error(
+          `n8n ${method} ${path}: no answer within ${timeoutMs / 1000} s`,
+        );
+      }
+      throw error;
+    }
+  };
+  const call = async (method, path, body, { signal } = {}) => {
+    const { res, text } = await send(
       method,
-      headers: {
-        'content-type': 'application/json',
-        ...(cookie ? { cookie } : {}),
+      `/rest${path}`,
+      {
+        headers: {
+          'content-type': 'application/json',
+          ...(cookie ? { cookie } : {}),
+        },
+        body: body === undefined ? undefined : JSON.stringify(body),
       },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
-    const text = await res.text();
+      signal,
+    );
     if (!res.ok) {
       throw new Error(
         `n8n ${method} /rest${path} -> ${res.status}: ${text.slice(0, 500)}`,
@@ -296,46 +342,66 @@ export async function n8nRest(baseUrl) {
     lastName: 'Runner',
     password: 'E2e-runner-only-locally-1',
   });
-  /** A key for n8n's public API, made on first use. */
+  /**
+   * A key for n8n's public API, made on first use and shared by every
+   * case, so no one case's signal ends the call for it. A failed call is
+   * made again the next time.
+   */
   let apiKey;
   const publicApiKey = () => {
     apiKey ??= call('POST', '/api-keys', {
       label: 'e2e static data',
       scopes: ['workflow:update'],
       expiresAt: null,
-    }).then((data) => data.rawApiKey);
+    }).then(
+      (data) => data.rawApiKey,
+      (error) => {
+        apiKey = undefined;
+        throw error;
+      },
+    );
     return apiKey;
   };
   return {
-    createCredential: (credential) => call('POST', '/credentials', credential),
-    createWorkflow: (workflow) => call('POST', '/workflows', workflow),
-    activateWorkflow: (id, versionId) =>
-      call('POST', `/workflows/${id}/activate`, { versionId }),
-    deactivateWorkflow: (id) => call('POST', `/workflows/${id}/deactivate`, {}),
+    createCredential: (credential, options) =>
+      call('POST', '/credentials', credential, options),
+    createWorkflow: (workflow, options) =>
+      call('POST', '/workflows', workflow, options),
+    activateWorkflow: (id, versionId, options) =>
+      call('POST', `/workflows/${id}/activate`, { versionId }, options),
+    deactivateWorkflow: (id, options) =>
+      call('POST', `/workflows/${id}/deactivate`, {}, options),
     /**
      * Saves `staticData` (what a trigger keeps between activations, such as
      * the Resend Trigger's webhook id and secret) on `workflow`, created
      * before: n8n's REST API drops it, its public API keeps it. Resolves
      * with the saved workflow (`{ id, versionId, … }`).
      */
-    async saveStaticData(workflow, staticData) {
-      const key = await publicApiKey();
+    async saveStaticData(workflow, staticData, { signal } = {}) {
+      const key = await untilAborted(publicApiKey(), signal);
       const { id, name, nodes, connections, settings } = workflow;
-      const res = await fetch(`${baseUrl}/api/v1/workflows/${id}`, {
-        method: 'PUT',
-        headers: { 'content-type': 'application/json', 'x-n8n-api-key': key },
-        body: JSON.stringify({
-          name,
-          nodes,
-          connections,
-          settings,
-          staticData,
-        }),
-      });
-      const text = await res.text();
+      const path = `/api/v1/workflows/${id}`;
+      const { res, text } = await send(
+        'PUT',
+        path,
+        {
+          headers: {
+            'content-type': 'application/json',
+            'x-n8n-api-key': key,
+          },
+          body: JSON.stringify({
+            name,
+            nodes,
+            connections,
+            settings,
+            staticData,
+          }),
+        },
+        signal,
+      );
       if (!res.ok) {
         throw new Error(
-          `n8n PUT /api/v1/workflows/${id} -> ${res.status}: ${text.slice(0, 500)}`,
+          `n8n PUT ${path} -> ${res.status}: ${text.slice(0, 500)}`,
         );
       }
       return JSON.parse(text);

@@ -117,7 +117,10 @@ export function loopbackTarget(endpoint) {
   else if (host === '[::1]') address = '::1';
   else if (isIPv4(host) && host.startsWith('127.')) address = host;
   else return undefined;
-  const port = Number(url.port) || (url.protocol === 'https:' ? 443 : 80);
+  // The URL parser leaves `port` empty for none or the default; an
+  // explicit 0 stays 0.
+  const port =
+    url.port === '' ? (url.protocol === 'https:' ? 443 : 80) : Number(url.port);
   return { url, address, port };
 }
 
@@ -125,13 +128,29 @@ export function loopbackTarget(endpoint) {
  * One HTTP request to a loopback `target` (from `loopbackTarget`): no
  * proxy, no redirect followed, no name looked up. Resolves with
  * `{ status, headers, body }` (body a Buffer, cut at `maxBody` bytes);
- * rejects on a network error or after `timeoutMs`.
+ * rejects on a network error, after `timeoutMs`, or once `signal` aborts.
  */
 export function sendLoopback(
   target,
-  { method = 'GET', headers = {}, body, timeoutMs = TIMEOUT_MS, maxBody } = {},
+  {
+    method = 'GET',
+    headers = {},
+    body,
+    timeoutMs = TIMEOUT_MS,
+    maxBody,
+    signal,
+  } = {},
 ) {
   const { url, address, port } = target;
+  if (port === 0) {
+    // Nothing listens on port 0, so it refuses, as a closed port does.
+    // Node's http takes 0 for no port and would connect to 80 or 443.
+    const refused = Object.assign(
+      new Error(`connect ECONNREFUSED ${address}:0`),
+      { code: 'ECONNREFUSED', syscall: 'connect', address, port },
+    );
+    return Promise.reject(refused);
+  }
   const transport = url.protocol === 'https:' ? https : http;
   return new Promise((resolve, reject) => {
     const req = transport.request({
@@ -154,6 +173,7 @@ export function sendLoopback(
       ...(url.protocol === 'https:' && url.hostname === 'localhost'
         ? { servername: 'localhost' }
         : {}),
+      ...(signal ? { signal } : {}),
     });
     req.setTimeout(timeoutMs, () => {
       req.destroy(new Error(`no response within ${timeoutMs} ms`));

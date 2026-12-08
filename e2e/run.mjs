@@ -74,7 +74,7 @@ import {
   toJson,
   writeReport,
 } from './runner/report.mjs';
-import { createServerTest, failureOf } from './runner/server.mjs';
+import { failureOf, runServerCase } from './runner/server.mjs';
 import {
   buildCaseWorkflow,
   buildDispatcher,
@@ -91,11 +91,6 @@ const CASES_DIR = join(E2E, 'cases');
 const RUNS_DIR = join(E2E, '.runs');
 const DISPATCHER_ID = 'e2eDispatcher001';
 const CASE_TIMEOUT_MS = 120000;
-/**
- * A server case's `run(t)`: its own waits (publishing, executions) give up
- * after 10 s each, and the slowest case takes about 4 s.
- */
-const SERVER_CASE_TIMEOUT_MS = 30000;
 
 // ---------- arguments ----------
 
@@ -955,7 +950,7 @@ async function runServerOne(ctx, n8n, entry) {
   const { c, result, account } = entry;
   const started = Date.now();
   const blockedFrom = fake.blocked.length;
-  const { test, finish, registered } = createServerTest({
+  const ran = await runServerCase(c, {
     fake,
     account,
     n8nUrl: n8n.url,
@@ -970,49 +965,18 @@ async function runServerOne(ctx, n8n, entry) {
     signal: run.controller.signal,
     waitTracker: n8n.waitTracker,
   });
+  if (ran.outcome === 'aborted' || run.aborted) return;
   const failures = [];
-  const timedOut = Symbol('timed out');
-  const aborted = Symbol('aborted');
-  let timer;
-  let onAbort;
-  const abortPromise = new Promise((resolve) => {
-    if (run.controller.signal.aborted) {
-      resolve(aborted);
-      return;
-    }
-    onAbort = () => resolve(aborted);
-    run.controller.signal.addEventListener('abort', onAbort, { once: true });
-  });
-  try {
-    const outcome = await Promise.race([
-      c.run(test),
-      abortPromise,
-      new Promise((resolve) => {
-        timer = setTimeout(() => resolve(timedOut), SERVER_CASE_TIMEOUT_MS);
-      }),
-    ]);
-    if (outcome === aborted || run.aborted) return;
-    if (outcome === timedOut) {
-      failures.push({
-        kind: 'case-error',
-        message: `run() did not finish within ${SERVER_CASE_TIMEOUT_MS / 1000} s`,
-      });
-    }
-  } catch (error) {
-    const failure = failureOf(error);
+  if (ran.outcome === 'threw') {
+    const failure = failureOf(ran.error);
     // A broken call to n8n can be n8n going away: then the run reports it.
     if (failure.kind === 'case-error' && (await run.gone())) return;
     if (run.aborted) return;
     failures.push(failure);
-  } finally {
-    clearTimeout(timer);
-    if (onAbort) {
-      run.controller.signal.removeEventListener('abort', onAbort);
-    }
   }
-  failures.push(...(await finish()));
-  result.ran = operationsOfWorkflows(registered);
-  result.ranTriggers = triggerVersionsOfWorkflows(registered);
+  failures.push(...ran.failures);
+  result.ran = operationsOfWorkflows(ran.registered);
+  result.ranTriggers = triggerVersionsOfWorkflows(ran.registered);
   if (run.aborted) return;
   fake.settle(account);
   await fake.whenDelivered(account);
