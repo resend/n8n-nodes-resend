@@ -22,8 +22,8 @@ export const PIXEL =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
 /**
- * The ids two or more cases of a fake account share: where a case's `setup`
- * creates the thing, and its steps and expectations name it.
+ * The ids three or more cases of a fake account share: where a case's
+ * `setup` creates the thing, and its steps and expectations name it.
  */
 // The "Readers" segment the broadcast cases send to.
 export const READERS_SEGMENT = '5e900000-0000-4000-8000-000000000001';
@@ -51,13 +51,14 @@ export const step = (name, resource, operation, params = {}, extra = {}) => ({
 export const rl = (value) => ({ __rl: true, mode: 'id', value });
 
 /**
- * An expression reading `path` from the first output item of `step`. The
- * name goes in as a JSON string, with `}}` escaped as `\}}` (n8n ends an
- * expression at the first unescaped `}}`, even inside a string), so any
- * step name works: `Bob's step` too. `path` is written as it is.
+ * An expression reading `path` from the first output item of the step
+ * `stepName`. The name goes in as a JSON string, with `}}` escaped as `\}}`
+ * (n8n ends an expression at the first unescaped `}}`, even inside a
+ * string), so any step name works: `Bob's step` too. `path` is written as
+ * it is.
  */
-export const ref = (step, path = 'id') =>
-  `={{ $(${JSON.stringify(step).replaceAll('}}', '\\}}')}).first().json.${path} }}`;
+export const ref = (stepName, path = 'id') =>
+  `={{ $(${JSON.stringify(stepName).replaceAll('}}', '\\}}')}).first().json.${path} }}`;
 
 /**
  * An input item's `$binary` value holding `text` as a file in the binary

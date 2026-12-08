@@ -27,11 +27,11 @@ export const MISSING_FIELD = resendError(
  */
 export const REQUESTS_PER_401 = 2;
 
-/** A Topics → List step with Return All; `step` adds step fields. */
+/** A Topics → List step with Return All; `extra` adds step keys. */
 export const listTopics = (name, extra = {}) =>
   step(name, 'topics', 'list', { returnAll: true }, extra);
 
-/** A Topics → Create step for `topicName`; `step` adds step fields. */
+/** A Topics → Create step for `topicName`; `extra` adds step keys. */
 export const createTopic = (name, topicName, extra = {}) =>
   step(
     name,

@@ -6,19 +6,22 @@ import { rl, step } from '../_helpers.mjs';
 /** A sender on `example.com`, the domain a fake account has verified. */
 export const FROM = 'n8n e2e <me@example.com>';
 
-/** A Broadcast step running `operation` with `params`; `step` adds fields. */
+/**
+ * A Broadcast step running `operation` with `params`;
+ * `extra` adds step keys.
+ */
 export const broadcastStep = (name, operation, params = {}, extra = {}) =>
   step(name, 'broadcasts', operation, params, extra);
 
 /** A Broadcast step on the broadcast `id` (a value or an expression). */
-export const onBroadcast = (name, operation, id, params = {}, step = {}) =>
-  broadcastStep(name, operation, { broadcastId: rl(id), ...params }, step);
+export const onBroadcast = (name, operation, id, params = {}, extra = {}) =>
+  broadcastStep(name, operation, { broadcastId: rl(id), ...params }, extra);
 
 /**
  * A Broadcast Create step from `FROM` to the segment `segment` (a value or
  * an expression); `params` adds or overrides node parameters.
  */
-export const createBroadcast = (name, segment, params = {}, step = {}) =>
+export const createBroadcast = (name, segment, params = {}, extra = {}) =>
   broadcastStep(
     name,
     'create',
@@ -29,11 +32,11 @@ export const createBroadcast = (name, segment, params = {}, step = {}) =>
       broadcastHtml: `<p>${name}</p>`,
       ...params,
     },
-    step,
+    extra,
   );
 
 /** A List Recipients step of `type` (5 at most) on the broadcast `id`. */
-export const listRecipients = (name, id, type, params = {}, step = {}) =>
+export const listRecipients = (name, id, type, params = {}, extra = {}) =>
   broadcastStep(
     name,
     'listRecipients',
@@ -44,11 +47,11 @@ export const listRecipients = (name, id, type, params = {}, step = {}) =>
       limit: 5,
       ...params,
     },
-    step,
+    extra,
   );
 
 /** A List Clicked Links step (5 at most) on the broadcast `id`. */
-export const listClickedLinks = (name, id, params = {}, step = {}) =>
+export const listClickedLinks = (name, id, params = {}, extra = {}) =>
   broadcastStep(
     name,
     'listClickedLinks',
@@ -58,7 +61,7 @@ export const listClickedLinks = (name, id, params = {}, step = {}) =>
       limit: 5,
       ...params,
     },
-    step,
+    extra,
   );
 
 /**

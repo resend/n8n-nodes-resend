@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { absent, any, fromStep, ref } from '../_helpers.mjs';
+import { absent, any, CLOCK_START, fromStep, ref } from '../_helpers.mjs';
 import { eventStep } from '../events/_common.mjs';
 import {
   automationStep,
@@ -91,7 +91,7 @@ export default {
           name: 'automation',
           // Resend's default for a new automation.
           status: 'disabled',
-          created_at: '2026-01-15T10:00:00.000Z',
+          created_at: CLOCK_START,
           steps: STEPS,
           connections: typed(CONNECTIONS),
         },

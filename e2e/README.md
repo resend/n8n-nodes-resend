@@ -577,7 +577,7 @@ The helpers in `e2e/cases/_helpers.mjs`:
 - `ref(step, path = 'id')` is the expression `={{ $("<step>").first().json.<path> }}`: a value from an earlier step's first output item. The step name goes in as a JSON string, with `}}` escaped, so any name works; `path` goes in as it is. For another item, write the expression yourself: `rl("={{ $('List topics').all()[1].json.id }}")`.
 - `MISSING_ID` is a UUID no fake account has, for not-found cases.
 - `step(name, resource, operation, params, extra)` builds a step (see [Writing a step](#writing-a-step-step-or-an-object)).
-- Ids that three or more cases share, each the same value with the same meaning: `READERS_SEGMENT`, the "Readers" segment of the broadcast cases' `setup`; `ADA_CONTACT`, the id of the contact Ada in the cases that set her up; `CLOCK_START`, `'2026-01-15T10:00:00.000Z'`, where the fake clock starts. A case that needs its own id writes it in the case.
+- Ids that three or more cases share, each the same value with the same meaning: `READERS_SEGMENT`, the "Readers" segment of the broadcast cases' `setup`; `ADA_CONTACT`, the id of the contact Ada in the cases that set her up; `CLOCK_START`, `'2026-01-15T10:00:00.000Z'`, where the fake clock starts. A case that needs its own id writes it in the case. A case with a series of times may write the start as its own constant (`T0`) at the head of the series.
 
 #### Input items and binary data
 

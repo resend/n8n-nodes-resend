@@ -44,5 +44,5 @@ export const automationStep = (name, operation, params = {}, extra = {}) =>
   step(name, 'automations', operation, params, extra);
 
 /** An Automation step on the automation `id` (a value or an expression). */
-export const onAutomation = (name, operation, id, params = {}, step = {}) =>
-  automationStep(name, operation, { automationId: id, ...params }, step);
+export const onAutomation = (name, operation, id, params = {}, extra = {}) =>
+  automationStep(name, operation, { automationId: id, ...params }, extra);

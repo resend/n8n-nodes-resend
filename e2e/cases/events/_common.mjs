@@ -8,5 +8,5 @@ export const eventStep = (name, operation, params = {}, extra = {}) =>
   step(name, 'events', operation, params, extra);
 
 /** An Event > Send step; `params` names the event and the contact. */
-export const sendEvent = (name, params, step = {}) =>
-  eventStep(name, 'send', params, step);
+export const sendEvent = (name, params, extra = {}) =>
+  eventStep(name, 'send', params, extra);

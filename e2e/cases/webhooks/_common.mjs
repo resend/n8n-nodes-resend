@@ -10,5 +10,5 @@ export const ENDPOINT = 'https://example.com/n8n-e2e/hook';
 export const webhookStep = (name, operation, params = {}, extra = {}) =>
   step(name, 'webhooks', operation, params, extra);
 
-/** The `webhookId` parameter naming the webhook step `step` created. */
-export const webhookOf = (step) => rl(ref(step));
+/** The `webhookId` parameter naming the webhook step `stepName` created. */
+export const webhookOf = (stepName) => rl(ref(stepName));

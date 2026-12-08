@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { absent, any, fromStep, ref, rl } from '../_helpers.mjs';
+import { absent, any, CLOCK_START, fromStep, ref, rl } from '../_helpers.mjs';
 import {
   FROM,
   getTemplate,
@@ -127,7 +127,7 @@ export default {
       'Get published template': {
         json: {
           status: 'published',
-          published_at: '2026-01-15T10:00:00.000Z',
+          published_at: CLOCK_START,
           has_unpublished_versions: false,
         },
       },

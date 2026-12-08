@@ -8,7 +8,7 @@ export const FROM = 'n8n e2e <me@example.com>';
 
 /**
  * An email Send step from `FROM` to `delivered@resend.dev`; `params` adds
- * or overrides node parameters, `step` adds step fields (such as `input`).
+ * or overrides node parameters, `extra` adds step keys (such as `input`).
  */
 export const send = (name, params = {}, extra = {}) =>
   step(

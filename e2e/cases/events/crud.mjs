@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { absent, any, fromStep, ref } from '../_helpers.mjs';
+import { absent, any, CLOCK_START, fromStep, ref } from '../_helpers.mjs';
 import { eventStep } from './_common.mjs';
 
 const NAME = 'user.upgraded';
@@ -52,7 +52,7 @@ export default {
           id: EVENT,
           name: NAME,
           schema: { plan: 'string' },
-          created_at: '2026-01-15T10:00:00.000Z',
+          created_at: CLOCK_START,
         },
       },
       'Get event by name': { json: { id: EVENT, name: NAME } },

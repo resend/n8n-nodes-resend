@@ -1,4 +1,12 @@
-import { any, emptyItem, fromStep, MISSING_ID, ref, rl } from '../_helpers.mjs';
+import {
+  any,
+  emptyItem,
+  fromStep,
+  MISSING_ID,
+  ref,
+  rl,
+  step,
+} from '../_helpers.mjs';
 
 const inboxId = rl(ref('Create inbox'));
 const THREAD = fromStep('Find thread');
@@ -6,13 +14,8 @@ const SENT = fromStep('Send draft');
 const EMAIL = fromStep('List emails');
 const A = fromStep('Create label A');
 const B = fromStep('Create label B');
-const inboxStep = (name, resource, operation, params = {}, extra = {}) => ({
-  name,
-  resource,
-  operation,
-  params: { inboxId, ...params },
-  ...extra,
-});
+const inboxStep = (name, resource, operation, params = {}, extra = {}) =>
+  step(name, resource, operation, { inboxId, ...params }, extra);
 const thread = (name, operation, params = {}, extra = {}) =>
   inboxStep(
     name,

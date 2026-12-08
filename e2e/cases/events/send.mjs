@@ -85,8 +85,8 @@ export default {
       ...[
         ['Send numeric key', 1],
         ['Send numeric key again', 2],
-      ].map(([step, n]) => ({
-        step,
+      ].map(([stepName, n]) => ({
+        step: stepName,
         method: 'POST',
         path: '/events/send',
         body: {
@@ -98,8 +98,8 @@ export default {
         headers: { 'Idempotency-Key': '20261208' },
         count: 1,
       })),
-      ...['Send string key', 'Send string key again'].map((step) => ({
-        step,
+      ...['Send string key', 'Send string key again'].map((stepName) => ({
+        step: stepName,
         method: 'POST',
         path: '/events/send',
         body: {

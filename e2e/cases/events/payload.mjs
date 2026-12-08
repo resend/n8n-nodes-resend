@@ -1,4 +1,4 @@
-import { absent, exactly, ref, rl, step } from '../_helpers.mjs';
+import { absent, CLOCK_START, exactly, ref, rl, step } from '../_helpers.mjs';
 import {
   json,
   link,
@@ -97,7 +97,7 @@ export default {
       // Resend's docs: a contact the email names is created when the
       // automation runs for it.
       'Get contact': {
-        json: { email: NEW, created_at: '2026-01-15T10:00:00.000Z' },
+        json: { email: NEW, created_at: CLOCK_START },
       },
     },
     requests: [

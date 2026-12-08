@@ -2,24 +2,24 @@ import { absent, fromStep, step } from '../_helpers.mjs';
 import { listTopics } from './_common.mjs';
 
 /**
- * Requests that follow `after` from item to item of `step`'s output, each
- * asking for `limit`: the first without a cursor, then one after each of
- * the first `pages - 1` items.
+ * Requests that follow `after` from item to item of the output of the step
+ * `stepName`, each asking for `limit`: the first without a cursor, then one
+ * after each of the first `pages - 1` items.
  */
-const cursorRequests = (step, limit, pages) => [
-  { step, method: 'GET', path: '/topics', count: pages },
+const cursorRequests = (stepName, limit, pages) => [
+  { step: stepName, method: 'GET', path: '/topics', count: pages },
   {
-    step,
+    step: stepName,
     method: 'GET',
     path: '/topics',
     query: { limit, after: absent },
     count: 1,
   },
   ...Array.from({ length: pages - 1 }, (_, item) => ({
-    step,
+    step: stepName,
     method: 'GET',
     path: '/topics',
-    query: { limit, after: fromStep(step, 'id', { item }) },
+    query: { limit, after: fromStep(stepName, 'id', { item }) },
     count: 1,
   })),
 ];

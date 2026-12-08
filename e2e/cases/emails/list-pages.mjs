@@ -11,20 +11,20 @@ const pages = Array.from({ length: 101 }, (_, i) => ({
  * Two pages of up to 100 rows, the second after the first's last id (the
  * 100th row of the output), so no row comes twice.
  */
-const listRequests = (step, path) => [
-  { step, method: 'GET', path, count: 2 },
+const listRequests = (stepName, path) => [
+  { step: stepName, method: 'GET', path, count: 2 },
   {
-    step,
+    step: stepName,
     method: 'GET',
     path,
     query: { limit: '100', after: absent },
     count: 1,
   },
   {
-    step,
+    step: stepName,
     method: 'GET',
     path,
-    query: { limit: '100', after: fromStep(step, 'id', { item: 99 }) },
+    query: { limit: '100', after: fromStep(stepName, 'id', { item: 99 }) },
     count: 1,
   },
 ];

@@ -162,8 +162,8 @@ export default {
       },
     },
     requests: [
-      ...['Send event 1', 'Send event 2'].map((step, i) => ({
-        step,
+      ...['Send event 1', 'Send event 2'].map((stepName, i) => ({
+        step: stepName,
         method: 'POST',
         path: '/events/send',
         body: {
@@ -203,8 +203,8 @@ export default {
         query: { status: 'running,cancelled', limit: '20' },
         count: 1,
       },
-      ...['Cancel run', 'Cancel run again'].map((step) => ({
-        step,
+      ...['Cancel run', 'Cancel run again'].map((stepName) => ({
+        step: stepName,
         method: 'POST',
         path: '/automations/{automation_id}/runs/{run_id}/cancel',
         count: 1,

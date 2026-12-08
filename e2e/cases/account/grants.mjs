@@ -1,4 +1,4 @@
-import { any, step } from '../_helpers.mjs';
+import { any, CLOCK_START, step } from '../_helpers.mjs';
 
 const ACTIVE = '650e8400-e29b-41d4-a716-446655440001';
 const REVOKED = '650e8400-e29b-41d4-a716-446655440002';
@@ -66,7 +66,7 @@ export default {
         json: {
           object: 'oauth_grant',
           id: ACTIVE,
-          revoked_at: '2026-01-15T10:00:00.000Z',
+          revoked_at: CLOCK_START,
           revoked_reason: 'revoked_from_api',
         },
       },

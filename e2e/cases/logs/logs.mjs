@@ -1,4 +1,4 @@
-import { any, fromStep, MISSING_ID, step } from '../_helpers.mjs';
+import { any, CLOCK_START, fromStep, MISSING_ID, step } from '../_helpers.mjs';
 
 export default {
   name: 'logs: every request is logged, newest first, with its bodies',
@@ -29,7 +29,7 @@ export default {
         json: [
           {
             id: any('string'),
-            created_at: '2026-01-15T10:00:00.000Z',
+            created_at: CLOCK_START,
             endpoint: '/emails',
             method: 'POST',
             response_status: 200,
