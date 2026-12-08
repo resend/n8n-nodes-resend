@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { expectError, fakeAccount, op } from './helpers/fake.mjs';
+import {
+  expectError,
+  expectSpecEvents,
+  fakeAccount,
+  op,
+} from './helpers/fake.mjs';
 
 /** The request `call` made, read off a spy on `fake.handle`. */
 async function sent(accountOptions, ...callArgs) {
@@ -53,6 +58,25 @@ describe('created', () => {
     const { created } = fakeAccount();
     await expect(created('GET', '/usage')).rejects.toThrow(
       /expected 200 to be 201/,
+    );
+  });
+});
+
+describe('expectSpecEvents', () => {
+  it('checks an event of any type the spec has a webhook for', async () => {
+    const { account, created } = fakeAccount();
+    await created('POST', '/topics', {
+      name: 'News',
+      default_subscription: 'opt_in',
+    });
+    expectSpecEvents(account, 'topic.');
+  });
+
+  it('fails on an event type the spec has no webhook for', () => {
+    const { account } = fakeAccount();
+    account.events.push({ type: 'nope.created', data: {} });
+    expect(() => expectSpecEvents(account)).toThrow(
+      'the spec has no webhook event nope.created',
     );
   });
 });

@@ -162,24 +162,20 @@ export function expectError(res, status, expected) {
   });
 }
 
-const EVENT_SCHEMAS = {
-  'email.scheduled': 'EmailScheduledEvent',
-  'email.sent': 'EmailSentEvent',
-  'email.delivered': 'EmailDeliveredEvent',
-  'email.bounced': 'EmailBouncedEvent',
-  'email.complained': 'EmailComplainedEvent',
-  'email.suppressed': 'EmailSuppressedEvent',
-  'domain.created': 'DomainCreatedEvent',
-  'domain.updated': 'DomainUpdatedEvent',
-  'domain.deleted': 'DomainDeletedEvent',
-};
+/** Where a webhook's payload schema sits under `spec.webhooks[type]`. */
+const WEBHOOK_BODY = 'post/requestBody/content/application~1json/schema';
 
+/**
+ * The validator for an event type's payload, from the spec's own webhook
+ * for that type; undefined when the spec has no webhook for it.
+ */
 const eventSchema = (() => {
   const ajv = new Ajv2020({ strict: false, validateSchema: false });
   addFormats(ajv);
   ajv.addSchema({ ...spec, $id: 'resend' });
   return (type) =>
-    ajv.getSchema(`resend#/components/schemas/${EVENT_SCHEMAS[type]}`);
+    spec.webhooks?.[type] &&
+    ajv.getSchema(`resend#/webhooks/${type}/${WEBHOOK_BODY}`);
 })();
 
 /**
@@ -191,7 +187,8 @@ export function expectSpecEvents(account, prefix = '') {
   expect(events.length).toBeGreaterThan(0);
   for (const event of events) {
     const validate = eventSchema(event.type);
-    expect(validate, event.type).toBeTypeOf('function');
+    const noWebhook = `the spec has no webhook event ${event.type}`;
+    expect(validate, noWebhook).toBeTypeOf('function');
     expect(validate(event), JSON.stringify(validate.errors)).toBe(true);
   }
 }
