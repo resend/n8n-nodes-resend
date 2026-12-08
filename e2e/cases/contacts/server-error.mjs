@@ -14,9 +14,10 @@ export default {
       'List contacts': {
         error: {
           statusCode: 500,
-          message: /Internal Server Error/,
-          // Resend's own text, from the fault's error body.
-          description: /Injected fault \(GET \/contacts 500\)/,
+          message: 'Application Error (500)',
+          // Resend's own text: the errors page's 500 message, which a fault
+          // without a body answers with.
+          description: 'An unexpected error occurred.',
         },
       },
     },

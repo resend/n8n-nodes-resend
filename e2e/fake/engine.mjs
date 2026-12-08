@@ -17,7 +17,7 @@ import {
 } from './overrides/index.mjs';
 import { settleAccount } from './overrides/settle.mjs';
 import { buildRoutes, isParam, matchRoute } from './routes.mjs';
-import { createStore, DEFAULT_LIMIT, page } from './store.mjs';
+import { createStore, limitOf, page } from './store.mjs';
 import { createValidator } from './validate.mjs';
 import {
   deliveriesPending,
@@ -274,9 +274,9 @@ export function createFake({
    */
   const handlerQuery = (route, query, pageSize) => {
     if (pageSize === undefined || !paged.has(route.key)) return query;
-    const limit =
-      query.limit === undefined ? DEFAULT_LIMIT : Number(query.limit);
-    return limit > pageSize ? { ...query, limit: String(pageSize) } : query;
+    return limitOf(query) > pageSize
+      ? { ...query, limit: String(pageSize) }
+      : query;
   };
   const newId = () => randomUUID();
   const keys = new Map();
@@ -457,19 +457,16 @@ export function createFake({
   function authenticate(header) {
     const token = /^Bearer\s+(\S+)\s*$/i.exec(header ?? '')?.[1];
     if (!token) {
-      return {
-        error: fakeError(
-          401,
-          'missing_api_key',
-          'Missing API key in the authorization header. Include the following header Authorization: Bearer YOUR_API_KEY in the request.',
-        ),
-      };
+      // Resend's errors page: status, name and message.
+      return { error: fakeError(401, 'missing_api_key', 'Missing API Key') };
     }
     const entry = keys.get(token);
     if (!entry) {
+      // Resend's errors page: a key that doesn't exist or was deleted.
+      // unverified: the errors page lists 400 and 401
       return {
         token,
-        error: fakeError(403, 'invalid_api_key', 'API key is invalid'),
+        error: fakeError(400, 'validation_error', 'API key is invalid'),
       };
     }
     if (entry.kind === 'oauth' && entry.account.oauth.revokedAt !== null) {
@@ -587,10 +584,7 @@ export function createFake({
     list(ctx) {
       const items = [...ctx.store.collection(ctx.collectionPath).values()];
       const { data, has_more } = page(items, {
-        limit:
-          ctx.query.limit === undefined
-            ? DEFAULT_LIMIT
-            : Number(ctx.query.limit),
+        limit: limitOf(ctx.query),
         after: ctx.query.after,
         before: ctx.query.before,
       });
@@ -691,7 +685,8 @@ export function createFake({
       accountId: record.accountId,
       operationKey: record.operationKey,
     });
-    return fakeError(500, 'internal_server_error', violation.message);
+    // The errors page's 500 name; the message says what failed in the fake.
+    return fakeError(500, 'application_error', violation.message);
   }
 
   async function pipeline(req, record) {

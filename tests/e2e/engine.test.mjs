@@ -57,23 +57,19 @@ describe('clock and errors', () => {
 });
 
 describe('auth', () => {
-  it('rejects a request without a key', async () => {
+  it('rejects a request without a key, as the errors page says', async () => {
     const { call, fake } = setup();
-    expectError(
-      await call('GET', '/topics', undefined, null),
-      401,
-      'missing_api_key',
-    );
+    const res = await call('GET', '/topics', undefined, null);
+    expectError(res, 401, 'missing_api_key');
+    expect(res.body.message).toBe('Missing API Key');
     expect(fake.records[0].accountId).toBeNull();
   });
 
-  it('rejects an unknown key', async () => {
+  it("rejects an unknown key with the errors page's 400", async () => {
     const { call } = setup();
-    expectError(
-      await call('GET', '/topics', undefined, 're_nope_9999'),
-      403,
-      'invalid_api_key',
-    );
+    const res = await call('GET', '/topics', undefined, 're_nope_9999');
+    expectError(res, 400, 'validation_error');
+    expect(res.body.message).toBe('API key is invalid');
   });
 
   it('limits a sending key to sending', async () => {
@@ -601,7 +597,7 @@ describe('overrides', () => {
         },
       },
     });
-    expectError(await call('GET', '/topics'), 500, 'internal_server_error');
+    expectError(await call('GET', '/topics'), 500, 'application_error');
     expect(fake.violations.at(-1)).toMatchObject({ rule: 'handlerError' });
   });
 });
@@ -645,7 +641,7 @@ describe('review follow-ups', () => {
       },
     });
     const res = await call('GET', '/topics');
-    expectError(res, 500, 'internal_server_error');
+    expectError(res, 500, 'application_error');
     expect(fake.records.at(-1).status).toBe(500);
     expect(fake.violations.at(-1)).toMatchObject({ rule: 'handlerError' });
   });
@@ -717,7 +713,7 @@ describe('review follow-ups', () => {
       await call('GET', '/topics?limit=0'),
       await call('GET', '/topics'),
     ];
-    expect(responses.map((r) => r.status)).toEqual([401, 403, 404, 422, 200]);
+    expect(responses.map((r) => r.status)).toEqual([401, 400, 404, 422, 200]);
     for (const res of responses) {
       expect(res.headers).toMatchObject({
         'ratelimit-limit': '1000',

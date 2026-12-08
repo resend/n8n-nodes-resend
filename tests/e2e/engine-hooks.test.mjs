@@ -199,6 +199,10 @@ describe('rate limit', () => {
     expect(responses.map((r) => r.status)).toEqual([200, 200, 429]);
     const limited = responses[2];
     expectError(limited, 429, 'rate_limit_exceeded');
+    // Resend's errors page, its "contact support" link as text.
+    expect(limited.body.message).toBe(
+      'Too many requests. Please limit the number of requests per second. Or contact support to increase rate limit.',
+    );
     expect(limited.headers['retry-after']).toMatch(/^[1-9]\d*$/);
     expect(responses.map((r) => r.headers['ratelimit-remaining'])).toEqual([
       '1',
@@ -230,8 +234,8 @@ describe('faults', () => {
         faults: [{ match: 'GET /contacts', status: 500, times: 2 }],
       },
     });
-    expectError(await call('GET', '/contacts'), 500, 'internal_server_error');
-    expectError(await call('GET', '/contacts'), 500, 'internal_server_error');
+    expectError(await call('GET', '/contacts'), 500, 'application_error');
+    expectError(await call('GET', '/contacts'), 500, 'application_error');
     expect((await call('GET', '/contacts')).status).toBe(200);
     expect(fake.records.map((r) => r.fault)).toEqual([
       expect.any(String),
@@ -239,6 +243,44 @@ describe('faults', () => {
       undefined,
     ]);
     expect(fake.records[0].fault).toContain('GET /contacts');
+  });
+
+  it("answers a fault without a body as Resend's errors page names its status", async () => {
+    const injected = (status) => `Injected fault (GET /topics ${status})`;
+    const unexpected = 'An unexpected error occurred.';
+    const answers = [
+      [400, 'validation_error', injected(400)],
+      [401, 'missing_api_key', injected(401)],
+      [403, 'validation_error', injected(403)],
+      [404, 'not_found', injected(404)],
+      [409, 'invalid_idempotent_request', injected(409)],
+      [422, 'validation_error', injected(422)],
+      [429, 'rate_limit_exceeded', injected(429)],
+      [500, 'application_error', unexpected],
+      [503, 'service_unavailable', 'API is temporarily unavailable'],
+      // A status the table lacks: a 5xx answers as a 500 does, any other
+      // as a validation error.
+      [502, 'application_error', unexpected],
+      [418, 'validation_error', injected(418)],
+    ];
+    const { call } = setup({
+      accountSetup: {
+        faults: answers.map(([status], i) => ({
+          match: 'GET /topics',
+          status,
+          nth: i + 1,
+        })),
+      },
+    });
+    for (const [status, name, message] of answers) {
+      const res = await call('GET', '/topics');
+      expect(res.status).toBe(status);
+      expect(res.body, String(status)).toEqual({
+        statusCode: status,
+        name,
+        message,
+      });
+    }
   });
 
   it('starts at the nth matching request with its own headers', async () => {
@@ -301,7 +343,7 @@ describe('faults', () => {
     expectError(
       await call('POST', '/emails', email(), { 'idempotency-key': 'k2' }),
       500,
-      'internal_server_error',
+      'application_error',
     );
     // A replay still counts toward the limit.
     expectError(
@@ -349,7 +391,7 @@ describe('review fixes', () => {
   it('turns a bad fault pushed later into a handlerError naming it', async () => {
     const { fake, account, call } = setup();
     account.config.faults.push({ match: 'GET /nope', status: 500 });
-    expectError(await call('GET', '/topics'), 500, 'internal_server_error');
+    expectError(await call('GET', '/topics'), 500, 'application_error');
     expect(fake.violations.at(-1)).toMatchObject({ rule: 'handlerError' });
     expect(fake.violations.at(-1).message).toContain('GET /nope');
   });
@@ -368,7 +410,7 @@ describe('review fixes', () => {
     expectError(
       await call('POST', '/emails', email(), key),
       500,
-      'internal_server_error',
+      'application_error',
     );
     broken = false;
     const retried = await call('POST', '/emails', email(), key);

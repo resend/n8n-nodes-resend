@@ -190,13 +190,10 @@ export function listen(fake, { port = 0 } = {}) {
         res.destroy(error);
         return;
       }
+      // The errors page's 500 name; the message says what failed in the fake.
       send(
         res,
-        fakeError(
-          500,
-          'internal_server_error',
-          `Fake server: ${error.message}`,
-        ),
+        fakeError(500, 'application_error', `Fake server: ${error.message}`),
       );
     }
   });

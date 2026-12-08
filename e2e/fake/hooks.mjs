@@ -17,16 +17,34 @@ export const DEFAULT_PER_SECOND = 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_IDEMPOTENCY_KEY = 256;
 
-/** The error name a fault without a `body` answers with. */
-const FAULT_NAMES = {
-  400: 'validation_error',
-  401: 'missing_api_key',
-  403: 'invalid_api_key',
-  404: 'not_found',
-  409: 'invalid_idempotent_request',
-  422: 'validation_error',
-  429: 'rate_limit_exceeded',
+/**
+ * What a fault without a `body` answers with, by status. Each name is one
+ * Resend's errors page gives that status, except 422's, the fake's own
+ * `validation_error`. A 500 or 503 carries the page's message; any other
+ * says which fault answered (`Injected fault (GET /topics 401)`). A status
+ * not listed answers as a 500 does if it is a 5xx, and as a 400 if not.
+ */
+const FAULT_ERRORS = {
+  400: { name: 'validation_error' },
+  401: { name: 'missing_api_key' },
+  403: { name: 'validation_error' },
+  404: { name: 'not_found' },
+  409: { name: 'invalid_idempotent_request' },
+  422: { name: 'validation_error' },
+  429: { name: 'rate_limit_exceeded' },
+  500: { name: 'application_error', message: 'An unexpected error occurred.' },
+  503: {
+    name: 'service_unavailable',
+    message: 'API is temporarily unavailable',
+  },
 };
+
+/**
+ * Resend's errors page's `rate_limit_exceeded` message, its "contact
+ * support" link as text.
+ */
+const RATE_LIMITED =
+  'Too many requests. Please limit the number of requests per second. Or contact support to increase rate limit.';
 
 /** A fresh rate window for an account (or for requests without one). */
 export const createRateWindow = () => ({
@@ -154,14 +172,13 @@ export async function faults(ctx, next) {
     };
   }
   const status = active.status ?? 500;
-  const name =
-    FAULT_NAMES[status] ??
-    (status >= 500 ? 'internal_server_error' : 'validation_error');
+  const { name, message = `Injected fault (${ctx.record.fault})` } =
+    FAULT_ERRORS[status] ?? FAULT_ERRORS[status >= 500 ? 500 : 400];
   const body =
     active.body !== undefined
       ? structuredClone(active.body)
       : status >= 400
-        ? fakeError(status, name, `Injected fault (${ctx.record.fault})`).body
+        ? fakeError(status, name, message).body
         : undefined;
   return { status, headers: { ...active.headers }, body };
 }
@@ -175,11 +192,7 @@ export async function rateLimit(ctx, next) {
     ctx.fake.wallClock(),
   );
   if (!rate.blocked) return next();
-  const response = fakeError(
-    429,
-    'rate_limit_exceeded',
-    `Too many requests. You can only make ${rate.limit} requests per second.`,
-  );
+  const response = fakeError(429, 'rate_limit_exceeded', RATE_LIMITED);
   return { ...response, headers: { 'retry-after': String(rate.reset) } };
 }
 

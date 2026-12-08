@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { any } from '../_helpers.mjs';
 import { send } from '../emails/_common.mjs';
-import { listTopics } from './_common.mjs';
+import { listTopics, REQUESTS_PER_401 } from './_common.mjs';
 
 /** Resend's errors page: 401 `restricted_api_key`, with this message. */
 const RESTRICTED = 'This API key is restricted to only send emails.';
@@ -29,14 +29,12 @@ export default {
       'Send email': { items: 1, json: { id: any('string') } },
     },
     requests: [
-      // n8n sends a request once more after a 401: it re-authenticates the
-      // credential first (httpRequestWithAuthentication in n8n-core).
       {
         step: 'List topics',
         method: 'GET',
         path: '/topics',
         status: 401,
-        count: 2,
+        count: REQUESTS_PER_401,
       },
       {
         step: 'Send email',

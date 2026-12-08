@@ -140,7 +140,14 @@ import { escapeRegex, isParam } from './routes.mjs';
 export const ENGINE_SETUP_KEYS = ['quota', 'rateLimit', 'faults', 'pageSize'];
 
 /** A list page's size when the request sends no `limit`. */
-export const DEFAULT_LIMIT = 20;
+const DEFAULT_LIMIT = 20;
+
+/**
+ * The page size a list request asks for: its `limit` as a number, or
+ * `DEFAULT_LIMIT` without one. Validating `limit` is the engine's job.
+ */
+export const limitOf = (query) =>
+  query.limit === undefined ? DEFAULT_LIMIT : Number(query.limit);
 
 const normalize = (path) => (path.length > 1 ? path.replace(/\/+$/, '') : path);
 

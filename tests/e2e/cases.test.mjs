@@ -11,6 +11,8 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { exactly } from '../../e2e/cases/_helpers.mjs';
+import { readable } from '../../e2e/cases/transport/_common.mjs';
+import htmlError from '../../e2e/cases/transport/html-error.mjs';
 import { createFake } from '../../e2e/fake/engine.mjs';
 import {
   accountSetup,
@@ -743,6 +745,41 @@ describe('case helpers', () => {
     expect(match({ a: 1, list: [{ b: 'x' }], extra: true })).toBe(false);
     expect(match({ a: 1, list: [{ b: 'x', c: 1 }] })).toBe(false);
     expect(match({ a: '1', list: [{ b: 'x' }] })).toBe(false);
+  });
+
+  it("readable takes n8n's error for an HTML 500, not what a broken error shows", () => {
+    // What n8n 2.50.8 shows for transport/html-error.mjs's page.
+    expect(readable('The service was not able to process your request')).toBe(
+      true,
+    );
+    expect(readable('Request failed with status code 500')).toBe(true);
+    const page = htmlError.faults[0].body;
+    const broken = [
+      // Built from a missing field.
+      'undefined',
+      'null',
+      'Undefined (500)',
+      'Null (500)',
+      'NaN (500)',
+      'Request failed: undefined',
+      // An object turned into text.
+      '[object Object]',
+      'Error: [object Object]',
+      // The page shown as is, raw or escaped as the node escapes text.
+      page,
+      page.replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
+      '<h1>Internal Server Error</h1>',
+      // No words at all.
+      '',
+      '  ',
+      '500',
+      undefined,
+      null,
+      { message: 'Internal Server Error' },
+    ];
+    for (const text of broken) {
+      expect(readable(text), String(text)).toBe(false);
+    }
   });
 });
 

@@ -11,6 +11,21 @@ export const resendError = (statusCode, name, message) => ({
   message,
 });
 
+/** Resend's errors page: the 422 for a body missing required fields. */
+export const MISSING_FIELD = resendError(
+  422,
+  'missing_required_field',
+  'The request body is missing one or more required fields.',
+);
+
+/**
+ * The requests a step sends for one 401: n8n sends a request once more
+ * after a 401, re-authenticating the credential first
+ * (httpRequestWithAuthentication in n8n-core). A fault that should answer
+ * both needs `times: REQUESTS_PER_401`.
+ */
+export const REQUESTS_PER_401 = 2;
+
 /** A Topics → List step with Return All; `step` adds step fields. */
 export const listTopics = (name, step = {}) => ({
   name,
@@ -29,8 +44,17 @@ export const createTopic = (name, topicName, step = {}) => ({
   ...step,
 });
 
-/** Matches text a person can read: words, not `[object Object]`. */
+/**
+ * Matches error text a person can read: words, and none of what a broken
+ * error shows instead. That is a value from a missing field (`undefined`,
+ * `null`, `NaN`), an object turned into text (`[object Object]`), or
+ * markup, such as an HTML page shown as is, raw or escaped as the node
+ * escapes it (`&lt;html&gt;`). Only for errors whose text has no reason to
+ * hold such words.
+ */
 export const readable = (text) =>
   typeof text === 'string' &&
   /[a-z]{3}/i.test(text) &&
-  !text.includes('[object Object]');
+  !/\b(?:undefined|null|NaN)\b/i.test(text) &&
+  !/\[object \w+\]/.test(text) &&
+  !/(?:<|&lt;)[/!]?[a-z]/i.test(text);

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { notFound, validationError } from '../errors.mjs';
-import { DEFAULT_LIMIT, page } from '../store.mjs';
+import { limitOf, page } from '../store.mjs';
 
 /**
  * Contacts and what hangs off them, shared by the contacts area's overrides,
@@ -93,7 +93,7 @@ export const findContact = (store, idOrEmail) =>
 /** Resend's list body over `items` (oldest first), as `limit`/`after`/`before` ask. */
 export function listReply(query, items, shape = (item) => item) {
   const { data, has_more } = page(items, {
-    limit: query.limit === undefined ? DEFAULT_LIMIT : Number(query.limit),
+    limit: limitOf(query),
     after: query.after,
     before: query.before,
   });

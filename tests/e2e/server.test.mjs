@@ -95,6 +95,22 @@ describe('listen', () => {
     expect(res.headers.get('content-type')).toBe('text/html');
     expect(await res.text()).toBe('<html>oops</html>');
   });
+
+  it("answers a crash in the fake with the errors page's 500 name", async () => {
+    const { fake } = await start();
+    fake.handle = async () => {
+      throw new Error('boom');
+    };
+    const res = await fetch(`${server.url}/topics`, {
+      headers: { authorization: 'Bearer re_a_0001' },
+    });
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({
+      statusCode: 500,
+      name: 'application_error',
+      message: 'Fake server: boom',
+    });
+  });
 });
 
 describe('control endpoints', () => {
@@ -125,7 +141,7 @@ describe('control endpoints', () => {
     expect((await post('/__fake/clock', { advance: '2m' })).status).toBe(401);
     expect(
       (await post('/__fake/clock', { advance: '2m' }, 're_nope_9999')).status,
-    ).toBe(403);
+    ).toBe(400);
     const bad = await post('/__fake/clock', { advance: 'soon' }, 're_a_0001');
     expect(bad.status).toBe(422);
     expect((await bad.json()).name).toBe('validation_error');

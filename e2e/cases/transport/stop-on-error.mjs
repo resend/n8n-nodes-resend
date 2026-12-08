@@ -1,10 +1,4 @@
-import { createTopic, listTopics, resendError } from './_common.mjs';
-
-const MISSING_FIELD = resendError(
-  422,
-  'missing_required_field',
-  'The request body is missing one or more required fields.',
-);
+import { createTopic, listTopics, MISSING_FIELD } from './_common.mjs';
 
 export default {
   name: 'transport: a step that stops on error fails the execution with its HTTP code',
@@ -20,8 +14,7 @@ export default {
         error: {
           statusCode: 422,
           message: 'Missing Required Field (422)',
-          description:
-            'The request body is missing one or more required fields.',
+          description: MISSING_FIELD.message,
         },
       },
     },
@@ -32,7 +25,7 @@ export default {
         httpCode: 422,
         node: 'Create topic',
         message: 'Missing Required Field (422)',
-        description: 'The request body is missing one or more required fields.',
+        description: MISSING_FIELD.message,
       },
     },
     requests: [
