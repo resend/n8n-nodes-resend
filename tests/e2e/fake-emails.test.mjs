@@ -12,9 +12,7 @@ import {
   readDuration,
   settleEmails,
 } from '../../e2e/fake/overrides/outbox.mjs';
-import { loadSpec } from '../../e2e/spec/load.mjs';
-
-const { spec } = loadSpec();
+import { expectError, fakeAccount, spec } from './helpers/fake.mjs';
 
 const FROM = 'Acme <me@example.com>';
 const START = Date.parse('2026-01-15T10:00:00.000Z');
@@ -26,23 +24,11 @@ const UUID =
 const PIXEL =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
-/** A fake with one account, set up with `accountSetup`, and request helpers. */
-function setup(accountSetup) {
-  const fake = createFake({ spec });
-  const account = fake.createAccount(accountSetup);
-  fake.registerKey('re_full_0001', { account });
-  const call = (method, url, body, headers = {}) =>
-    fake.handle({
-      method,
-      url,
-      headers: {
-        authorization: 'Bearer re_full_0001',
-        'user-agent': 'n8n-nodes-resend',
-        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
-        ...headers,
-      },
-      body: body === undefined ? undefined : Buffer.from(JSON.stringify(body)),
-    });
+function setup(accountSetup, fakeOptions) {
+  const { fake, account, call } = fakeAccount(accountSetup, {
+    fake: fakeOptions,
+    headers: { 'user-agent': 'n8n-nodes-resend' },
+  });
   const email = (fields = {}) => ({
     from: FROM,
     to: ['delivered@resend.dev'],
@@ -51,18 +37,9 @@ function setup(accountSetup) {
     ...fields,
   });
   const send = (fields, headers) =>
-    call('POST', '/emails', email(fields), headers);
+    call('POST', '/emails', email(fields), { headers });
   return { fake, account, call, send, email };
 }
-
-const expectError = (res, status, name, message) => {
-  expect(res.status).toBe(status);
-  expect(res.body).toEqual({
-    statusCode: status,
-    name,
-    message: message ?? expect.any(String),
-  });
-};
 
 const typesOf = (account, emailId) =>
   account.events.filter((e) => e.data.email_id === emailId).map((e) => e.type);
@@ -150,13 +127,13 @@ describe('POST /emails', () => {
       subject: 'x',
       html: 'x',
     });
-    expectError(noFrom, 422, 'validation_error', 'Missing `from` field.');
+    expectError(noFrom, 422, { message: 'Missing `from` field.' });
     const noSubject = await call('POST', '/emails', {
       from: FROM,
       to: 'a@example.com',
       html: 'x',
     });
-    expectError(noSubject, 422, 'validation_error', 'Missing `subject` field.');
+    expectError(noSubject, 422, { message: 'Missing `subject` field.' });
     expect(account.outbox).toEqual([]);
   });
 
@@ -165,17 +142,11 @@ describe('POST /emails', () => {
     expectError(
       await send({ from: 'not an address' }),
       422,
-      'validation_error',
-    );
-    expect((await send({ from: 'not an address' })).body.message).toMatch(
       /^Invalid `from` field/,
     );
     const badTo = await send({ to: ['ok@example.com', 'not-an-email'] });
-    expectError(badTo, 422, 'validation_error');
-    expect(badTo.body.message).toMatch(/^Invalid `to` field/);
-    expect((await send({ cc: 'nope' })).body.message).toMatch(
-      /^Invalid `cc` field/,
-    );
+    expectError(badTo, 422, /^Invalid `to` field/);
+    expectError(await send({ cc: 'nope' }), 422, /^Invalid `cc` field/);
     expect((await send({ to: 'Ada <ada@example.com>' })).status).toBe(200);
     expect(account.outbox).toHaveLength(1);
   });
@@ -183,8 +154,7 @@ describe('POST /emails', () => {
   it('answers 403 for a sender domain the account has not verified', async () => {
     const { send } = setup();
     const res = await send({ from: 'Acme <me@acme.test>' });
-    expectError(res, 403, 'validation_error');
-    expect(res.body.message).toMatch(/The acme\.test domain is not verified/);
+    expectError(res, 403, /The acme\.test domain is not verified/);
     const listed = setup({
       domains: [
         { name: 'acme.test' },
@@ -266,7 +236,7 @@ describe('POST /emails', () => {
       to: 'a@example.com',
       template: { id: 'nope' },
     });
-    expectError(missing, 404, 'not_found', 'Template not found');
+    expectError(missing, 404, { message: 'Template not found' });
     expect(fake.violations).toEqual([]);
   });
 
@@ -284,13 +254,12 @@ describe('POST /emails', () => {
         template: { id: template.body.id },
         ...body,
       });
-      expectError(res, 422, 'validation_error');
-      expect(res.body.message).toMatch(/template/);
+      expectError(res, 422, /template/);
     }
     const batch = await call('POST', '/emails/batch', [
       { to: 'a@example.com', template: { id: template.body.id }, text: 'x' },
     ]);
-    expectError(batch, 422, 'validation_error');
+    expectError(batch, 422);
     expect(account.outbox).toEqual([]);
   });
 
@@ -298,15 +267,13 @@ describe('POST /emails', () => {
     const { account, send, email, call } = setup({ quota: { daily: 2 } });
     expect((await send()).status).toBe(200);
     const batch = await call('POST', '/emails/batch', [email(), email()]);
-    expectError(
-      batch,
-      429,
-      'daily_quota_exceeded',
-      'You have reached your daily email sending quota.',
-    );
+    expectError(batch, 429, {
+      name: 'daily_quota_exceeded',
+      message: 'You have reached your daily email sending quota.',
+    });
     expect((await send()).status).toBe(200);
     const over = await send();
-    expectError(over, 429, 'daily_quota_exceeded');
+    expectError(over, 429, { name: 'daily_quota_exceeded' });
     // Seconds to midnight UTC on the account clock (10:00 → 14 hours).
     expect(over.headers['retry-after']).toBe('50400');
     expect(account.outbox).toHaveLength(2);
@@ -542,14 +509,10 @@ describe('scheduling', () => {
     expectError(
       await call('PATCH', `/emails/${id}`, { scheduled_at: 'whenever' }),
       422,
-      'validation_error',
     );
-    expectError(
-      await call('PATCH', `/emails/${id}`, {}),
-      422,
-      'validation_error',
-      'Missing `scheduled_at` field.',
-    );
+    expectError(await call('PATCH', `/emails/${id}`, {}), 422, {
+      message: 'Missing `scheduled_at` field.',
+    });
 
     const cancel = await call('POST', `/emails/${id}/cancel`);
     expect(cancel.status).toBe(200);
@@ -558,8 +521,7 @@ describe('scheduling', () => {
     const again = await call('PATCH', `/emails/${id}`, {
       scheduled_at: 'in 5 hours',
     });
-    expectError(again, 422, 'validation_error');
-    expect(again.body.message).toMatch(/not scheduled/);
+    expectError(again, 422, /not scheduled/);
     expect((await call('POST', `/emails/${id}/cancel`)).body.message).toMatch(
       /not scheduled/,
     );
@@ -569,13 +531,11 @@ describe('scheduling', () => {
 
     const sent = (await send()).body.id;
     const late = await call('POST', `/emails/${sent}/cancel`);
-    expectError(late, 422, 'validation_error');
-    expect(late.body.message).toMatch(/not scheduled/);
+    expectError(late, 422, /not scheduled/);
     expectError(
       await call('PATCH', `/emails/${MISSING}`, { scheduled_at: 'in 1 hour' }),
       404,
-      'not_found',
-      'Email not found',
+      { message: 'Email not found' },
     );
     expect(fake.violations).toEqual([]);
   });
@@ -600,7 +560,6 @@ describe('scheduling', () => {
     expectError(
       await call('PATCH', `/emails/${id}`, { scheduled_at: 'in 1 hour' }),
       422,
-      'validation_error',
     );
     expectSpecEvents(account);
   });
@@ -627,8 +586,7 @@ describe('scheduling', () => {
   it('exports settleEmails(account, ctx) for areas that read the events', async () => {
     // Another area's override settles the outbox before reading events.
     const read = [];
-    const fake = createFake({
-      spec,
+    const { account, call } = setup(undefined, {
       overrides: {
         ...overrides,
         'GET /webhooks': (ctx) => {
@@ -638,19 +596,6 @@ describe('scheduling', () => {
         },
       },
     });
-    const account = fake.createAccount();
-    fake.registerKey('re_full_0001', { account });
-    const call = (method, url, body) =>
-      fake.handle({
-        method,
-        url,
-        headers: {
-          authorization: 'Bearer re_full_0001',
-          'user-agent': 'n8n-nodes-resend',
-          ...(body ? { 'content-type': 'application/json' } : {}),
-        },
-        body: body ? Buffer.from(JSON.stringify(body)) : undefined,
-      });
     const sent = await call('POST', '/emails', {
       from: FROM,
       to: 'delivered@resend.dev',
@@ -675,8 +620,7 @@ describe('scheduling', () => {
   it('rejects a bad scheduled_at on send', async () => {
     const { account, send } = setup();
     const res = await send({ scheduled_at: 'next blue moon' });
-    expectError(res, 422, 'validation_error');
-    expect(res.body.message).toMatch(/scheduled_at/);
+    expectError(res, 422, /scheduled_at/);
     expect(account.outbox).toEqual([]);
   });
 });
@@ -706,19 +650,13 @@ describe('POST /emails/batch', () => {
       '/emails/batch',
       Array.from({ length: 101 }, () => email()),
     );
-    expectError(tooMany, 422, 'validation_error');
-    expect(tooMany.body.message).toMatch(/100/);
+    expectError(tooMany, 422, /100/);
     const withFile = await call('POST', '/emails/batch', [
       email(),
       email({ attachments: [{ filename: 'a.txt', content: 'aGk=' }] }),
     ]);
-    expectError(withFile, 422, 'validation_error');
-    expect(withFile.body.message).toMatch(/attachments/);
-    expectError(
-      await call('POST', '/emails/batch', []),
-      422,
-      'validation_error',
-    );
+    expectError(withFile, 422, /attachments/);
+    expectError(await call('POST', '/emails/batch', []), 422);
     expect(account.outbox).toEqual([]);
     const hundred = await call(
       'POST',
@@ -748,15 +686,14 @@ describe('POST /emails/batch', () => {
       email({ to: 'not-an-email' }),
       email({ from: undefined }),
     ]);
-    expectError(res, 422, 'validation_error');
-    expect(res.body.message).toMatch(/^Invalid `to` field/);
+    expectError(res, 422, /^Invalid `to` field/);
     const unverified = await call(
       'POST',
       '/emails/batch',
       [email({ from: 'x@acme.test' })],
-      { 'x-batch-validation': 'strict' },
+      { headers: { 'x-batch-validation': 'strict' } },
     );
-    expectError(unverified, 403, 'validation_error');
+    expectError(unverified, 403);
     expect(account.outbox).toEqual([]);
   });
 
@@ -766,7 +703,7 @@ describe('POST /emails/batch', () => {
       'POST',
       '/emails/batch',
       [email(), email({ to: 'not-an-email' }), email({ subject: undefined })],
-      { 'x-batch-validation': 'permissive' },
+      { headers: { 'x-batch-validation': 'permissive' } },
     );
     expect(res.status).toBe(200);
     expect(res.body).toEqual({
@@ -855,23 +792,18 @@ describe('attachments', () => {
     expectError(
       await call('GET', `/emails/${id}/attachments/${MISSING}`),
       404,
-      'not_found',
-      'Attachment not found',
+      { message: 'Attachment not found' },
     );
-    expectError(
-      await call('GET', `/emails/${MISSING}/attachments`),
-      404,
-      'not_found',
-      'Email not found',
-    );
+    expectError(await call('GET', `/emails/${MISSING}/attachments`), 404, {
+      message: 'Email not found',
+    });
     expect(fake.violations).toEqual([]);
   });
 
   it('needs content or a path', async () => {
     const { account, send } = setup();
     const res = await send({ attachments: [{ filename: 'empty.txt' }] });
-    expectError(res, 422, 'validation_error');
-    expect(res.body.message).toMatch(/content.*path/);
+    expectError(res, 422, /content.*path/);
     expect(account.outbox).toEqual([]);
   });
 });
@@ -910,35 +842,23 @@ describe('POST /emails/{email_id}/share', () => {
       expectError(
         await call('POST', `/emails/${id}/share`, { expires_in: over }),
         422,
-        'validation_error',
-        'The `expires_in` must not exceed 48 hours.',
+        { message: 'The `expires_in` must not exceed 48 hours.' },
       );
     }
     // The fake's duration grammar is its own, and its message says so.
     expectError(
       await call('POST', `/emails/${id}/share`, { expires_in: 'a while' }),
       422,
-      'validation_error',
-      expect.stringMatching(
-        /`expires_in`.*"a while".*the fake's own parsing limit, not a documented Resend rule/,
-      ),
+      /`expires_in`.*"a while".*the fake's own parsing limit, not a documented Resend rule/,
     );
     const zero = await call('POST', `/emails/${id}/share`, {
       expires_in: '0m',
     });
-    expectError(
-      zero,
-      422,
-      'validation_error',
-      expect.stringMatching(/`expires_in`/),
-    );
+    expectError(zero, 422, /`expires_in`/);
     expect(zero.body.message).not.toMatch(/parsing limit/);
-    expectError(
-      await call('POST', `/emails/${MISSING}/share`, {}),
-      404,
-      'not_found',
-      'Email not found',
-    );
+    expectError(await call('POST', `/emails/${MISSING}/share`, {}), 404, {
+      message: 'Email not found',
+    });
     expect(fake.violations).toEqual([]);
   });
 });
@@ -977,12 +897,9 @@ describe('GET /emails and GET /emails/{email_id}', () => {
       created_at: '2026-01-15T10:00:00.000Z',
       last_event: 'delivered',
     });
-    expectError(
-      await call('GET', `/emails/${MISSING}`),
-      404,
-      'not_found',
-      'Email not found',
-    );
+    expectError(await call('GET', `/emails/${MISSING}`), 404, {
+      message: 'Email not found',
+    });
     expect(fake.violations).toEqual([]);
   });
 });
@@ -1063,7 +980,7 @@ describe('GET /emails/metrics', () => {
     const { call, ids } = await sent();
     const bad = async (query) => {
       const res = await call('GET', `/emails/metrics?${query}`);
-      expectError(res, 422, 'validation_error');
+      expectError(res, 422);
       return res.body.message;
     };
     expect(await bad('start_date=2026-01-15&end_date=2026-01-14')).toMatch(
@@ -1119,7 +1036,7 @@ describe('GET /emails/metrics', () => {
         start,
         '2026-01-15T10:00:00Z',
       );
-      expectError(res, 422, 'validation_error');
+      expectError(res, 422);
       expect(res.body.message, granularity).toMatch(/10,000 periods/);
     }
   });
@@ -1201,12 +1118,8 @@ describe('receiving', () => {
       'GET',
       '/emails/receiving?start_date=2026-12-02&end_date=2026-12-01',
     );
-    expectError(badRange, 422, 'validation_error');
-    expectError(
-      await call('GET', '/emails/receiving?start_date=soon'),
-      422,
-      'validation_error',
-    );
+    expectError(badRange, 422);
+    expectError(await call('GET', '/emails/receiving?start_date=soon'), 422);
     expect(fake.violations).toEqual([]);
   });
 
@@ -1227,12 +1140,9 @@ describe('receiving', () => {
       html_format: 'cid',
       html: '<p><img src="cid:logo"></p>',
     });
-    expectError(
-      await call('GET', `/emails/receiving/${MISSING}`),
-      404,
-      'not_found',
-      'Email not found',
-    );
+    expectError(await call('GET', `/emails/receiving/${MISSING}`), 404, {
+      message: 'Email not found',
+    });
     expect(fake.violations).toEqual([]);
   });
 
@@ -1257,14 +1167,12 @@ describe('receiving', () => {
     expectError(
       await call('GET', `/emails/receiving/${R2}/attachments/${RA}`),
       404,
-      'not_found',
-      'Attachment not found',
+      { message: 'Attachment not found' },
     );
     expectError(
       await call('GET', `/emails/receiving/${MISSING}/attachments`),
       404,
-      'not_found',
-      'Email not found',
+      { message: 'Email not found' },
     );
     expect(fake.violations).toEqual([]);
   });
@@ -1373,12 +1281,9 @@ describe('logs', () => {
       ['/logs', '2026-01-15T10:00:05.000Z'],
     ]);
     expect(newest.body.has_more).toBe(true);
-    expectError(
-      await call('GET', `/logs/${MISSING}`),
-      404,
-      'not_found',
-      'Log not found',
-    );
+    expectError(await call('GET', `/logs/${MISSING}`), 404, {
+      message: 'Log not found',
+    });
     expect(fake.violations).toEqual([]);
   });
 

@@ -3,9 +3,7 @@ import addFormats from 'ajv-formats';
 import { describe, expect, it } from 'vitest';
 import { createFake } from '../../e2e/fake/engine.mjs';
 import { isVerifiedSender } from '../../e2e/fake/overrides/outbox.mjs';
-import { loadSpec } from '../../e2e/spec/load.mjs';
-
-const { spec } = loadSpec();
+import { expectError, fakeAccount, spec } from './helpers/fake.mjs';
 
 const START = Date.parse('2026-01-15T10:00:00.000Z');
 const MINUTE = 60_000;
@@ -17,27 +15,14 @@ const UUID =
 const D1 = '11111111-1111-4111-8111-111111111111';
 const D2 = '22222222-2222-4222-8222-222222222222';
 
-/** A fake with one account, set up with `accountSetup`, and request helpers. */
 function setup(accountSetup) {
-  const fake = createFake({ spec });
-  const account = fake.createAccount(accountSetup);
-  fake.registerKey('re_full_0001', { account });
-  const call = (method, url, body) =>
-    fake.handle({
-      method,
-      url,
-      headers: {
-        authorization: 'Bearer re_full_0001',
-        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
-      },
-      body: body === undefined ? undefined : Buffer.from(JSON.stringify(body)),
-    });
+  const { call, ok, account, fake } = fakeAccount(accountSetup);
   const create = async (body) => {
     const res = await call('POST', '/domains', body);
     expect(res.status, JSON.stringify(res.body)).toBe(201);
     return res.body;
   };
-  const get = async (id) => (await call('GET', `/domains/${id}`)).body;
+  const get = (id) => ok('GET', `/domains/${id}`);
   const send = (from) =>
     call('POST', '/emails', {
       from,
@@ -52,18 +37,6 @@ function setup(accountSetup) {
     )?.id;
   return { fake, account, call, create, get, send, idOf };
 }
-
-const expectError = (res, status, name) => {
-  expect(res.status).toBe(status);
-  expect(res.body).toEqual({
-    statusCode: status,
-    name:
-      name ??
-      { 404: 'not_found', 422: 'validation_error' }[status] ??
-      expect.any(String),
-    message: expect.any(String),
-  });
-};
 
 /** Webhook event schemas from the spec, by event type. */
 const eventSchemas = (() => {
@@ -310,27 +283,23 @@ describe('POST /domains', () => {
     expect(fake.violations).toEqual([]);
   });
 
-  it('refuses a duplicate name, a bad name and no capability', async () => {
+  it.each([
+    ['a duplicate name', { name: 'example.com' }, /example\.com.*already/],
+    ['a duplicate name in another case', { name: 'EXAMPLE.com' }],
+    ['a bad name', { name: 'not a domain' }],
+    ['a name without a dot', { name: 'localhost' }],
+    [
+      'no capability',
+      { name: 'x.example.com', capabilities: { sending: 'disabled' } },
+      /capabilit/,
+    ],
+    [
+      'a bad return path',
+      { name: 'x.example.com', custom_return_path: 'not a label' },
+    ],
+  ])('refuses %s', async (_label, body, message) => {
     const { call } = setup();
-    const res = await call('POST', '/domains', { name: 'example.com' });
-    expectError(res, 422);
-    expect(res.body.message).toMatch(/example\.com.*already/);
-    expectError(await call('POST', '/domains', { name: 'EXAMPLE.com' }), 422);
-    expectError(await call('POST', '/domains', { name: 'not a domain' }), 422);
-    expectError(await call('POST', '/domains', { name: 'localhost' }), 422);
-    const none = await call('POST', '/domains', {
-      name: 'x.example.com',
-      capabilities: { sending: 'disabled' },
-    });
-    expectError(none, 422);
-    expect(none.body.message).toMatch(/capabilit/);
-    expectError(
-      await call('POST', '/domains', {
-        name: 'x.example.com',
-        custom_return_path: 'not a label',
-      }),
-      422,
-    );
+    expectError(await call('POST', '/domains', body), 422, message);
     const list = await call('GET', '/domains');
     expect(list.body.data.map((d) => d.name)).toEqual(['example.com']);
   });
@@ -402,17 +371,9 @@ describe('POST /domains/{domain_id}/verify', () => {
   it('lets a domain send once its check is due, before any domains read', async () => {
     const { call, create, get, send, account } = setup();
     const { id } = await create({ name: 'send.example.com' });
-    expectError(
-      await send('Me <me@send.example.com>'),
-      403,
-      'validation_error',
-    );
+    expectError(await send('Me <me@send.example.com>'), 403);
     await call('POST', `/domains/${id}/verify`);
-    expectError(
-      await send('Me <me@send.example.com>'),
-      403,
-      'validation_error',
-    );
+    expectError(await send('Me <me@send.example.com>'), 403);
     account.clock.advance(2 * MINUTE);
     expect((await send('Me <me@send.example.com>')).status).toBe(200);
     // The status change is stamped when the check ended, not when read.
@@ -424,21 +385,17 @@ describe('POST /domains/{domain_id}/verify', () => {
     ]);
   });
 
-  it('answers 404 for a missing domain on every domain operation', async () => {
+  it.each([
+    ['GET', `/domains/${MISSING}`],
+    ['PATCH', `/domains/${MISSING}`, { open_tracking: true }],
+    ['DELETE', `/domains/${MISSING}`],
+    ['POST', `/domains/${MISSING}/verify`],
+    ['POST', `/domains/${MISSING}/forge`, {}],
+    ['GET', `/domains/${MISSING}/claim`],
+    ['POST', `/domains/${MISSING}/claim/verify`],
+  ])('answers 404 for a missing domain on %s %s', async (...request) => {
     const { call } = setup();
-    for (const [method, url, body] of [
-      ['GET', `/domains/${MISSING}`],
-      ['PATCH', `/domains/${MISSING}`, { open_tracking: true }],
-      ['DELETE', `/domains/${MISSING}`],
-      ['POST', `/domains/${MISSING}/verify`],
-      ['POST', `/domains/${MISSING}/forge`, {}],
-      ['GET', `/domains/${MISSING}/claim`],
-      ['POST', `/domains/${MISSING}/claim/verify`],
-    ]) {
-      const res = await call(method, url, body);
-      expectError(res, 404);
-      expect(res.body.message, `${method} ${url}`).toMatch(/Domain not found/);
-    }
+    expectError(await call(...request), 404, /Domain not found/);
   });
 });
 
@@ -498,13 +455,12 @@ describe('PATCH /domains/{domain_id}', () => {
       sending: 'disabled',
       receiving: 'enabled',
     });
-    expectError(await send('a@both.example.com'), 403, 'validation_error');
+    expectError(await send('a@both.example.com'), 403);
     // With sending off, turning receiving off too would leave neither.
     const res = await call('PATCH', `/domains/${D1}`, {
       capabilities: { receiving: 'disabled' },
     });
-    expectError(res, 422);
-    expect(res.body.message).toMatch(/capabilit/);
+    expectError(res, 422, /capabilit/);
     expect((await get(D1)).capabilities).toEqual({
       sending: 'disabled',
       receiving: 'enabled',
@@ -542,8 +498,7 @@ describe('POST /domains/{domain_id}/forge', () => {
     const res = await call('POST', `/domains/${idOf('example.com')}/verify`, {
       scope: ['forge'],
     });
-    expectError(res, 422, 'forge_not_enabled');
-    expect(res.body.message).toMatch(/Forge/);
+    expectError(res, 422, { name: 'forge_not_enabled', message: /Forge/ });
   });
 
   it('enables Forge with a pending CNAME; calling again returns the same state', async () => {
@@ -617,11 +572,9 @@ describe('POST /domains/{domain_id}/forge', () => {
         },
       ],
     });
-    expectError(
-      await call('POST', `/domains/${D1}/forge`, {}),
-      422,
-      'forge_unavailable',
-    );
+    expectError(await call('POST', `/domains/${D1}/forge`, {}), 422, {
+      name: 'forge_unavailable',
+    });
     const id = idOf('example.com');
     for (const label of ['send', 'links']) {
       expectError(
@@ -629,7 +582,7 @@ describe('POST /domains/{domain_id}/forge', () => {
           custom_return_path: label,
         }),
         422,
-        'return_path_unavailable',
+        { name: 'return_path_unavailable' },
       );
     }
   });
@@ -684,8 +637,7 @@ describe('domain claims', () => {
   it('refuses to claim a domain the account has', async () => {
     const { call } = setup();
     const res = await call('POST', '/domains/claim', { name: 'Example.com' });
-    expectError(res, 422);
-    expect(res.body.message).toMatch(/already/);
+    expectError(res, 422, /already/);
   });
 
   it('verifies a claim: pending while it checks, completed 60 s later', async () => {
@@ -762,25 +714,27 @@ describe('domain claims', () => {
       name: 'again.test',
       custom_return_path: 'not a label!',
     });
-    expectError(bad, 422);
-    expect(bad.body.message).toMatch(/custom_return_path/);
+    expectError(bad, 422, /custom_return_path/);
     expect((await call('GET', url)).body).toMatchObject({
       id: first.id,
       status: 'expired',
     });
   });
 
-  it('answers 404 for the claim of a domain without one, or deleted', async () => {
-    const { call, idOf } = setup();
-    const id = idOf('example.com');
-    for (const [method, url] of [
-      ['GET', `/domains/${id}/claim`],
-      ['POST', `/domains/${id}/claim/verify`],
-    ]) {
-      const res = await call(method, url);
-      expectError(res, 404);
-      expect(res.body.message).toMatch(/claim not found/);
-    }
+  it.each([
+    ['GET', '/claim'],
+    ['POST', '/claim/verify'],
+  ])(
+    'answers 404 for %s %s of a domain without a claim',
+    async (method, tail) => {
+      const { call, idOf } = setup();
+      const res = await call(method, `/domains/${idOf('example.com')}${tail}`);
+      expectError(res, 404, /claim not found/);
+    },
+  );
+
+  it('answers 404 for the claim of a deleted domain', async () => {
+    const { call } = setup();
     const claim = (await call('POST', '/domains/claim', { name: 'd.test' }))
       .body;
     const deleted = await call('DELETE', `/domains/${claim.domain_id}`);
@@ -802,7 +756,7 @@ describe('DELETE /domains/{domain_id}', () => {
     expect(res.body).toEqual({ object: 'domain', id, deleted: true });
     expectError(await call('GET', `/domains/${id}`), 404);
     expect((await call('GET', '/domains')).body.data).toEqual([]);
-    expectError(await send('a@example.com'), 403, 'validation_error');
+    expectError(await send('a@example.com'), 403);
     expect(eventsOf(account, id)).toEqual([
       ['domain.deleted', 'verified', at(0)],
     ]);

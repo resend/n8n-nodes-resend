@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createFake } from '../../e2e/fake/engine.mjs';
-import { loadSpec } from '../../e2e/spec/load.mjs';
-
-const { spec } = loadSpec();
+import { expectError, fakeAccount, spec } from './helpers/fake.mjs';
 
 const START = Date.parse('2026-01-15T10:00:00.000Z');
 const SECOND = 1000;
@@ -43,37 +41,15 @@ const ACCOUNT = {
 };
 
 function setup(accountSetup = ACCOUNT) {
-  const fake = createFake({ spec });
-  const account = fake.createAccount(accountSetup);
-  fake.registerKey('re_full_0001', { account });
-  const call = (method, url, body, headers = {}) =>
-    fake.handle({
-      method,
-      url,
-      headers: {
-        authorization: 'Bearer re_full_0001',
-        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
-        ...headers,
-      },
-      body: body === undefined ? undefined : Buffer.from(JSON.stringify(body)),
-    });
-  const send = (body, headers) => call('POST', '/events/send', body, headers);
+  const { fake, account, call } = fakeAccount(accountSetup);
+  const send = (body, headers) =>
+    call('POST', '/events/send', body, { headers });
   const runs = async (id = SEEDED) =>
     (await call('GET', `/automations/${id}/runs`)).body.data;
   const getEvent = async (identifier) =>
     (await call('GET', `/events/${encodeURIComponent(identifier)}`)).body;
   return { fake, account, call, send, runs, getEvent };
 }
-
-const expectError = (res, status, name, message) => {
-  expect(res.status, JSON.stringify(res.body)).toBe(status);
-  expect(res.body).toEqual({
-    statusCode: status,
-    name,
-    message: expect.any(String),
-  });
-  if (message) expect(res.body.message).toMatch(message);
-};
 
 describe('events', () => {
   it('creates an event that GET finds by id or name, and the list shows', async () => {
@@ -119,12 +95,7 @@ describe('events', () => {
     });
     const page = await call('GET', '/events?limit=1');
     expect(page.body.has_more).toBe(true);
-    expectError(
-      await call('GET', `/events/${MISSING}`),
-      404,
-      'not_found',
-      /not found/,
-    );
+    expectError(await call('GET', `/events/${MISSING}`), 404, /not found/);
     expect(fake.violations).toEqual([]);
   });
 
@@ -134,14 +105,12 @@ describe('events', () => {
     expectError(
       await call('POST', '/events', { name: 'resend:email.sent' }),
       422,
-      'validation_error',
       /resend:/,
     );
     await call('POST', '/events', { name: 'user.created' });
     expectError(
       await call('POST', '/events', { name: 'user.created' }),
       422,
-      'validation_error',
       /already exists/,
     );
     // Resend's docs: flat key/type pairs of string, number, boolean, date.
@@ -151,7 +120,6 @@ describe('events', () => {
         schema: { plan: 'text' },
       }),
       422,
-      'validation_error',
       /"plan"/,
     );
     expectError(
@@ -160,7 +128,6 @@ describe('events', () => {
         schema: { plan: { type: 'string' } },
       }),
       422,
-      'validation_error',
       /"plan"/,
     );
     expect((await call('GET', '/events')).body.data).toHaveLength(1);
@@ -197,12 +164,10 @@ describe('events', () => {
     expectError(
       await call('PATCH', `/events/${id}`, { schema: { plan: 'text' } }),
       422,
-      'validation_error',
     );
     expectError(
       await call('PATCH', '/events/user.deleted', { schema: null }),
       404,
-      'not_found',
     );
   });
 
@@ -213,8 +178,8 @@ describe('events', () => {
     const res = await call('DELETE', '/events/user.created');
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ object: 'event', id, deleted: true });
-    expectError(await call('GET', `/events/${id}`), 404, 'not_found');
-    expectError(await call('DELETE', `/events/${id}`), 404, 'not_found');
+    expectError(await call('GET', `/events/${id}`), 404);
+    expectError(await call('DELETE', `/events/${id}`), 404);
   });
 });
 
@@ -234,34 +199,36 @@ describe('POST /events/send', () => {
     expect(fake.violations).toEqual([]);
   });
 
-  it('wants exactly one of contact_id and email, and a contact_id that exists', async () => {
-    const { send, runs } = setup();
-    // Resend's docs: "Either contact_id or email must be provided, but not
-    // both."
-    expectError(
-      await send({ event: 'user.created' }),
+  // Resend's docs: "Either contact_id or email must be provided, but not
+  // both."
+  it.each([
+    [
+      'neither contact_id nor email',
+      { event: 'user.created' },
       422,
-      'validation_error',
       /contact_id.*email/,
-    );
-    expectError(
-      await send({ event: 'user.created', contact_id: ADA, email: ADA_EMAIL }),
+    ],
+    [
+      'both contact_id and email',
+      { event: 'user.created', contact_id: ADA, email: ADA_EMAIL },
       422,
-      'validation_error',
       /contact_id.*email/,
-    );
-    expectError(
-      await send({ event: 'user.created', contact_id: MISSING }),
+    ],
+    [
+      'a contact_id that does not exist',
+      { event: 'user.created', contact_id: MISSING },
       404,
-      'not_found',
       /not found/,
-    );
-    expectError(
-      await send({ event: 'resend:email.sent', contact_id: ADA }),
+    ],
+    [
+      'a reserved event name',
+      { event: 'resend:email.sent', contact_id: ADA },
       422,
-      'validation_error',
       /resend:/,
-    );
+    ],
+  ])('refuses %s', async (_label, body, status, message) => {
+    const { send, runs } = setup();
+    expectError(await send(body), status, message);
     expect(await runs()).toEqual([]);
   });
 
@@ -344,7 +311,6 @@ describe('POST /events/send', () => {
         payload: { seats: 'many' },
       }),
       422,
-      'validation_error',
       /seats/,
     );
     expectError(
@@ -354,7 +320,6 @@ describe('POST /events/send', () => {
         payload: { renews_at: 'someday' },
       }),
       422,
-      'validation_error',
       /renews_at/,
     );
     expect(await runs()).toEqual([]);
@@ -385,7 +350,6 @@ describe('POST /events/send', () => {
     expectError(
       await call('GET', '/contacts/delivered+nobody@resend.dev'),
       404,
-      'not_found',
     );
     // Resend's docs: one is created automatically when the Automation runs.
     await send({ event: 'user.created', email: NEW });
@@ -508,7 +472,7 @@ describe('POST /events/send with an Idempotency-Key', () => {
     expect(later.headers['idempotent-replayed']).toBe('false');
     expect(await runs()).toHaveLength(2);
     const long = await send(body, key('k'.repeat(257)));
-    expectError(long, 400, 'invalid_idempotency_key');
+    expectError(long, 400, { name: 'invalid_idempotency_key' });
   });
 });
 

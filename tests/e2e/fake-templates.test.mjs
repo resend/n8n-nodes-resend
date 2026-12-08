@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createFake } from '../../e2e/fake/engine.mjs';
-import { loadSpec } from '../../e2e/spec/load.mjs';
-
-const { spec } = loadSpec();
+import { expectError, fakeAccount } from './helpers/fake.mjs';
 
 const START = Date.parse('2026-01-15T10:00:00.000Z');
 const MINUTE = 60_000;
@@ -12,21 +9,8 @@ const UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const FROM = 'Acme <me@example.com>';
 
-/** A fake with one account, set up with `accountSetup`, and request helpers. */
 function setup(accountSetup) {
-  const fake = createFake({ spec });
-  const account = fake.createAccount(accountSetup);
-  fake.registerKey('re_full_0001', { account });
-  const call = (method, url, body) =>
-    fake.handle({
-      method,
-      url,
-      headers: {
-        authorization: 'Bearer re_full_0001',
-        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
-      },
-      body: body === undefined ? undefined : Buffer.from(JSON.stringify(body)),
-    });
+  const { call, ok, fake, account } = fakeAccount(accountSetup);
   const create = async (body) => {
     const res = await call('POST', '/templates', body);
     expect(res.status, JSON.stringify(res.body)).toBe(201);
@@ -37,8 +21,7 @@ function setup(accountSetup) {
     expect(res.status, JSON.stringify(res.body)).toBe(200);
     return res;
   };
-  const get = async (idOrAlias) =>
-    (await call('GET', `/templates/${idOrAlias}`)).body;
+  const get = (idOrAlias) => ok('GET', `/templates/${idOrAlias}`);
   const send = (template, fields = {}) =>
     call('POST', '/emails', {
       to: ['delivered@resend.dev'],
@@ -47,16 +30,6 @@ function setup(accountSetup) {
     });
   return { fake, account, call, create, publish, get, send };
 }
-
-const expectError = (res, status, message) => {
-  expect(res.status, JSON.stringify(res.body)).toBe(status);
-  expect(res.body).toEqual({
-    statusCode: status,
-    name: { 404: 'not_found', 422: 'validation_error' }[status],
-    message: expect.any(String),
-  });
-  if (message) expect(res.body.message).toMatch(message);
-};
 
 const WELCOME = {
   name: 'Welcome',
@@ -126,41 +99,54 @@ describe('POST /templates', () => {
     expect(fake.violations).toEqual([]);
   });
 
-  it('checks variables as Resend documents them', async () => {
-    const { account, call, create } = setup();
-    const refused = [
+  it.each([
+    [
+      'a number fallback that is a string',
+      [{ key: 'N', type: 'number', fallback_value: '25' }],
+      /must be a number/,
+    ],
+    [
+      'a string fallback that is a number',
+      [{ key: 'S', type: 'string', fallback_value: 3 }],
+      /must be a string/,
+    ],
+    ['a reserved key', [{ key: 'FIRST_NAME', type: 'string' }], /reserved/],
+    [
+      'a reserved key in lower case',
+      [{ key: 'contact', type: 'string' }],
+      /reserved/,
+    ],
+    [
+      'a key with a space',
+      [{ key: 'my var', type: 'string' }],
+      /letters, numbers and underscores/,
+    ],
+    [
+      'a key twice',
       [
-        [{ key: 'N', type: 'number', fallback_value: '25' }],
-        /must be a number/,
+        { key: 'A', type: 'string' },
+        { key: 'A', type: 'number' },
       ],
-      [[{ key: 'S', type: 'string', fallback_value: 3 }], /must be a string/],
-      [[{ key: 'FIRST_NAME', type: 'string' }], /reserved/],
-      [[{ key: 'contact', type: 'string' }], /reserved/],
-      [[{ key: 'my var', type: 'string' }], /letters, numbers and underscores/],
-      [
-        [
-          { key: 'A', type: 'string' },
-          { key: 'A', type: 'number' },
-        ],
-        /twice/,
-      ],
-      [
-        Array.from({ length: 51 }, (_, i) => ({
-          key: `V${i}`,
-          type: 'string',
-        })),
-        /at most 50/,
-      ],
-    ];
-    for (const [variables, message] of refused) {
-      const res = await call('POST', '/templates', {
-        name: 'x',
-        html: 'x',
-        variables,
-      });
-      expectError(res, 422, message);
-    }
+      /twice/,
+    ],
+    [
+      'more than 50 variables',
+      Array.from({ length: 51 }, (_, i) => ({ key: `V${i}`, type: 'string' })),
+      /at most 50/,
+    ],
+  ])('refuses %s', async (_label, variables, message) => {
+    const { account, call } = setup();
+    const res = await call('POST', '/templates', {
+      name: 'x',
+      html: 'x',
+      variables,
+    });
+    expectError(res, 422, message);
     expect(account.store.collection('/templates').size).toBe(0);
+  });
+
+  it('takes number, boolean, list and object fallbacks of the right type', async () => {
+    const { create } = setup();
     await create({
       name: 'ok',
       html: 'x',

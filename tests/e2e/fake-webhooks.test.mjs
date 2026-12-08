@@ -3,10 +3,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createFake } from '../../e2e/fake/engine.mjs';
 import { listen } from '../../e2e/fake/server.mjs';
 import { deliver, loopbackTarget, signSvix } from '../../e2e/fake/webhooks.mjs';
-import { loadSpec } from '../../e2e/spec/load.mjs';
+import { expectError, fakeAccount, spec } from './helpers/fake.mjs';
 import { closeServers, receiver, triggerVerdict } from './helpers/servers.mjs';
-
-const { spec } = loadSpec();
 
 const START = Date.parse('2026-01-15T10:00:00.000Z');
 const SECOND = 1000;
@@ -35,21 +33,8 @@ const RETRIES = [
 
 afterEach(closeServers);
 
-/** A fake with one account and a key for it, and request helpers. */
 function setup(accountSetup) {
-  const fake = createFake({ spec });
-  const account = fake.createAccount(accountSetup);
-  fake.registerKey('re_full_0001', { account });
-  const call = (method, url, body) =>
-    fake.handle({
-      method,
-      url,
-      headers: {
-        authorization: 'Bearer re_full_0001',
-        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
-      },
-      body: body === undefined ? undefined : Buffer.from(JSON.stringify(body)),
-    });
+  const { call, fake, account } = fakeAccount(accountSetup);
   const create = async (endpoint, events = ['email.sent']) => {
     const res = await call('POST', '/webhooks', { endpoint, events });
     expect(res.status, JSON.stringify(res.body)).toBe(201);
@@ -69,16 +54,6 @@ function setup(accountSetup) {
     (await call('GET', `/webhooks/${id}/events/${eventId}/attempts`)).body.data;
   return { fake, account, call, create, send, events, attempts };
 }
-
-const expectError = (res, status, name, message) => {
-  expect(res.status, JSON.stringify(res.body)).toBe(status);
-  expect(res.body).toEqual({
-    statusCode: status,
-    name,
-    message: expect.any(String),
-  });
-  if (message) expect(res.body.message).toMatch(message);
-};
 
 describe('signSvix', () => {
   it("reproduces Svix's published test vector", () => {
@@ -215,58 +190,58 @@ describe('webhooks CRUD', () => {
       ['GET', `/webhooks/${MISSING}/events/msg_1srOrx2ZWZBpBUvZwXKQmoEYga2`],
     ]) {
       const body = method === 'PATCH' ? { status: 'enabled' } : undefined;
-      expectError(
-        await call(method, path, body),
-        404,
-        'not_found',
-        /not found/i,
-      );
+      expectError(await call(method, path, body), 404, /not found/i);
     }
     expect(fake.violations).toEqual([]);
   });
 
-  it('refuses an endpoint that is no http(s) URL and unknown event types', async () => {
-    const { call, create } = setup();
-    for (const endpoint of ['not a url', 'ftp://example.com/hook']) {
-      expectError(
-        await call('POST', '/webhooks', { endpoint, events: ['email.sent'] }),
-        422,
-        'validation_error',
-        /endpoint/,
-      );
-    }
-    expectError(
-      await call('POST', '/webhooks', {
-        endpoint: 'https://example.com/hook',
-        events: ['email.sent', 'email.teleported'],
-      }),
-      422,
-      'validation_error',
-      /email\.teleported/,
-    );
-    // The spec: `events` is required and has at least one item.
-    expectError(
-      await call('POST', '/webhooks', {
-        endpoint: 'https://example.com/hook',
-        events: [],
-      }),
-      422,
-      'validation_error',
-    );
-    const { id } = await create('https://example.com/hook');
-    expectError(
-      await call('PATCH', `/webhooks/${id}`, { endpoint: 'nope' }),
-      422,
-      'validation_error',
+  const HOOK = 'https://example.com/hook';
+  it.each([
+    [
+      'an endpoint that is no URL',
+      'POST',
+      '/webhooks',
+      { endpoint: 'not a url', events: ['email.sent'] },
       /endpoint/,
-    );
-    expectError(
-      await call('PATCH', `/webhooks/${id}`, { events: ['nope.nope'] }),
-      422,
-      'validation_error',
+    ],
+    [
+      'an endpoint that is not http(s)',
+      'POST',
+      '/webhooks',
+      { endpoint: 'ftp://example.com/hook', events: ['email.sent'] },
+      /endpoint/,
+    ],
+    [
+      'an unknown event type',
+      'POST',
+      '/webhooks',
+      { endpoint: HOOK, events: ['email.sent', 'email.teleported'] },
+      /email\.teleported/,
+    ],
+    // The spec: `events` is required and has at least one item.
+    ['no events', 'POST', '/webhooks', { endpoint: HOOK, events: [] }],
+    [
+      'an update to an endpoint that is no URL',
+      'PATCH',
+      '/webhooks/:id',
+      { endpoint: 'nope' },
+      /endpoint/,
+    ],
+    [
+      'an update to an unknown event type',
+      'PATCH',
+      '/webhooks/:id',
+      { events: ['nope.nope'] },
       /nope\.nope/,
-    );
-    // n8n's own webhook URL is plain http on localhost: accepted.
+    ],
+  ])('refuses %s', async (_label, method, url, body, message) => {
+    const { call, create } = setup();
+    const { id } = await create(HOOK);
+    expectError(await call(method, url.replace(':id', id), body), 422, message);
+  });
+
+  it('accepts the plain http localhost URL of n8n', async () => {
+    const { create } = setup();
     await create('http://localhost:5678/webhook/resend');
   });
 
@@ -387,7 +362,6 @@ describe('delivery', () => {
         `/webhooks/${hook.id}/events/msg_1srOrx2ZWZBpBUvZwXKQmoEYga2`,
       ),
       404,
-      'not_found',
     );
     expect(fake.violations).toEqual([]);
   });
@@ -523,7 +497,6 @@ describe('delivery', () => {
     expectError(
       await call('POST', `/webhooks/${hook.id}/events/${id}/replay`),
       422,
-      'validation_error',
       /disabled/,
     );
     expectError(
@@ -532,7 +505,6 @@ describe('delivery', () => {
         `/webhooks/${hook.id}/events/msg_1srOrx2ZWZBpBUvZwXKQmoEYga2/replay`,
       ),
       404,
-      'not_found',
     );
   });
 

@@ -1,61 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { createFake } from '../../e2e/fake/engine.mjs';
 import { segmentMembers } from '../../e2e/fake/overrides/contacts.mjs';
-import { loadSpec } from '../../e2e/spec/load.mjs';
+import { expectError, fakeAccount, spec } from './helpers/fake.mjs';
 
-const { spec } = loadSpec();
 const START = Date.parse('2026-01-15T10:00:00.000Z');
-
-/** A fake with one account, set up with `accountSetup`, and request helpers. */
-function setup(accountSetup) {
-  const fake = createFake({ spec });
-  const account = fake.createAccount(accountSetup);
-  fake.registerKey('re_full_0001', { account });
-  const call = (method, url, body) =>
-    fake.handle({
-      method,
-      url,
-      headers: {
-        authorization: 'Bearer re_full_0001',
-        ...(body ? { 'content-type': 'application/json' } : {}),
-      },
-      body: body ? Buffer.from(JSON.stringify(body)) : undefined,
-    });
-  /** `POST /contacts/imports` with `csv` as the file and `fields` as text. */
-  const importCsv = async (csv, fields = {}) => {
-    const form = new FormData();
-    form.append('file', new Blob([csv], { type: 'text/csv' }), 'c.csv');
-    for (const [key, value] of Object.entries(fields)) {
-      form.append(
-        key,
-        typeof value === 'string' ? value : JSON.stringify(value),
-      );
-    }
-    const request = new Request('http://x/', { method: 'POST', body: form });
-    return fake.handle({
-      method: 'POST',
-      url: '/contacts/imports',
-      headers: {
-        authorization: 'Bearer re_full_0001',
-        'content-type': request.headers.get('content-type'),
-      },
-      body: Buffer.from(await request.arrayBuffer()),
-    });
-  };
-  return { fake, account, call, importCsv };
-}
-
-const expectError = (res, status, name = undefined) => {
-  expect(res.status).toBe(status);
-  expect(res.body).toEqual({
-    statusCode: status,
-    name:
-      name ??
-      { 404: 'not_found', 422: 'validation_error' }[status] ??
-      expect.any(String),
-    message: expect.any(String),
-  });
-};
 
 const SEATS = '11111111-1111-4111-8111-111111111111';
 const SEG_A = '22222222-2222-4222-8222-222222222222';
@@ -64,7 +12,7 @@ const TOPIC = '44444444-4444-4444-8444-444444444444';
 
 describe('contacts', () => {
   it('keeps emails unique per account, ignoring case', async () => {
-    const { call, fake } = setup();
+    const { call, fake } = fakeAccount();
     const first = await call('POST', '/contacts', { email: 'a@example.com' });
     expect(first.status).toBe(201);
     expect(first.body).toEqual({ object: 'contact', id: expect.any(String) });
@@ -74,20 +22,17 @@ describe('contacts', () => {
     );
     const other = fake.createAccount();
     fake.registerKey('re_other_0002', { account: other });
-    const res = await fake.handle({
-      method: 'POST',
-      url: '/contacts',
-      headers: {
-        authorization: 'Bearer re_other_0002',
-        'content-type': 'application/json',
-      },
-      body: Buffer.from(JSON.stringify({ email: 'a@example.com' })),
-    });
+    const res = await call(
+      'POST',
+      '/contacts',
+      { email: 'a@example.com' },
+      { key: 're_other_0002' },
+    );
     expect(res.status).toBe(201);
   });
 
   it('rejects an invalid email with 422', async () => {
-    const { call } = setup();
+    const { call } = fakeAccount();
     for (const email of [
       'not-an-email',
       '.ada@example.com',
@@ -103,7 +48,7 @@ describe('contacts', () => {
   });
 
   it('gets, updates and deletes by id or by email', async () => {
-    const { call } = setup();
+    const { call } = fakeAccount();
     const { body } = await call('POST', '/contacts', {
       email: 'a@example.com',
       first_name: 'Ada',
@@ -139,7 +84,7 @@ describe('contacts', () => {
   });
 
   it('404s an update by an email that does not exist', async () => {
-    const { call } = setup();
+    const { call } = fakeAccount();
     expectError(
       await call('PATCH', '/contacts/nobody@example.com', { first_name: 'X' }),
       404,
@@ -147,7 +92,7 @@ describe('contacts', () => {
   });
 
   it('rejects an update to an email another contact has', async () => {
-    const { call } = setup();
+    const { call } = fakeAccount();
     await call('POST', '/contacts', { email: 'a@example.com' });
     await call('POST', '/contacts', { email: 'b@example.com' });
     expectError(
@@ -162,7 +107,7 @@ describe('contacts', () => {
     const contacts = Array.from({ length: 250 }, (_, i) => ({
       email: `c${i}@example.com`,
     }));
-    const { call } = setup({ contacts });
+    const { call } = fakeAccount({ contacts });
     const first = await call('GET', '/contacts?limit=100');
     expect(first.body.data).toHaveLength(100);
     expect(first.body.has_more).toBe(true);
@@ -186,7 +131,7 @@ describe('contacts', () => {
     const contacts = Array.from({ length: 3 }, (_, i) => ({
       email: `p${i}@example.com`,
     }));
-    const { call } = setup({ contacts, pageSize: 2 });
+    const { call } = fakeAccount({ contacts, pageSize: 2 });
     const emails = (res) => [
       res.body.data.map((contact) => contact.email),
       res.body.has_more,
@@ -209,7 +154,7 @@ describe('contact properties', () => {
   };
 
   it('stores typed values and shows them with their type', async () => {
-    const { call } = setup(props);
+    const { call } = fakeAccount(props);
     const { body } = await call('POST', '/contacts', {
       email: 'a@example.com',
       properties: { seats: 3, company: 'Acme' },
@@ -221,32 +166,33 @@ describe('contact properties', () => {
     });
   });
 
-  it('rejects a non-number for a number property with 422', async () => {
-    const { call } = setup(props);
-    expectError(
-      await call('POST', '/contacts', {
-        email: 'a@example.com',
-        properties: { seats: '3' },
-      }),
-      422,
-    );
+  it.each([
+    {
+      label: 'a string for a number on create',
+      method: 'POST',
+      url: '/contacts',
+      body: { email: 'a@example.com', properties: { seats: '3' } },
+    },
+    {
+      label: 'a string for a number on update',
+      method: 'PATCH',
+      url: '/contacts/b@example.com',
+      body: { properties: { seats: 'many' } },
+    },
+    {
+      label: 'a number for a string on update',
+      method: 'PATCH',
+      url: '/contacts/b@example.com',
+      body: { properties: { company: 5 } },
+    },
+  ])('rejects $label with 422', async ({ method, url, body }) => {
+    const { call } = fakeAccount(props);
     await call('POST', '/contacts', { email: 'b@example.com' });
-    expectError(
-      await call('PATCH', '/contacts/b@example.com', {
-        properties: { seats: 'many' },
-      }),
-      422,
-    );
-    expectError(
-      await call('PATCH', '/contacts/b@example.com', {
-        properties: { company: 5 },
-      }),
-      422,
-    );
+    expectError(await call(method, url, body), 422);
   });
 
   it('rejects a property that is not defined', async () => {
-    const { call } = setup(props);
+    const { call } = fakeAccount(props);
     expectError(
       await call('POST', '/contacts', {
         email: 'a@example.com',
@@ -257,7 +203,7 @@ describe('contact properties', () => {
   });
 
   it('clears a value with null and leaves the others', async () => {
-    const { call } = setup(props);
+    const { call } = fakeAccount(props);
     await call('POST', '/contacts', {
       email: 'a@example.com',
       properties: { seats: 3, company: 'Acme' },
@@ -272,7 +218,7 @@ describe('contact properties', () => {
   });
 
   it('checks the fallback value against the type', async () => {
-    const { call } = setup(props);
+    const { call } = fakeAccount(props);
     expectError(
       await call('POST', '/contact-properties', {
         key: 'plan',
@@ -307,7 +253,7 @@ describe('contact properties', () => {
   });
 
   it('rejects an invalid or duplicate key', async () => {
-    const { call } = setup(props);
+    const { call } = fakeAccount(props);
     expectError(
       await call('POST', '/contact-properties', {
         key: 'has spaces',
@@ -325,7 +271,7 @@ describe('contact properties', () => {
   });
 
   it("can't change a property's type", async () => {
-    const { call } = setup(props);
+    const { call } = fakeAccount(props);
     expectError(
       await call('PATCH', `/contact-properties/${SEATS}`, { type: 'string' }),
       422,
@@ -336,7 +282,7 @@ describe('contact properties', () => {
   });
 
   it('removes a deleted property from contacts', async () => {
-    const { call } = setup(props);
+    const { call } = fakeAccount(props);
     await call('POST', '/contacts', {
       email: 'a@example.com',
       properties: { seats: 3, company: 'Acme' },
@@ -359,7 +305,7 @@ describe('segments', () => {
   };
 
   it('links and unlinks, and lists members both ways', async () => {
-    const { call, account } = setup(segs);
+    const { call, account } = fakeAccount(segs);
     const { body } = await call('POST', '/contacts', {
       email: 'a@example.com',
       segments: [{ id: SEG_A }],
@@ -401,7 +347,7 @@ describe('segments', () => {
   });
 
   it('404s an unknown segment or contact', async () => {
-    const { call } = setup(segs);
+    const { call } = fakeAccount(segs);
     const { body } = await call('POST', '/contacts', {
       email: 'a@example.com',
     });
@@ -425,7 +371,7 @@ describe('segments', () => {
   });
 
   it('drops memberships when a segment or a contact is deleted', async () => {
-    const { call } = setup(segs);
+    const { call } = fakeAccount(segs);
     const a = await call('POST', '/contacts', {
       email: 'a@example.com',
       segments: [{ id: SEG_A }, { id: SEG_B }],
@@ -443,7 +389,7 @@ describe('segments', () => {
   });
 
   it('counts members in the metrics', async () => {
-    const { call } = setup(segs);
+    const { call } = fakeAccount(segs);
     await call('POST', '/contacts', {
       email: 'a@example.com',
       segments: [{ id: SEG_A }],
@@ -494,7 +440,7 @@ describe('topics per contact', () => {
   };
 
   it('sets opt_in and opt_out per topic', async () => {
-    const { call } = setup(topics);
+    const { call } = fakeAccount(topics);
     const { body } = await call('POST', '/contacts', {
       email: 'a@example.com',
       topics: [{ id: TOPIC, subscription: 'opt_in' }],
@@ -519,7 +465,7 @@ describe('topics per contact', () => {
   });
 
   it("shows a topic's default until the contact picks", async () => {
-    const { call } = setup(topics);
+    const { call } = fakeAccount(topics);
     const { body } = await call('POST', '/contacts', {
       email: 'a@example.com',
     });
@@ -530,7 +476,7 @@ describe('topics per contact', () => {
   });
 
   it('404s an unknown topic id', async () => {
-    const { call } = setup(topics);
+    const { call } = fakeAccount(topics);
     await call('POST', '/contacts', { email: 'a@example.com' });
     expectError(
       await call('PATCH', '/contacts/a@example.com/topics', {
@@ -541,7 +487,7 @@ describe('topics per contact', () => {
   });
 
   it('forgets a deleted topic', async () => {
-    const { call } = setup(topics);
+    const { call } = fakeAccount(topics);
     const { body } = await call('POST', '/contacts', {
       email: 'a@example.com',
       topics: [{ id: TOPIC, subscription: 'opt_in' }],
@@ -558,7 +504,7 @@ describe('imports', () => {
     'Email,First Name\nimp1@example.com,Imp1\nimp2@example.com,Imp2\n';
 
   it('moves queued → in_progress → completed and creates the contacts', async () => {
-    const { call, importCsv, account } = setup({
+    const { call, importCsv, account } = fakeAccount({
       segments: [{ id: SEG_A, name: 'A' }],
     });
     const created = await importCsv(csv, {
@@ -597,7 +543,7 @@ describe('imports', () => {
   });
 
   it('upserts or skips existing contacts', async () => {
-    const { call, importCsv, account } = setup({
+    const { call, importCsv, account } = fakeAccount({
       contacts: [{ email: 'imp1@example.com', first_name: 'Old' }],
     });
     const map = { email: 'Email', first_name: 'First Name' };
@@ -621,7 +567,7 @@ describe('imports', () => {
   });
 
   it('creates its contacts as of when it ended, however late they are read', async () => {
-    const { call, importCsv, account } = setup();
+    const { call, importCsv, account } = fakeAccount();
     await importCsv('email\nlate@example.com\n');
     account.clock.advance(3_600_000);
     const contact = (await call('GET', '/contacts/late@example.com')).body;
@@ -629,7 +575,7 @@ describe('imports', () => {
   });
 
   it('ends a bad CSV as failed with an error count', async () => {
-    const { call, importCsv, account } = setup();
+    const { call, importCsv, account } = fakeAccount();
     const res = await importCsv('Name\nNo email column\nAnother\n');
     account.clock.advance(20_000);
     const got = await call('GET', `/contacts/imports/${res.body.id}`);
@@ -639,7 +585,7 @@ describe('imports', () => {
   });
 
   it('counts rows with a bad email as failed', async () => {
-    const { call, importCsv, account } = setup();
+    const { call, importCsv, account } = fakeAccount();
     const res = await importCsv('email\nok@example.com\nnot-an-email\n');
     account.clock.advance(20_000);
     const got = await call('GET', `/contacts/imports/${res.body.id}`);
@@ -650,7 +596,7 @@ describe('imports', () => {
   });
 
   it("adds to a broadcast's audience only if it ended by the broadcast's time", async () => {
-    const { call, importCsv, account } = setup({
+    const { call, importCsv, account } = fakeAccount({
       segments: [{ id: SEG_A, name: 'A' }],
     });
     // Started at 10:00:00, the import ends at 10:00:20.
@@ -689,12 +635,12 @@ describe('imports', () => {
   });
 
   it('rejects a column map that is not JSON', async () => {
-    const { importCsv } = setup();
+    const { importCsv } = fakeAccount();
     expectError(await importCsv(csv, { column_map: '{nope' }), 422);
   });
 
   it('rejects custom property mappings that are not { column, type }', async () => {
-    const { importCsv, account } = setup();
+    const { importCsv, account } = fakeAccount();
     for (const properties of [
       ['Plan'],
       { plan: 'Plan' },
@@ -715,7 +661,7 @@ describe('imports', () => {
   });
 
   it('imports custom properties as their mapped type', async () => {
-    const { call, importCsv, account } = setup({
+    const { call, importCsv, account } = fakeAccount({
       contactProperties: [
         { key: 'seats', type: 'number' },
         { key: 'plan', type: 'string' },
@@ -740,7 +686,7 @@ describe('imports', () => {
   });
 
   it('lists imports, filtered by status', async () => {
-    const { call, importCsv, account } = setup();
+    const { call, importCsv, account } = fakeAccount();
     const first = await importCsv('email\na@example.com\n');
     account.clock.advance(20_000);
     const second = await importCsv('email\nb@example.com\n');
@@ -763,7 +709,7 @@ describe('imports', () => {
 
 describe('suppressions', () => {
   it('adds, gets by id or email, and deletes by email', async () => {
-    const { call } = setup();
+    const { call } = fakeAccount();
     const created = await call('POST', '/suppressions', {
       email: 's1@example.com',
     });
@@ -790,7 +736,7 @@ describe('suppressions', () => {
   });
 
   it('adds and removes in batches, by email or id', async () => {
-    const { call } = setup();
+    const { call } = fakeAccount();
     const added = await call('POST', '/suppressions/batch/add', {
       emails: ['s2@example.com', 's3@example.com'],
     });
@@ -820,7 +766,7 @@ describe('suppressions', () => {
   });
 
   it('filters the list by origin', async () => {
-    const { call } = setup({
+    const { call } = fakeAccount({
       suppressions: [
         { email: 'b@example.com', origin: 'bounce' },
         { email: 'm@example.com' },
@@ -836,7 +782,7 @@ describe('suppressions', () => {
 
 describe('setup', () => {
   it('seeds contacts with properties, segments and topics', async () => {
-    const { call } = setup({
+    const { call } = fakeAccount({
       contactProperties: [{ key: 'seats', type: 'number' }],
       segments: [{ id: SEG_A, name: 'A' }],
       topics: [{ id: TOPIC, name: 'News' }],
@@ -896,7 +842,7 @@ describe('setup', () => {
   });
 
   it('leaves the spec-validated fake free of response violations', async () => {
-    const { call, fake, importCsv, account } = setup({
+    const { call, fake, importCsv, account } = fakeAccount({
       contactProperties: [{ key: 'seats', type: 'number' }],
       segments: [{ id: SEG_A, name: 'A' }],
       topics: [{ id: TOPIC, name: 'News' }],

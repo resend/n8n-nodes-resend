@@ -1,9 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createFake } from '../../e2e/fake/engine.mjs';
 import { E2E_OAUTH_CLIENT_ID as CLIENT } from '../../e2e/runner/workflow.mjs';
-import { loadSpec } from '../../e2e/spec/load.mjs';
-
-const { spec } = loadSpec();
+import { fakeAccount, spec } from './helpers/fake.mjs';
 
 const START = Date.parse('2026-01-15T10:00:00.000Z');
 const MINUTE = 60 * 1000;
@@ -21,11 +19,11 @@ const MISSING = '00000000-0000-4000-8000-000000000000';
 const OLD = '650e8400-e29b-41d4-a716-446655440001';
 const NEW = '650e8400-e29b-41d4-a716-446655440002';
 
-/** Two grants, the second one newer, and the case's own connection. */
+/** Two oauth keys for the account, `re_oauth_One` and `re_oauth_Two`. */
 function setup(accountSetup = {}) {
-  const fake = createFake({ spec });
-  const account = fake.createAccount(accountSetup);
-  fake.registerKey('re_full_0001', { account, step: 'Key' });
+  const { fake, account, call } = fakeAccount(accountSetup, {
+    key: { step: 'Key' },
+  });
   for (const step of ['One', 'Two']) {
     fake.registerKey(`re_oauth_${step}`, {
       account,
@@ -35,38 +33,23 @@ function setup(accountSetup = {}) {
       clientId: CLIENT,
     });
   }
-  const call = (method, url, body, { token = 're_full_0001', form } = {}) =>
+  /** A form post without a bearer token, as n8n's OAuth2 client sends it. */
+  const form = (url, body) =>
     fake.handle({
-      method,
+      method: 'POST',
       url,
-      headers: {
-        ...(token ? { authorization: `Bearer ${token}` } : {}),
-        ...(body === undefined
-          ? {}
-          : {
-              'content-type': form
-                ? 'application/x-www-form-urlencoded'
-                : 'application/json',
-            }),
-      },
-      body:
-        body === undefined
-          ? undefined
-          : Buffer.from(
-              form
-                ? new URLSearchParams(
-                    Object.entries(body).filter(([, v]) => v !== undefined),
-                  ).toString()
-                : JSON.stringify(body),
-            ),
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: Buffer.from(
+        new URLSearchParams(
+          Object.entries(body).filter(([, v]) => v !== undefined),
+        ).toString(),
+      ),
     });
   /** Disconnect as the node sends it: JSON, with the bearer token too. */
-  const revoke = (body, token = 're_oauth_One') =>
-    call('POST', '/oauth/revoke', body, { token });
-  /** A refresh as n8n's OAuth2 client sends it: a form, no bearer token. */
-  const refresh = (body) =>
-    call('POST', '/oauth/token', body, { token: null, form: true });
-  return { fake, account, call, revoke, refresh };
+  const revoke = (body, key = 're_oauth_One') =>
+    call('POST', '/oauth/revoke', body, { key });
+  const refresh = (body) => form('/oauth/token', body);
+  return { fake, account, call, form, revoke, refresh };
 }
 
 const grants = [
@@ -264,7 +247,7 @@ describe('OAuth revoke (Disconnect)', () => {
     });
     expect(account.oauth.revokedAt).toBe(at(MINUTE));
     for (const token of ['re_oauth_One', 're_oauth_Two']) {
-      const after = await call('GET', '/usage', undefined, { token });
+      const after = await call('GET', '/usage', undefined, { key: token });
       expect(after.status).toBe(401);
       expect(after.body).toEqual({
         statusCode: 401,
@@ -302,35 +285,28 @@ describe('OAuth revoke (Disconnect)', () => {
   });
 
   it('reads a form body too', async () => {
-    const { account, call } = setup();
-    const res = await call(
-      'POST',
-      '/oauth/revoke',
-      { client_id: CLIENT, token: 'rt_re_oauth_Two' },
-      { token: null, form: true },
-    );
+    const { account, form } = setup();
+    const res = await form('/oauth/revoke', {
+      client_id: CLIENT,
+      token: 'rt_re_oauth_Two',
+    });
     expect(res.status).toBe(200);
     expect(account.oauth.revokedAt).not.toBeNull();
   });
 
-  it('fails as Resend documents: an access token hint, no client, a wrong client', async () => {
-    const { account, revoke } = setup();
-    const token = 'rt_re_oauth_One';
-    expectOAuthError(
-      await revoke({
-        client_id: CLIENT,
-        token,
-        token_type_hint: 'access_token',
-      }),
+  it.each([
+    [
+      'an access token hint',
+      { client_id: CLIENT, token_type_hint: 'access_token' },
       400,
       'invalid_request',
-    );
-    expectOAuthError(await revoke({ token }), 400, 'invalid_request');
-    expectOAuthError(
-      await revoke({ client_id: MISSING, token }),
-      401,
-      'invalid_client',
-    );
+    ],
+    ['no client', {}, 400, 'invalid_request'],
+    ['a wrong client', { client_id: MISSING }, 401, 'invalid_client'],
+  ])('fails as Resend documents: %s', async (_label, fields, status, error) => {
+    const { account, revoke } = setup();
+    const res = await revoke({ token: 'rt_re_oauth_One', ...fields });
+    expectOAuthError(res, status, error);
     expect(account.oauth.revokedAt).toBeNull();
   });
 });
@@ -354,7 +330,7 @@ describe('OAuth token refresh', () => {
       scope: 'emails:send full_access',
     });
     expect(fake.records.at(-1)).toMatchObject({ step: 'Two', violations: [] });
-    const usage = (token) => call('GET', '/usage', undefined, { token });
+    const usage = (token) => call('GET', '/usage', undefined, { key: token });
     expect((await usage('re_oauth_Two_rot1')).status).toBe(200);
     expect(fake.records.at(-1)).toMatchObject({
       accountId: account.id,
@@ -390,7 +366,7 @@ describe('OAuth token refresh', () => {
     expectOAuthError(await refresh(old), 400, 'invalid_grant');
     expect(account.oauth.revokedAt).toBe(at(MINUTE + 1000));
     const usage = await call('GET', '/usage', undefined, {
-      token: 're_oauth_One_rot1',
+      key: 're_oauth_One_rot1',
     });
     expect(usage.status).toBe(401);
   });
