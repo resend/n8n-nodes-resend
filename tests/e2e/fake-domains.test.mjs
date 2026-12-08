@@ -732,6 +732,44 @@ describe('domain claims', () => {
     expect(renewed.body.id).not.toBe(idle.id);
   });
 
+  it('expires a claim whose check would end at or after its deadline', async () => {
+    const { call, account } = setup();
+    const late = (await call('POST', '/domains/claim', { name: 'late.test' }))
+      .body;
+    const early = (await call('POST', '/domains/claim', { name: 'early.test' }))
+      .body;
+    account.clock.advance(7 * DAY - 2 * MINUTE);
+    // The check of `early` ends a minute before the deadline.
+    await call('POST', `/domains/${early.domain_id}/claim/verify`);
+    account.clock.advance(MINUTE);
+    // The check of `late` would end at the deadline itself.
+    await call('POST', `/domains/${late.domain_id}/claim/verify`);
+    account.clock.advance(MINUTE);
+    const status = async (claim) =>
+      (await call('GET', `/domains/${claim.domain_id}/claim`)).body.status;
+    expect(await status(early)).toBe('completed');
+    expect(await status(late)).toBe('expired');
+  });
+
+  it('checks the settings of a claim that replaces an expired one', async () => {
+    const { call, account } = setup();
+    const first = (await call('POST', '/domains/claim', { name: 'again.test' }))
+      .body;
+    account.clock.advance(7 * DAY);
+    const url = `/domains/${first.domain_id}/claim`;
+    expect((await call('GET', url)).body.status).toBe('expired');
+    const bad = await call('POST', '/domains/claim', {
+      name: 'again.test',
+      custom_return_path: 'not a label!',
+    });
+    expectError(bad, 422);
+    expect(bad.body.message).toMatch(/custom_return_path/);
+    expect((await call('GET', url)).body).toMatchObject({
+      id: first.id,
+      status: 'expired',
+    });
+  });
+
   it('answers 404 for the claim of a domain without one, or deleted', async () => {
     const { call, idOf } = setup();
     const id = idOf('example.com');

@@ -1226,6 +1226,11 @@ describe('setup.automations', () => {
       }),
     ).toThrow(/setup\.automations\[0\]: .*"news".*topic/);
     expect(seed({ steps: [trigger()] })).toThrow(/needs a name/);
+    // Left out means none; null is not a list.
+    expect(seed({ name: 'x', steps: [trigger()], connections: null })).toThrow(
+      /setup\.automations\[0\]: connections must be an array/,
+    );
+    expect(seed({ name: 'x', steps: [trigger()] })).not.toThrow();
     expect(() =>
       fake.createAccount({
         automations: [

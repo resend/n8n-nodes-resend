@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { fakeError, validationError } from '../errors.mjs';
+import { EMAIL } from './contacts-store.mjs';
 import { canSendFrom, findDomainByName } from './domains-store.mjs';
 
 /**
@@ -25,10 +26,6 @@ export const DAY_MS = 24 * HOUR_MS;
 const MAX_SCHEDULE_DAYS = 30;
 
 // ---------- addresses ----------
-
-// unverified: Resend's exact address rule; this one wants local@domain.tld
-// with no spaces, brackets or quotes.
-const EMAIL = /^[^\s@<>()",;:]+@[^\s@<>()",;:.]+(\.[^\s@<>()",;:.]+)+$/;
 
 /**
  * `a@example.com` or `Name <a@example.com>` (the name may be quoted) as

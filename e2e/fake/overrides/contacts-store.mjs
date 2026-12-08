@@ -57,8 +57,10 @@ export function seedTime(value, label) {
 export const reply = (status, body) => ({ status, headers: {}, body });
 
 // unverified: Resend's exact address rule; this one wants local@domain.tld
-// with no spaces, brackets or quotes.
-const EMAIL = /^[^\s@<>()",;:]+@[^\s@<>()",;:.]+(\.[^\s@<>()",;:.]+)+$/;
+// with no spaces, brackets or quotes, and dots only between the parts of
+// the local name and of the domain (no `.a@`, `a.@` or `a..b@`).
+export const EMAIL =
+  /^[^\s@<>()",;:.]+(\.[^\s@<>()",;:.]+)*@[^\s@<>()",;:.]+(\.[^\s@<>()",;:.]+)+$/;
 
 /** 422 unless `value` is an email address. */
 export function checkEmail(value, field = 'email') {

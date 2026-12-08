@@ -1081,6 +1081,48 @@ describe('GET /emails/metrics', () => {
       ),
     ).toMatch(/10,000/);
   });
+
+  // The clock reads 2026-01-15T10:00Z, a Thursday.
+  const byPeriod = (call, granularity, start, end) =>
+    call(
+      'GET',
+      `/emails/metrics?metrics=sent&dimensions=period&granularity=${granularity}&start_date=${start}&end_date=${end}`,
+    );
+
+  it('allows 10,000 calendar periods, both ends counted', async () => {
+    const { call } = setup();
+    for (const [granularity, start, first, last] of [
+      ['daily', '1998-08-31', '1998-08-31', '2026-01-15'],
+      ['weekly', '1834-05-26', '1834-05-26', '2026-01-12'],
+      // 10,000 months span more than 10,000 × 28 days.
+      ['monthly', '1192-10-01', '1192-10', '2026-01'],
+    ]) {
+      const res = await byPeriod(call, granularity, start, '2026-01-15');
+      expect(res.status, granularity).toBe(200);
+      expect(res.body.data, granularity).toHaveLength(10_000);
+      expect(res.body.data[0].period, granularity).toBe(first);
+      expect(res.body.data.at(-1).period, granularity).toBe(last);
+    }
+  });
+
+  it('refuses a 10,001st period, even exactly 10,000 periods apart', async () => {
+    const { call } = setup();
+    for (const [granularity, start] of [
+      // Exactly 10,000 days, or weeks, before the clock: 10,001 periods.
+      ['daily', '1998-08-30T10:00:00Z'],
+      ['weekly', '1834-05-22T10:00:00Z'],
+      ['monthly', '1192-09-01T00:00:00Z'],
+    ]) {
+      const res = await byPeriod(
+        call,
+        granularity,
+        start,
+        '2026-01-15T10:00:00Z',
+      );
+      expectError(res, 422, 'validation_error');
+      expect(res.body.message, granularity).toMatch(/10,000 periods/);
+    }
+  });
 });
 
 describe('receiving', () => {
@@ -1417,6 +1459,21 @@ describe('parseAddress', () => {
     });
     for (const bad of ['', 'nope', 'a@b', '<a@example.com', 5]) {
       expect(parseAddress(bad), String(bad)).toBeNull();
+    }
+  });
+
+  it('wants dots only between the parts of the local name', () => {
+    expect(parseAddress('ada.lovelace@example.com')?.email).toBe(
+      'ada.lovelace@example.com',
+    );
+    for (const bad of [
+      '..@example.com',
+      '.ada@example.com',
+      'ada.@example.com',
+      'ada..lovelace@example.com',
+      'Ada <ada.@example.com>',
+    ]) {
+      expect(parseAddress(bad), bad).toBeNull();
     }
   });
 });

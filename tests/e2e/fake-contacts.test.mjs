@@ -88,10 +88,18 @@ describe('contacts', () => {
 
   it('rejects an invalid email with 422', async () => {
     const { call } = setup();
-    expectError(
-      await call('POST', '/contacts', { email: 'not-an-email' }),
-      422,
-    );
+    for (const email of [
+      'not-an-email',
+      '.ada@example.com',
+      'ada.@example.com',
+      'ada..lovelace@example.com',
+    ]) {
+      expectError(await call('POST', '/contacts', { email }), 422);
+    }
+    expect(
+      (await call('POST', '/contacts', { email: 'ada.lovelace@example.com' }))
+        .status,
+    ).toBe(201);
   });
 
   it('gets, updates and deletes by id or by email', async () => {
@@ -685,6 +693,52 @@ describe('imports', () => {
     expectError(await importCsv(csv, { column_map: '{nope' }), 422);
   });
 
+  it('rejects custom property mappings that are not { column, type }', async () => {
+    const { importCsv, account } = setup();
+    for (const properties of [
+      ['Plan'],
+      { plan: 'Plan' },
+      { plan: { type: 'string' } },
+      { plan: { column: '' } },
+      // The spec's types: string, number or boolean.
+      { plan: { column: 'Plan', type: 'date' } },
+    ]) {
+      const res = await importCsv('Email,Plan\na@example.com,pro\n', {
+        column_map: { email: 'Email', properties },
+      });
+      expectError(res, 422);
+      expect(res.body.message, JSON.stringify(properties)).toMatch(
+        /column_map/,
+      );
+    }
+    expect(account.store.collection('/contacts/imports').size).toBe(0);
+  });
+
+  it('imports custom properties as their mapped type', async () => {
+    const { call, importCsv, account } = setup({
+      contactProperties: [
+        { key: 'seats', type: 'number' },
+        { key: 'plan', type: 'string' },
+      ],
+    });
+    const res = await importCsv('Email,Seats,Plan\na@example.com,3,pro\n', {
+      column_map: {
+        email: 'Email',
+        properties: {
+          seats: { column: 'Seats', type: 'number' },
+          plan: { column: 'Plan' },
+        },
+      },
+    });
+    expect(res.status).toBe(201);
+    account.clock.advance(20_000);
+    const got = await call('GET', '/contacts/a@example.com');
+    expect(got.body.properties).toEqual({
+      seats: { value: 3, type: 'number' },
+      plan: { value: 'pro', type: 'string' },
+    });
+  });
+
   it('lists imports, filtered by status', async () => {
     const { call, importCsv, account } = setup();
     const first = await importCsv('email\na@example.com\n');
@@ -823,6 +877,22 @@ describe('setup', () => {
     expect(() => fake.createAccount({ segments: [{}] })).toThrow(
       /segments\[0\]/,
     );
+  });
+
+  it('refuses a seeded id that is not a UUID, naming the entry', () => {
+    const fake = createFake({ spec });
+    expect(() =>
+      fake.createAccount({ contacts: [{ id: 'ada', email: 'a@example.com' }] }),
+    ).toThrow(/setup\.contacts\[0\]: id must be a UUID/);
+    expect(() =>
+      fake.createAccount({ segments: [{ id: 42, name: 'A' }] }),
+    ).toThrow(/setup\.segments\[0\]: id must be a UUID/);
+    expect(
+      fake
+        .createAccount({ segments: [{ id: SEG_A, name: 'A' }] })
+        .store.collection('/segments')
+        .has(SEG_A),
+    ).toBe(true);
   });
 
   it('leaves the spec-validated fake free of response violations', async () => {

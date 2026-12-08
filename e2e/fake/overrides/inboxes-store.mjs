@@ -58,6 +58,10 @@ export function nextSeq(account) {
 
 // ---------- inboxes ----------
 
+/** Canonical form of an inbox email address: trimmed and lower-cased. */
+export const normalizeInboxAddress = (address) =>
+  String(address).trim().toLowerCase();
+
 /** The inbox an `inbox_id` names: its id, or its address (any case). */
 export function findInbox(store, idOrAddress) {
   const inboxes = store.collection(INBOXES);
@@ -116,11 +120,11 @@ export function addressError(address) {
 /** 422 for a `from_name` that isn't a plain name (the docs); else undefined. */
 // unverified: the wording.
 export function fromNameError(fromName) {
-  if (typeof fromName !== 'string' || !/[:<>\r\n]/.test(fromName)) {
+  if (typeof fromName !== 'string' || !/[:<>\p{Cc}]/u.test(fromName)) {
     return undefined;
   }
   return validationError(
-    'The `from_name` must be a plain name, without `:`, `<`, `>` or line breaks.',
+    'The `from_name` must be a plain name, without `:`, `<`, `>`, line breaks or other control characters.',
   );
 }
 
@@ -130,10 +134,11 @@ export function fromNameError(fromName) {
  */
 export function insertInbox(store, clock, domain, fields, id = randomUUID()) {
   const now = clock.iso();
+  const emailAddress = normalizeInboxAddress(fields.email_address);
   const inbox = {
     id,
-    name: fields.name ?? fields.email_address,
-    email_address: fields.email_address,
+    name: fields.name ?? emailAddress,
+    email_address: emailAddress,
     domain_id: domain.id,
     forwarding: fields.forwarding === true,
     // unverified: the form of the receiving address Resend provisions.

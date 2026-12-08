@@ -29,6 +29,7 @@ const IMPORTS = '/contacts/imports';
 // and stamped, when it ends.
 const STEP_MS = 10_000;
 const SUBSCRIPTIONS = ['opt_in', 'opt_out'];
+const IMPORT_PROPERTY_TYPES = ['string', 'number', 'boolean'];
 
 // unverified: without a column map, Resend's own column names are assumed.
 const DEFAULT_COLUMNS = {
@@ -263,12 +264,29 @@ const isIdList = (list, extra = () => true) =>
   Array.isArray(list) &&
   list.every((e) => isObject(e) && typeof e.id === 'string' && extra(e));
 
+function checkColumnMap(v) {
+  if (!isObject(v)) return 'must be a JSON object';
+  if (v.properties === undefined) return undefined;
+  if (!isObject(v.properties)) return 'must have a `properties` object';
+  for (const [key, spec] of Object.entries(v.properties)) {
+    if (
+      !isObject(spec) ||
+      typeof spec.column !== 'string' ||
+      spec.column === ''
+    ) {
+      return `property "${key}" must have a non-empty \`column\` string`;
+    }
+    if (spec.type !== undefined && !IMPORT_PROPERTY_TYPES.includes(spec.type)) {
+      return `property "${key}" \`type\` must be one of: ${IMPORT_PROPERTY_TYPES.join(', ')}`;
+    }
+  }
+  return undefined;
+}
+
 export const importOverrides = {
   'POST /contacts/imports'(ctx) {
     const { file, column_map, on_conflict, segments, topics } = ctx.body;
-    const columns = jsonField(column_map, 'column_map', (v) =>
-      isObject(v) ? undefined : 'must be a JSON object',
-    );
+    const columns = jsonField(column_map, 'column_map', checkColumnMap);
     const segmentList = jsonField(segments, 'segments', (v) =>
       isIdList(v) ? undefined : 'must be a JSON array of { id }',
     );

@@ -62,48 +62,124 @@ const EVENT_METRICS = {
 const startOfUtcDay = (ms) => Math.floor(ms / DAY_MS) * DAY_MS;
 
 const pad = (n) => String(n).padStart(2, '0');
+const padYear = (y) => String(y).padStart(4, '0');
+
+function utcDate(year, month, day) {
+  const date = new Date(0);
+  date.setUTCFullYear(year, month - 1, day);
+  return date;
+}
+
+const formatDate = (date) =>
+  `${padYear(date.getUTCFullYear())}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`;
+
+const utcDayNumber = (year, month, day) =>
+  utcDate(year, month, day).getTime() / DAY_MS;
+
+function zonedParts(ms, timeZone) {
+  const local = new Date(ms + zoneOffset(timeZone, ms));
+  return {
+    year: local.getUTCFullYear(),
+    month: local.getUTCMonth() + 1,
+    day: local.getUTCDate(),
+    hour: local.getUTCHours(),
+    weekday: local.getUTCDay(),
+  };
+}
+
+const mondayDayNumber = (parts) =>
+  utcDayNumber(parts.year, parts.month, parts.day - ((parts.weekday + 6) % 7));
 
 /** The period a moment falls in, by granularity, in the zone's time. */
 // unverified: the hourly, weekly and monthly period labels.
 function periodOf(ms, granularity, timeZone) {
-  const local = new Date(ms + zoneOffset(timeZone, ms));
-  const date = `${local.getUTCFullYear()}-${pad(local.getUTCMonth() + 1)}-${pad(local.getUTCDate())}`;
+  const parts = zonedParts(ms, timeZone);
+  const date = `${padYear(parts.year)}-${pad(parts.month)}-${pad(parts.day)}`;
   switch (granularity) {
     case 'hourly':
-      return `${date}T${pad(local.getUTCHours())}:00`;
-    case 'weekly': {
-      const monday = new Date(
-        Date.UTC(
-          local.getUTCFullYear(),
-          local.getUTCMonth(),
-          local.getUTCDate() - ((local.getUTCDay() + 6) % 7),
-        ),
-      );
-      return monday.toISOString().slice(0, 10);
-    }
+      return `${date}T${pad(parts.hour)}:00`;
+    case 'weekly':
+      return formatDate(new Date(mondayDayNumber(parts) * DAY_MS));
     case 'monthly':
-      return date.slice(0, 7);
+      return `${padYear(parts.year)}-${pad(parts.month)}`;
     default:
       return date;
   }
 }
 
-const STEP_MS = {
-  hourly: HOUR_MS,
-  daily: DAY_MS,
-  weekly: 7 * DAY_MS,
-  monthly: 28 * DAY_MS,
-};
+/** Exact inclusive period count from `start` to `end` in `timeZone` (capped at `MAX_PERIODS + 1` for hourly). */
+function periodCount(start, end, granularity, timeZone) {
+  if (granularity === 'hourly') {
+    if ((end - start) / HOUR_MS > MAX_PERIODS + 24) return MAX_PERIODS + 1;
+    const seen = new Set();
+    for (let at = start; at <= end; at += HOUR_MS) {
+      seen.add(periodOf(at, 'hourly', timeZone));
+      if (seen.size > MAX_PERIODS) return seen.size;
+    }
+    seen.add(periodOf(end, 'hourly', timeZone));
+    return seen.size;
+  }
+  const s = zonedParts(start, timeZone);
+  const e = zonedParts(end, timeZone);
+  if (granularity === 'monthly') {
+    return (e.year - s.year) * 12 + (e.month - s.month) + 1;
+  }
+  if (granularity === 'weekly') {
+    return (mondayDayNumber(e) - mondayDayNumber(s)) / 7 + 1;
+  }
+  return (
+    utcDayNumber(e.year, e.month, e.day) -
+    utcDayNumber(s.year, s.month, s.day) +
+    1
+  );
+}
 
 /** Every period from `start` to `end`, oldest first. */
 function periodsBetween(start, end, granularity, timeZone) {
+  if (granularity === 'monthly') {
+    const s = zonedParts(start, timeZone);
+    const e = zonedParts(end, timeZone);
+    const out = [];
+    // Months counted from year 0 (`readDateBound` reads years 0000-9999).
+    const last = e.year * 12 + e.month - 1;
+    for (let i = s.year * 12 + s.month - 1; i <= last; i++) {
+      out.push(`${padYear(Math.floor(i / 12))}-${pad((i % 12) + 1)}`);
+    }
+    return out;
+  }
+  if (granularity === 'weekly') {
+    const s = zonedParts(start, timeZone);
+    const e = zonedParts(end, timeZone);
+    const out = [];
+    const first = mondayDayNumber(s);
+    const last = mondayDayNumber(e);
+    for (let day = first; day <= last; day += 7) {
+      out.push(formatDate(new Date(day * DAY_MS)));
+    }
+    return out;
+  }
+  if (granularity === 'daily') {
+    const s = zonedParts(start, timeZone);
+    const e = zonedParts(end, timeZone);
+    const out = [];
+    const first = utcDayNumber(s.year, s.month, s.day);
+    const last = utcDayNumber(e.year, e.month, e.day);
+    for (let day = first; day <= last; day++) {
+      out.push(formatDate(new Date(day * DAY_MS)));
+    }
+    return out;
+  }
   const out = [];
+  const seen = new Set();
   for (let at = start; at <= end; at += HOUR_MS) {
     const period = periodOf(at, granularity, timeZone);
-    if (out.at(-1) !== period) out.push(period);
+    if (!seen.has(period)) {
+      seen.add(period);
+      out.push(period);
+    }
   }
   const last = periodOf(end, granularity, timeZone);
-  if (out.at(-1) !== last) out.push(last);
+  if (!seen.has(last)) out.push(last);
   return out;
 }
 
@@ -229,7 +305,10 @@ export function emailMetrics(ctx) {
     );
   }
   const byPeriod = dimensions.includes('period');
-  if (byPeriod && (end - start) / STEP_MS[granularity] > MAX_PERIODS) {
+  if (
+    byPeriod &&
+    periodCount(start, end, granularity, timeZone) > MAX_PERIODS
+  ) {
     return validationError(
       `The date range can't produce more than 10,000 periods at the ${granularity} granularity.`,
     );

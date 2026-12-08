@@ -30,6 +30,7 @@ import {
   segmentIdsOf,
   TOPICS,
   topicEventData,
+  UUID,
   updateContact,
 } from './contacts-store.mjs';
 import { settleContacts } from './settle.mjs';
@@ -502,8 +503,13 @@ export function seed(account, setup) {
         throw new Error(`setup.${field}[${i}]: ${why}`);
       };
       if (!isObject(entry)) fail('not an object');
-      if (entry.id !== undefined && store.collection(add.path).has(entry.id)) {
-        fail(`the id ${entry.id} is used twice`);
+      if (entry.id !== undefined) {
+        if (typeof entry.id !== 'string' || !UUID.test(entry.id)) {
+          fail('id must be a UUID');
+        }
+        if (store.collection(add.path).has(entry.id)) {
+          fail(`the id ${entry.id} is used twice`);
+        }
       }
       const error = add(entry);
       if (error) fail(typeof error === 'string' ? error : error.body.message);

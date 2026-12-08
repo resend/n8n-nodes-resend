@@ -19,6 +19,7 @@ import {
   labelNotFound,
   missingLabel,
   nextSeq,
+  normalizeInboxAddress,
   prefixed,
   recipientsError,
   replyCc,
@@ -76,7 +77,8 @@ const EMAIL_KEYS = [
 // ---------- setup ----------
 
 /** The inbox `address` names, made (forwarding) if the account has none. */
-function seedInbox(account, address, at) {
+function seedInbox(account, rawAddress, at) {
+  const address = normalizeInboxAddress(rawAddress);
   const found = findInbox(account.store, address);
   if (found) return found;
   if (addressError(address)) throw new Error(`${at}.inbox: not an address`);
@@ -511,6 +513,16 @@ export const overrides = {
     const { body } = ctx;
     const problem = addressesError(body, ['cc', 'bcc']) ?? bodyError(body);
     if (problem) return problem;
+    if (
+      ![body.html, body.text].some(
+        (v) => typeof v === 'string' && v.trim() !== '',
+      )
+    ) {
+      // unverified: the wording.
+      return validationError(
+        'At least one of `html` or `text` must contain more than whitespace.',
+      );
+    }
     const replyAll = body.reply_all === true;
     const to = replyRecipients(inbox, email, replyAll);
     if (to.length === 0) {

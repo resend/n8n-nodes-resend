@@ -17,6 +17,7 @@ import {
   labelNotFound,
   labelsOf,
   labelView,
+  normalizeInboxAddress,
   randomColor,
   threadsOf,
 } from './inboxes-store.mjs';
@@ -73,7 +74,8 @@ export const overrides = {
   },
 
   'POST /inboxes'(ctx) {
-    const { email_address: address, forwarding = false } = ctx.body;
+    const { email_address: rawAddress, forwarding = false } = ctx.body;
+    const address = normalizeInboxAddress(rawAddress);
     const problem = addressError(address) ?? fromNameError(ctx.body.from_name);
     if (problem) return problem;
     const domainName = address.split('@')[1];
@@ -101,6 +103,7 @@ export const overrides = {
     }
     const inbox = insertInbox(ctx.store, ctx.clock, domain, {
       ...ctx.body,
+      email_address: address,
       forwarding,
     });
     return reply(201, { object: 'inbox', id: inbox.id });
@@ -195,11 +198,18 @@ export const overrides = {
       return validationError(`An inbox can have at most ${MAX_LABELS} labels.`);
     }
     const { name, color } = ctx.body;
-    const taken = nameTaken(labels, name);
+    const trimmed = name.trim();
+    if (trimmed === '') {
+      // unverified: the wording.
+      return validationError(
+        'The `name` must be between 1 and 64 characters after trimming.',
+      );
+    }
+    const taken = nameTaken(labels, trimmed);
     if (taken) return taken;
     const label = {
       id: randomUUID(),
-      name,
+      name: trimmed,
       color: (color ?? randomColor()).toUpperCase(),
       created_at: ctx.clock.iso(),
     };
@@ -221,9 +231,16 @@ export const overrides = {
     }
     const { name, color } = ctx.body;
     if (name !== undefined) {
-      const taken = nameTaken(labels, name, label);
+      const trimmed = name.trim();
+      if (trimmed === '') {
+        // unverified: the wording.
+        return validationError(
+          'The `name` must be between 1 and 64 characters after trimming.',
+        );
+      }
+      const taken = nameTaken(labels, trimmed, label);
       if (taken) return taken;
-      label.name = name;
+      label.name = trimmed;
     }
     if (color !== undefined) label.color = color.toUpperCase();
     return reply(200, { object: 'inbox_label', id: label.id });

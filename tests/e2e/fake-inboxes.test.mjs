@@ -262,6 +262,72 @@ describe('inboxes', () => {
       last_received: at(-3 * SECOND),
     });
   });
+
+  it('normalizes inbox addresses on create and seed, including duplicate checks', async () => {
+    const { ok, call } = setup({});
+    const created = await ok('POST', '/inboxes', {
+      email_address: '  Support@Example.COM  ',
+      forwarding: true,
+    });
+    expect(await ok('GET', `/inboxes/${created.id}`)).toMatchObject({
+      name: SUPPORT,
+      email_address: SUPPORT,
+    });
+    expectError(
+      await call('POST', '/inboxes', {
+        email_address: ' SUPPORT@example.com ',
+        forwarding: true,
+      }),
+      409,
+      /support@example\.com/,
+    );
+    const seeded = setup({
+      threads: [
+        {
+          inbox: '  Sales@Example.COM  ',
+          emails: [{ text: 'Hello' }],
+        },
+      ],
+    });
+    expect(
+      await seeded.ok('GET', '/inboxes/sales%40example.com'),
+    ).toMatchObject({
+      name: 'sales@example.com',
+      email_address: 'sales@example.com',
+    });
+  });
+
+  it('rejects control characters in from_name on create and update', async () => {
+    const { ok, call } = setup({});
+    const badNames = [
+      'Ada\tSupport',
+      'Ada\0Support',
+      'Ada\x1fSupport',
+      'Ada\x7fSupport',
+    ];
+    for (const bad of badNames) {
+      expectError(
+        await call('POST', '/inboxes', {
+          email_address: SUPPORT,
+          forwarding: true,
+          from_name: bad,
+        }),
+        422,
+        /from_name.*control characters/,
+      );
+    }
+    await ok('POST', '/inboxes', {
+      email_address: SUPPORT,
+      forwarding: true,
+    });
+    for (const bad of badNames) {
+      expectError(
+        await call('PATCH', INBOX, { from_name: bad }),
+        422,
+        /from_name.*control characters/,
+      );
+    }
+  });
 });
 
 describe('inbox agent', () => {
@@ -405,6 +471,41 @@ describe('inbox labels', () => {
       new RegExp(later.id),
     );
     expect(violations()).toEqual([]);
+  });
+
+  it('trims label names before duplicate checks and rejects whitespace-only names', async () => {
+    const { ok, call } = setup();
+    await ok('POST', `${INBOX}/labels`, { name: '  Urgent  ' });
+    const second = await ok('POST', `${INBOX}/labels`, { name: 'Billing' });
+    expect(
+      (await ok('GET', `${INBOX}/labels`)).data.map((l) => l.name),
+    ).toEqual(['Urgent', 'Billing']);
+    expectError(
+      await call('POST', `${INBOX}/labels`, { name: '  urgent  ' }),
+      422,
+      /urgent/,
+    );
+    expectError(
+      await call('POST', `${INBOX}/labels`, { name: '   \t ' }),
+      422,
+      /after trimming/,
+    );
+    await ok('PATCH', `${INBOX}/labels/${second.id}`, { name: '  Invoices  ' });
+    expect(
+      (await ok('GET', `${INBOX}/labels`)).data.map((l) => l.name),
+    ).toEqual(['Urgent', 'Invoices']);
+    expectError(
+      await call('PATCH', `${INBOX}/labels/${second.id}`, {
+        name: '  URGENT  ',
+      }),
+      422,
+      /URGENT/,
+    );
+    expectError(
+      await call('PATCH', `${INBOX}/labels/${second.id}`, { name: '   ' }),
+      422,
+      /after trimming/,
+    );
   });
 });
 
@@ -898,6 +999,22 @@ describe('replies and forwards', () => {
     );
     expect(unverified.account.outbox).toEqual([]);
   });
+
+  it('rejects replies with empty or whitespace-only content', async () => {
+    const { ok, call, account } = setup();
+    const url = `${INBOX}/threads/${T_INVOICE}/emails/${E_ASK}/reply`;
+    for (const body of [
+      { text: '' },
+      { text: '   \n\t' },
+      { html: '   ', text: '' },
+    ]) {
+      expectError(await call('POST', url, body), 422, /whitespace/);
+    }
+    expect(account.outbox).toEqual([]);
+    const sent = await ok('POST', url, { html: '   ', text: 'ok' });
+    expect(sent).toEqual({ id: expect.stringMatching(UUID) });
+    expect(account.outbox).toHaveLength(1);
+  });
 });
 
 describe('inbox drafts', () => {
@@ -1130,7 +1247,7 @@ describe('inbox drafts', () => {
     expect(draft).toMatchObject({
       type: 'reply',
       to: ['billing@example.org'],
-      subject: null,
+      subject: '',
       thread_id: T_INVOICE,
       reply_to_email_id: E_ASK_AGAIN,
     });
@@ -1212,6 +1329,58 @@ describe('inbox drafts', () => {
       text: 'Draft',
     });
     expect((await ok('GET', `${INBOX}/drafts/${id}`)).to).toEqual([]);
+  });
+
+  it('defaults reply draft subject and missing body to empty strings and falls back to Re: on send', async () => {
+    const { ok, call } = setup();
+    // (a) Reply draft with no html/text defaults subject and text to '',
+    // keeps html null, and stays unsendable until a body is added.
+    const emptyBody = await ok('POST', `${INBOX}/drafts`, {
+      thread_id: T_INVOICE,
+      reply_to_email_id: E_ASK,
+    });
+    expect(await ok('GET', `${INBOX}/drafts/${emptyBody.id}`)).toMatchObject({
+      type: 'reply',
+      subject: '',
+      text: '',
+      html: null,
+    });
+    expectError(
+      await call('POST', `${INBOX}/drafts/${emptyBody.id}/send`),
+      422,
+      /html.*text/,
+    );
+    await ok('PATCH', `${INBOX}/drafts/${emptyBody.id}`, {
+      text: 'Added later',
+    });
+    // (c) Sending a reply draft with subject: '' gets Re: <thread subject>.
+    const sentEmpty = await ok('POST', `${INBOX}/drafts/${emptyBody.id}/send`);
+    expect(
+      await ok('GET', `${INBOX}/threads/${T_INVOICE}/emails/${sentEmpty.id}`),
+    ).toMatchObject({
+      subject: 'Re: Invoice 1041',
+      text: 'Added later',
+    });
+
+    // (b) Reply draft with html only keeps text null and defaults subject to ''.
+    const htmlOnly = await ok('POST', `${INBOX}/drafts`, {
+      thread_id: T_INVOICE,
+      reply_to_email_id: E_ASK_AGAIN,
+      html: '<p>Hello</p>',
+    });
+    expect(await ok('GET', `${INBOX}/drafts/${htmlOnly.id}`)).toMatchObject({
+      type: 'reply',
+      subject: '',
+      html: '<p>Hello</p>',
+      text: null,
+    });
+    const sentHtml = await ok('POST', `${INBOX}/drafts/${htmlOnly.id}/send`);
+    expect(
+      await ok('GET', `${INBOX}/threads/${T_INVOICE}/emails/${sentHtml.id}`),
+    ).toMatchObject({
+      subject: 'Re: Invoice 1041',
+      html: '<p>Hello</p>',
+    });
   });
 
   it('lets a sending key send from an inbox, but not read it', async () => {

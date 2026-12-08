@@ -234,12 +234,16 @@ function settleChecks(domain, now, ctx) {
   }
 }
 
-/** Ends a due claim check, or expires a claim never checked. */
+/** Ends a due claim check, or expires a claim before its check finishes. */
 function settleClaim(domain, now) {
   const { claim } = domain;
   if (claim?.status !== 'pending') return;
-  if (claim.verifyAt === undefined) {
-    if (Date.parse(claim.expires_at) <= now) claim.status = 'expired';
+  const expiresAt = Date.parse(claim.expires_at);
+  if (claim.verifyAt === undefined || expiresAt <= claim.verifyAt) {
+    if (expiresAt <= now) {
+      delete claim.verifyAt;
+      claim.status = 'expired';
+    }
     return;
   }
   if (claim.verifyAt > now) return;

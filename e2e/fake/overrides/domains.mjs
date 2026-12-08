@@ -125,9 +125,9 @@ const handlers = {
         `The domain ${domain.name} is already in this account, so it cannot be claimed.`,
       );
     }
+    const bad = checkSettings(fields);
+    if (bad) return bad;
     if (!domain) {
-      const bad = checkSettings(fields);
-      if (bad) return bad;
       domain = insertDomain(ctx.store, ctx.clock, fields);
       // unverified: that the placeholder announces itself like a create.
       ctx.emit('domain.created', domainEventData(domain));

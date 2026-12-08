@@ -208,8 +208,12 @@ export const overrides = {
       seq: nextSeq(ctx.account),
     };
     applyFields(draft, body);
-    if (original && (body.to === undefined || body.to === null)) {
-      draft.to = replyRecipients(inbox, original);
+    if (original) {
+      if (body.to === undefined || body.to === null) {
+        draft.to = replyRecipients(inbox, original);
+      }
+      if (draft.subject === null) draft.subject = '';
+      if (draft.html === null && draft.text === null) draft.text = '';
     }
     if (!hasSomething(draft)) {
       // unverified: the wording.
@@ -290,7 +294,7 @@ export const overrides = {
       to: draft.to,
       cc: draft.cc,
       bcc: draft.bcc,
-      subject: draft.subject ?? prefixed('Re:', thread?.subject),
+      subject: draft.subject || prefixed('Re:', thread?.subject),
       html: draft.html,
       text: draft.text,
       attachments: draft.attachments.map(asSent),

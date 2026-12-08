@@ -250,7 +250,10 @@ function addSeeded(account, entry) {
   if (entry.status !== undefined && !STATUSES.includes(entry.status)) {
     return `status must be one of ${STATUSES.join(', ')}`;
   }
-  const fields = { ...entry, connections: entry.connections ?? [] };
+  const fields = {
+    ...entry,
+    connections: entry.connections === undefined ? [] : entry.connections,
+  };
   const why =
     shapeError(fields.steps, fields.connections) ??
     graphError(fields.steps, fields.connections) ??
