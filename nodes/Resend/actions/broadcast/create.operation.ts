@@ -158,7 +158,7 @@ export const description: INodeProperties[] = [
         },
         placeholder: 'Your plain text content here',
         description:
-          'Plain text version of the email for clients that do not support HTML. If omitted, Resend will auto-generate from the HTML content.',
+          'Plain text version of the email for clients that do not support HTML. If omitted, Resend will auto-generate from the HTML content. Leave it empty to send no plain text version.',
       },
       {
         displayName: 'Topic Name or ID',
@@ -217,7 +217,9 @@ export async function execute(
   if (replyTo.length) {
     body.reply_to = replyTo.length === 1 ? replyTo[0] : replyTo;
   }
-  if (createOptions.text) {
+  // Sent even when empty: an empty text stops Resend from generating a plain
+  // text version from the HTML.
+  if (createOptions.text !== undefined) {
     body.text = createOptions.text;
   }
   if (createOptions.topicId) {

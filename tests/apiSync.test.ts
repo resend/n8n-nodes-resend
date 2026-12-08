@@ -135,6 +135,27 @@ const cases: RequestCase[] = [
     body: { text: '' },
   },
   {
+    name: 'broadcast create with empty text, to opt out of generated plain text',
+    execute: broadcasts.execute,
+    operation: 'create',
+    parameters: {
+      segmentId: locator('seg_1'),
+      broadcastFrom: 'news@example.com',
+      broadcastSubject: 'Monthly update',
+      broadcastHtml: '<p>Hi</p>',
+      broadcastCreateOptions: { text: '' },
+    },
+    method: 'POST',
+    endpoint: '/broadcasts',
+    body: {
+      segment_id: 'seg_1',
+      from: 'news@example.com',
+      subject: 'Monthly update',
+      html: '<p>Hi</p>',
+      text: '',
+    },
+  },
+  {
     name: 'segment update',
     execute: segments.execute,
     operation: 'update',
