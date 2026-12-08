@@ -1,18 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { createFake } from '../../e2e/fake/engine.mjs';
-import { loadSpec } from '../../e2e/spec/load.mjs';
-
-const { spec } = loadSpec();
-
-const START = Date.parse('2026-01-15T10:00:00.000Z');
-const SECOND = 1000;
-const MINUTE = 60 * SECOND;
-const HOUR = 60 * MINUTE;
-const DAY = 24 * HOUR;
-const at = (ms) => new Date(START + ms).toISOString();
-const MISSING = '00000000-0000-4000-8000-000000000000';
-const UUID =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+import {
+  at,
+  DAY,
+  expectError,
+  fakeAccount,
+  HOUR,
+  MINUTE,
+  MISSING,
+  SECOND,
+  spec,
+  UUID,
+} from './helpers/fake.mjs';
 
 const ADA = 'c0000000-0000-4000-8000-00000000000a';
 const BOB = 'c0000000-0000-4000-8000-00000000000b';
@@ -54,35 +53,20 @@ const PEOPLE = {
   ],
 };
 
-/** A fake with one account, set up with `accountSetup`, and request helpers. */
 function setup(accountSetup = PEOPLE) {
-  const fake = createFake({ spec });
-  const account = fake.createAccount(accountSetup);
-  fake.registerKey('re_full_0001', { account });
-  const call = (method, url, body, headers = {}) =>
-    fake.handle({
-      method,
-      url,
-      headers: {
-        authorization: 'Bearer re_full_0001',
-        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
-        ...headers,
-      },
-      body: body === undefined ? undefined : Buffer.from(JSON.stringify(body)),
-    });
+  const { fake, account, call, created, importCsv } = fakeAccount(accountSetup);
   /** An automation (`user.created`, then a day's delay unless given). */
   const create = async (fields = {}) => {
-    const res = await call('POST', '/automations', {
+    const body = await created('POST', '/automations', {
       name: 'Welcome',
       steps: [trigger(), delay('1 day')],
       connections: [link('start', 'hold')],
       ...fields,
     });
-    expect(res.status, JSON.stringify(res.body)).toBe(201);
-    return res.body.id;
+    return body.id;
   };
   const get = async (id) => (await call('GET', `/automations/${id}`)).body;
-  const send = (body, headers) => call('POST', '/events/send', body, headers);
+  const send = (body) => call('POST', '/events/send', body);
   /** Sends `event` for Ada (unless `fields` say otherwise); checks the 202. */
   const sendFor = async (event = 'user.created', fields = {}) => {
     const res = await send({ event, contact_id: ADA, ...fields });
@@ -104,21 +88,9 @@ function setup(accountSetup = PEOPLE) {
       s.status,
       s.completed_at,
     ]);
-  /** `POST /contacts/imports` with `csv` as the file and `fields` as text. */
-  const importCsv = async (csv, fields = {}) => {
-    const form = new FormData();
-    form.append('file', new Blob([csv], { type: 'text/csv' }), 'c.csv');
-    for (const [key, value] of Object.entries(fields)) form.append(key, value);
-    const request = new Request('http://x/', { method: 'POST', body: form });
-    const res = await fake.handle({
-      method: 'POST',
-      url: '/contacts/imports',
-      headers: {
-        authorization: 'Bearer re_full_0001',
-        'content-type': request.headers.get('content-type'),
-      },
-      body: Buffer.from(await request.arrayBuffer()),
-    });
+  /** Imports `csv`, checks the 201 and returns the id of the job. */
+  const importJob = async (csv, fields) => {
+    const res = await importCsv(csv, fields);
     expect(res.status, JSON.stringify(res.body)).toBe(201);
     return res.body.id;
   };
@@ -134,19 +106,9 @@ function setup(accountSetup = PEOPLE) {
     getRun,
     onlyRun,
     trace,
-    importCsv,
+    importJob,
   };
 }
-
-const expectError = (res, status, message) => {
-  expect(res.status, JSON.stringify(res.body)).toBe(status);
-  expect(res.body).toEqual({
-    statusCode: status,
-    name: { 404: 'not_found', 422: 'validation_error' }[status],
-    message: expect.any(String),
-  });
-  if (message) expect(res.body.message).toMatch(message);
-};
 
 /** A step of a run as Resend shows it; `created` defaults to `started`. */
 const runStep = (key, type, status, started, completed, created = started) => ({
@@ -206,99 +168,94 @@ describe('POST /automations', () => {
     expect(fake.violations).toEqual([]);
   });
 
-  it('refuses a graph Resend could not run, with 422', async () => {
-    const { call } = setup();
-    const post = (steps, connections = []) =>
-      call('POST', '/automations', { name: 'Bad', steps, connections });
-    expectError(await post([delay('1 day')]), 422, /trigger/);
-    expectError(
-      await post([trigger(), delay('1 day', 'start')]),
-      422,
+  // Resend's docs: a Send Email step's topic "must exist in your team"; a
+  // delay or a wait lasts 30 days at most; a wait's filter rule can't read
+  // `wait_events`. The fake's duration grammar is its own, and says so.
+  const loop = [delay('1 hour', 'a'), delay('1 hour', 'b')];
+  it.each([
+    ['no trigger', [delay('1 day')], [], /trigger/],
+    [
+      'a key used twice',
+      [trigger(), delay('1 day', 'start')],
+      [],
       /"start".*twice/,
-    );
-    expectError(
-      await post([trigger()], [link('start', 'nowhere')]),
-      422,
+    ],
+    [
+      'a connection to nowhere',
+      [trigger()],
+      [link('start', 'nowhere')],
       /"nowhere"/,
-    );
-    // The fake's duration grammar is its own, and its message says so.
-    expectError(
-      await post([trigger(), delay('soon')], [link('start', 'hold')]),
-      422,
+    ],
+    [
+      'a duration the fake cannot parse',
+      [trigger(), delay('soon')],
+      [link('start', 'hold')],
       /`config\.duration`.*"soon".*the fake's own parsing limit, not a documented Resend rule/,
-    );
-    expectError(
-      await post([trigger(), delay('0 minutes')], [link('start', 'hold')]),
-      422,
+    ],
+    [
+      'a zero duration',
+      [trigger(), delay('0 minutes')],
+      [link('start', 'hold')],
       /^(?!.*parsing limit).*`config\.duration`.*"0 minutes"/,
-    );
-    // Resend's docs: a Send Email step's topic "must exist in your team",
-    // or the API rejects the request with a 422.
-    expectError(
-      await post(
-        [trigger(), sendEmail('news', { topic_id: MISSING })],
-        [link('start', 'news')],
-      ),
-      422,
+    ],
+    [
+      'a Send Email step on a missing topic',
+      [trigger(), sendEmail('news', { topic_id: MISSING })],
+      [link('start', 'news')],
       new RegExp(`"news".*topic.*${MISSING}`),
-    );
-    // Resend's docs: a delay or a wait lasts 30 days at most.
-    expectError(
-      await post([trigger(), delay('31 days')], [link('start', 'hold')]),
-      422,
+    ],
+    [
+      'a delay over 30 days',
+      [trigger(), delay('31 days')],
+      [link('start', 'hold')],
       /30 days/,
-    );
-    expectError(
-      await post(
-        [trigger(), delay('1 hour', 'a'), delay('1 hour', 'b')],
-        [link('start', 'a'), link('a', 'b'), link('b', 'a')],
-      ),
-      422,
+    ],
+    [
+      'a cycle',
+      [trigger(), ...loop],
+      [link('start', 'a'), link('a', 'b'), link('b', 'a')],
       /cycle/,
-    );
-    // A run follows one path: one connection of each type per step.
-    expectError(
-      await post(
-        [trigger(), delay('1 hour', 'a'), delay('1 hour', 'b')],
-        [link('start', 'a'), link('start', 'b')],
-      ),
-      422,
+    ],
+    [
+      'two default connections from one step',
+      [trigger(), ...loop],
+      [link('start', 'a'), link('start', 'b')],
       /"start".*default/,
-    );
-    expectError(
-      await post(
-        [trigger(), { key: 'add', type: 'add_to_segment', config: {} }],
-        [link('start', 'add')],
-      ),
-      422,
+    ],
+    [
+      'an add_to_segment step without a segment',
+      [trigger(), { key: 'add', type: 'add_to_segment', config: {} }],
+      [link('start', 'add')],
       /segment_id/,
-    );
-    expectError(
-      await post(
-        [trigger(), condition('check', rule('event.plan', 'like', 'pro'))],
-        [link('start', 'check')],
-      ),
-      422,
+    ],
+    [
+      'an unknown rule operator',
+      [trigger(), condition('check', rule('event.plan', 'like', 'pro'))],
+      [link('start', 'check')],
       /operator/,
-    );
-    // Resend's docs: a wait's filter rule can't read `wait_events`.
-    expectError(
-      await post(
-        [
-          trigger(),
-          {
-            key: 'paid',
-            type: 'wait_for_event',
-            config: {
-              event_name: 'order.paid',
-              filter_rule: rule('wait_events.order.paid.id', 'exists'),
-            },
+    ],
+    [
+      "a wait's filter rule reading wait_events",
+      [
+        trigger(),
+        {
+          key: 'paid',
+          type: 'wait_for_event',
+          config: {
+            event_name: 'order.paid',
+            filter_rule: rule('wait_events.order.paid.id', 'exists'),
           },
-        ],
-        [link('start', 'paid')],
-      ),
-      422,
+        },
+      ],
+      [link('start', 'paid')],
       /wait_events/,
+    ],
+  ])('refuses %s with 422', async (_label, steps, connections, message) => {
+    const { call } = setup();
+    expectError(
+      await call('POST', '/automations', { name: 'Bad', steps, connections }),
+      422,
+      message,
     );
     expect((await call('GET', '/automations')).body.data).toEqual([]);
   });
@@ -933,20 +890,22 @@ describe('automation runs', () => {
     ]);
   });
 
-  it("isn't changed by a contact change made after the step, before anything read the runs", async () => {
-    const changes = {
-      'unsubscribe Ada': ['PATCH', `/contacts/${ADA}`, { unsubscribed: true }],
-      'delete Ada': ['DELETE', `/contacts/${ADA}`],
-      'opt Ada out of News': [
-        'PATCH',
-        `/contacts/${ADA}/topics`,
-        { topics: [{ id: NEWS, subscription: 'opt_out' }] },
-      ],
-      'delete the News topic': ['DELETE', `/topics/${NEWS}`],
-    };
-    const held = SECOND + HOUR;
-    for (const [change, [method, url, body]] of Object.entries(changes)) {
+  // The step ran at 11:00:01; nothing read the runs since.
+  it.each([
+    ['unsubscribe Ada', 'PATCH', `/contacts/${ADA}`, { unsubscribed: true }],
+    ['delete Ada', 'DELETE', `/contacts/${ADA}`],
+    [
+      'opt Ada out of News',
+      'PATCH',
+      `/contacts/${ADA}/topics`,
+      { topics: [{ id: NEWS, subscription: 'opt_out' }] },
+    ],
+    ['delete the News topic', 'DELETE', `/topics/${NEWS}`],
+  ])(
+    "isn't changed by a contact change made after the step, before anything read the runs: %s",
+    async (_change, method, url, body) => {
       const { account, call, create, sendFor, onlyRun } = setup();
+      const held = SECOND + HOUR;
       const id = await create({
         status: 'enabled',
         steps: [
@@ -957,22 +916,20 @@ describe('automation runs', () => {
         connections: [link('start', 'hold'), link('hold', 'news')],
       });
       await sendFor();
-      // The step ran at 11:00:01; nothing read the runs since.
       account.clock.advance(2 * HOUR);
-      const res = await call(method, url, body);
-      expect(res.status, change).toBeLessThan(300);
+      expect((await call(method, url, body)).status).toBeLessThan(300);
       const run = await onlyRun(id);
-      expect(run, change).toMatchObject({
+      expect(run).toMatchObject({
         status: 'completed',
         completed_at: at(held + SECOND),
       });
-      expect(run.steps, change).toEqual([
+      expect(run.steps).toEqual([
         runStep('start', 'trigger', 'completed', 0, SECOND),
         runStep('hold', 'delay', 'completed', SECOND, held),
         runStep('news', 'send_email', 'completed', held, held + SECOND),
       ]);
-    }
-  });
+    },
+  );
 
   it('waits the sum of a compound delay', async () => {
     const { account, create, sendFor, onlyRun } = setup();
@@ -1012,10 +969,10 @@ const UNSUBSCRIBE_ADA = 'email,unsubscribed\ndelivered+ada@resend.dev,true\n';
 
 describe('imports, as runs and event sends see them', () => {
   it('an event sent by email finds the contact an import created before it', async () => {
-    const { account, call, create, send, runs, importCsv } = setup();
+    const { account, call, create, send, runs, importJob } = setup();
     const id = await create({ status: 'enabled' });
     const NEW = 'delivered+new@resend.dev';
-    const job = await importCsv(`email\n${NEW}\n`);
+    const job = await importJob(`email\n${NEW}\n`);
     // The import ended at 10:00:20; nothing read the contacts since.
     account.clock.advance(MINUTE);
     const res = await send({ event: 'user.created', email: NEW });
@@ -1035,7 +992,7 @@ describe('imports, as runs and event sends see them', () => {
   it.each(Object.keys(FIRST_REQUESTS))(
     'a step sees an import that ended before it, %s read first',
     async (first) => {
-      const { account, call, create, sendFor, runs, trace, importCsv } =
+      const { account, call, create, sendFor, runs, trace, importJob } =
         setup();
       const id = await create({
         status: 'enabled',
@@ -1045,7 +1002,7 @@ describe('imports, as runs and event sends see them', () => {
       await sendFor();
       account.clock.advance(MINUTE);
       // It ends at 10:01:20, long before the step at 11:00:01.
-      await importCsv(UNSUBSCRIBE_ADA, { on_conflict: 'upsert' });
+      await importJob(UNSUBSCRIBE_ADA, { on_conflict: 'upsert' });
       account.clock.advance(2 * HOUR);
       const [method, url, body] = FIRST_REQUESTS[first](id);
       expect((await call(method, url, body)).status).toBeLessThan(300);
@@ -1062,7 +1019,7 @@ describe('imports, as runs and event sends see them', () => {
   it.each(Object.keys(FIRST_REQUESTS))(
     "a step doesn't see an import that ended after it, %s read first",
     async (first) => {
-      const { account, call, create, sendFor, runs, trace, importCsv } =
+      const { account, call, create, sendFor, runs, trace, importJob } =
         setup();
       const id = await create({
         status: 'enabled',
@@ -1073,7 +1030,7 @@ describe('imports, as runs and event sends see them', () => {
       // Started at 11:00:00, it ends at 11:00:20, after the step at
       // 11:00:01.
       account.clock.advance(HOUR);
-      await importCsv(UNSUBSCRIBE_ADA, { on_conflict: 'upsert' });
+      await importJob(UNSUBSCRIBE_ADA, { on_conflict: 'upsert' });
       account.clock.advance(HOUR);
       const [method, url, body] = FIRST_REQUESTS[first](id);
       expect((await call(method, url, body)).status).toBeLessThan(300);

@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { createFake } from '../../e2e/fake/engine.mjs';
 import { fill } from '../../e2e/fake/fill.mjs';
 import { createValidator } from '../../e2e/fake/validate.mjs';
-import { loadSpec } from '../../e2e/spec/load.mjs';
 import { deref } from '../../e2e/spec/ref.mjs';
+import { spec } from './helpers/fake.mjs';
 
 /**
  * The fake's self-check: every operation in the pinned spec, called with a
@@ -23,7 +23,6 @@ import { deref } from '../../e2e/spec/ref.mjs';
  * builds the rest.
  */
 
-const { spec } = loadSpec();
 const fake = createFake({ spec });
 const validator = createValidator(spec);
 const routeOf = new Map(fake.routes.map((route) => [route.key, route]));

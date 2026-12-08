@@ -3,48 +3,27 @@ import { createClock } from '../../e2e/fake/clock.mjs';
 import { createFake } from '../../e2e/fake/engine.mjs';
 import { fakeError } from '../../e2e/fake/errors.mjs';
 import { combineAreas, setupKeys } from '../../e2e/fake/overrides/index.mjs';
-import { listOperations, loadSpec } from '../../e2e/spec/load.mjs';
+import { listOperations } from '../../e2e/spec/load.mjs';
 import { deref } from '../../e2e/spec/ref.mjs';
+import { at, expectError, fakeAccount, START, spec } from './helpers/fake.mjs';
 
-const { spec } = loadSpec();
-const START = '2026-01-15T10:00:00.000Z';
-
-/** A fake with one account behind `re_full_0001` and a request helper. */
+/** A fake with one account behind `KEY` (step `step-1`) and `call`. */
 function setup(options = {}) {
-  const fake = createFake({ spec, ...options });
-  const account = fake.createAccount();
-  fake.registerKey('re_full_0001', { account, step: 'step-1' });
-  const call = (method, url, body, key = 're_full_0001') =>
-    fake.handle({
-      method,
-      url,
-      headers: {
-        ...(key ? { authorization: `Bearer ${key}` } : {}),
-        ...(body ? { 'content-type': 'application/json' } : {}),
-      },
-      body: body ? Buffer.from(JSON.stringify(body)) : undefined,
-    });
-  return { fake, account, call };
+  return fakeAccount(undefined, {
+    fake: options,
+    key: { step: 'step-1' },
+  });
 }
 
 const topic = (name) => ({ name, default_subscription: 'opt_in' });
 
-const expectError = (res, status, name) => {
-  expect(res.status).toBe(status);
-  expect(res.body).toEqual({
-    statusCode: status,
-    name,
-    message: expect.any(String),
-  });
-};
-
 describe('clock and errors', () => {
   it('starts at the fixed time and only moves when told', () => {
     const clock = createClock();
-    expect(clock.iso()).toBe(START);
+    expect(clock.iso()).toBe(at(0));
     clock.advance(60_000);
     expect(clock.iso()).toBe('2026-01-15T10:01:00.000Z');
-    expect(clock.now()).toBe(Date.parse(START) + 60_000);
+    expect(clock.now()).toBe(START + 60_000);
   });
 
   it('refuses a move that leaves the dates a JS Date holds, and keeps its time', () => {
@@ -56,7 +35,7 @@ describe('clock and errors', () => {
           `^Cannot advance the clock by ${String(ms).replace('+', '\\+')} ms from 2026-01-15T10:00:00\\.000Z: `,
         ),
       );
-      expect(clock.iso()).toBe(START);
+      expect(clock.iso()).toBe(at(0));
     }
     clock.set('+275760-09-13T00:00:00.000Z');
     expect(clock.now()).toBe(8.64e15);
@@ -80,28 +59,36 @@ describe('clock and errors', () => {
 describe('auth', () => {
   it('rejects a request without a key, as the errors page says', async () => {
     const { call, fake } = setup();
-    const res = await call('GET', '/topics', undefined, null);
-    expectError(res, 401, 'missing_api_key');
-    expect(res.body.message).toBe('Missing API Key');
+    const res = await call('GET', '/topics', undefined, { key: null });
+    expectError(res, 401, {
+      name: 'missing_api_key',
+      message: 'Missing API Key',
+    });
     expect(fake.records[0].accountId).toBeNull();
   });
 
   it("rejects an unknown key with the errors page's 400", async () => {
     const { call } = setup();
-    const res = await call('GET', '/topics', undefined, 're_nope_9999');
-    expectError(res, 400, 'validation_error');
-    expect(res.body.message).toBe('API key is invalid');
+    const res = await call('GET', '/topics', undefined, {
+      key: 're_nope_9999',
+    });
+    expectError(res, 400, {
+      name: 'validation_error',
+      message: 'API key is invalid',
+    });
   });
 
   it('limits a sending key to sending', async () => {
     const { fake, account, call } = setup();
     fake.registerKey('re_send_0002', { account, scope: 'sending' });
-    const restricted = await call('GET', '/domains', undefined, 're_send_0002');
-    expectError(restricted, 401, 'restricted_api_key');
+    const restricted = await call('GET', '/domains', undefined, {
+      key: 're_send_0002',
+    });
     // Resend's errors page, word for word.
-    expect(restricted.body.message).toBe(
-      'This API key is restricted to only send emails.',
-    );
+    expectError(restricted, 401, {
+      name: 'restricted_api_key',
+      message: 'This API key is restricted to only send emails.',
+    });
     const sent = await call(
       'POST',
       '/emails',
@@ -111,7 +98,7 @@ describe('auth', () => {
         subject: 'Hi',
         html: '<p>Hi</p>',
       },
-      're_send_0002',
+      { key: 're_send_0002' },
     );
     expect(sent.status).toBe(200);
     expect(sent.body.id).toEqual(expect.any(String));
@@ -144,7 +131,7 @@ describe('CRUD', () => {
       id: created.body.id,
       name: 'News',
       default_subscription: 'opt_in',
-      created_at: START,
+      created_at: at(0),
     });
   });
 
@@ -173,14 +160,13 @@ describe('CRUD', () => {
     const got = await call('GET', `/topics/${body.id}`);
     expect(got.status).toBe(404);
     expect(Object.keys(got.body)).toEqual(['statusCode', 'name', 'message']);
-    expectError(got, 404, 'not_found');
+    expectError(got, 404);
   });
 
   it('404s an unknown route', async () => {
     const { call } = setup();
     const res = await call('GET', '/nothing-here');
-    expectError(res, 404, 'not_found');
-    expect(res.body.message).toBe('Route not found');
+    expectError(res, 404, { message: 'Route not found' });
   });
 
   it('links and unlinks, 404 for a missing parent', async () => {
@@ -196,22 +182,14 @@ describe('CRUD', () => {
     });
     const unlinked = await call('DELETE', path);
     expect(unlinked.body).toMatchObject({ segment_id: 'seg-1', deleted: true });
-    expectError(await call('DELETE', path), 404, 'not_found');
-    expectError(
-      await call('POST', '/contacts/missing/segments/seg-1'),
-      404,
-      'not_found',
-    );
+    expectError(await call('DELETE', path), 404);
+    expectError(await call('POST', '/contacts/missing/segments/seg-1'), 404);
   });
 
   it('runs an action on its parent, 404 when missing', async () => {
     // Without the domains area's overrides, so the generic handler answers.
     const { call } = setup({ overrides: {} });
-    expectError(
-      await call('POST', '/domains/missing/verify'),
-      404,
-      'not_found',
-    );
+    expectError(await call('POST', '/domains/missing/verify'), 404);
     const domain = await call('POST', '/domains', { name: 'a.example.com' });
     const verified = await call('POST', `/domains/${domain.body.id}/verify`);
     expect(verified.status).toBe(200);
@@ -249,20 +227,13 @@ describe('lists', () => {
     expect(res.body.has_more).toBe(true);
   });
 
-  it('rejects a bad limit and both cursors', async () => {
-    const { call } = setup();
-    expectError(await call('GET', '/topics?limit=0'), 422, 'validation_error');
-    expectError(
-      await call('GET', '/topics?limit=101'),
-      422,
-      'validation_error',
-    );
-    expectError(
-      await call('GET', '/topics?after=a&before=b'),
-      422,
-      'validation_error',
-    );
-  });
+  it.each(['/topics?limit=0', '/topics?limit=101', '/topics?after=a&before=b'])(
+    'rejects %s',
+    async (url) => {
+      const { call } = setup();
+      expectError(await call('GET', url), 422);
+    },
+  );
 });
 
 describe('page size', () => {
@@ -402,7 +373,7 @@ describe('validation', () => {
   it('rejects an unknown body field', async () => {
     const { fake, call } = setup();
     const res = await call('POST', '/topics', { ...topic('x'), colour: 'red' });
-    expectError(res, 422, 'validation_error');
+    expectError(res, 422);
     expect(res.body.message).toContain('colour');
     const record = fake.records.at(-1);
     expect(record.violations).toHaveLength(1);
@@ -416,7 +387,7 @@ describe('validation', () => {
       to: 5,
       colour: 'red',
     });
-    expectError(res, 422, 'validation_error');
+    expectError(res, 422);
     expect(res.body.message).toBe('unknown field "colour"');
     const rules = fake.records.at(-1).violations.map((v) => v.rule);
     expect(rules).toContain('oneOf');
@@ -472,12 +443,14 @@ describe('accounts are isolated', () => {
       'POST',
       '/contacts',
       { email: 'a@example.com' },
-      're_other_0003',
+      { key: 're_other_0003' },
     );
     expect(a.status).toBeLessThan(300);
     expect(b.status).toBeLessThan(300);
     const listA = await call('GET', '/contacts');
-    const listB = await call('GET', '/contacts', undefined, 're_other_0003');
+    const listB = await call('GET', '/contacts', undefined, {
+      key: 're_other_0003',
+    });
     expect(listA.body.data.map((c) => c.id)).toEqual([a.body.id]);
     expect(listB.body.data.map((c) => c.id)).toEqual([b.body.id]);
   });
@@ -565,7 +538,7 @@ describe('overrides', () => {
     });
     await call('GET', '/topics');
     expect(account.events).toEqual([
-      { type: 'topic.listed', created_at: START, data: { n: 1 } },
+      { type: 'topic.listed', created_at: at(0), data: { n: 1 } },
     ]);
   });
 
@@ -618,7 +591,9 @@ describe('overrides', () => {
         },
       },
     });
-    expectError(await call('GET', '/topics'), 500, 'application_error');
+    expectError(await call('GET', '/topics'), 500, {
+      name: 'application_error',
+    });
     expect(fake.violations.at(-1)).toMatchObject({ rule: 'handlerError' });
   });
 });
@@ -662,7 +637,7 @@ describe('review follow-ups', () => {
       },
     });
     const res = await call('GET', '/topics');
-    expectError(res, 500, 'application_error');
+    expectError(res, 500, { name: 'application_error' });
     expect(fake.records.at(-1).status).toBe(500);
     expect(fake.violations.at(-1)).toMatchObject({ rule: 'handlerError' });
   });
@@ -728,8 +703,8 @@ describe('review follow-ups', () => {
   it('puts ratelimit headers on every response', async () => {
     const { call } = setup();
     const responses = [
-      await call('GET', '/topics', undefined, null),
-      await call('GET', '/topics', undefined, 're_nope_9999'),
+      await call('GET', '/topics', undefined, { key: null }),
+      await call('GET', '/topics', undefined, { key: 're_nope_9999' }),
       await call('GET', '/nothing-here'),
       await call('GET', '/topics?limit=0'),
       await call('GET', '/topics'),

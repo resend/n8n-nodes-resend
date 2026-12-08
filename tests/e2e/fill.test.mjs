@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { fill } from '../../e2e/fake/fill.mjs';
 import { createValidator } from '../../e2e/fake/validate.mjs';
-import { loadSpec } from '../../e2e/spec/load.mjs';
+import { op, spec } from './helpers/fake.mjs';
 
-const { spec, operations } = loadSpec();
 const validator = createValidator(spec);
 let counter = 0;
 const ctx = {
@@ -12,7 +11,6 @@ const ctx = {
   newId: () => `00000000-0000-4000-8000-${String(++counter).padStart(12, '0')}`,
   depth: 0,
 };
-const op = (key) => operations.find((o) => o.key === key);
 const schemaOf = (key) =>
   op(key).op.responses['200'].content['application/json'].schema;
 

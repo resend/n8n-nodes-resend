@@ -202,7 +202,7 @@ describe('POST /domains', () => {
     expect(eventsOf(account, created.id)).toEqual([
       ['domain.created', 'not_started', at(0)],
     ]);
-    expectSpecEvents(account);
+    expectSpecEvents(account, 'domain.');
     expect(fake.violations).toEqual([]);
   });
 
@@ -299,7 +299,7 @@ describe('POST /domains/{domain_id}/verify', () => {
       ['domain.updated', 'pending', at(0)],
       ['domain.updated', 'verified', at(MINUTE)],
     ]);
-    expectSpecEvents(account);
+    expectSpecEvents(account, 'domain.');
     expect(fake.violations).toEqual([]);
   });
 
@@ -323,7 +323,7 @@ describe('POST /domains/{domain_id}/verify', () => {
       ['domain.updated', 'pending', at(0)],
       ['domain.updated', 'failed', at(MINUTE)],
     ]);
-    expectSpecEvents(account);
+    expectSpecEvents(account, 'domain.');
   });
 
   it('keeps a verified domain verified while it checks, then fails it if its DNS is gone', async () => {
@@ -461,7 +461,7 @@ describe('PATCH /domains/{domain_id}', () => {
       ['domain.updated', 'partially_verified', at(0)],
       ['domain.updated', 'verified', at(MINUTE)],
     ]);
-    expectSpecEvents(account);
+    expectSpecEvents(account, 'domain.');
   });
 });
 
@@ -603,7 +603,7 @@ describe('domain claims', () => {
     const got = await call('GET', `/domains/${res.body.domain_id}/claim`);
     expect(got.status).toBe(200);
     expect(got.body).toEqual(res.body);
-    expectSpecEvents(account);
+    expectSpecEvents(account, 'domain.');
     expect(fake.violations).toEqual([]);
   });
 
@@ -733,7 +733,7 @@ describe('DELETE /domains/{domain_id}', () => {
     expect(eventsOf(account, id)).toEqual([
       ['domain.deleted', 'verified', at(0)],
     ]);
-    expectSpecEvents(account);
+    expectSpecEvents(account, 'domain.');
     expect(fake.violations).toEqual([]);
   });
 });

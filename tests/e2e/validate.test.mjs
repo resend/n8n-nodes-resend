@@ -1,14 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createValidator } from '../../e2e/fake/validate.mjs';
-import { loadSpec } from '../../e2e/spec/load.mjs';
+import { op, operations, spec } from './helpers/fake.mjs';
 
-const { spec, operations } = loadSpec();
 const validator = createValidator(spec);
-const op = (key) => {
-  const found = operations.find((o) => o.key === key);
-  if (!found) throw new Error(`no operation ${key}`);
-  return found;
-};
 
 const json = 'application/json';
 const email = {

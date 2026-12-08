@@ -17,9 +17,16 @@ describe('applyOverlay', () => {
     expect(base.a.c).toBeUndefined();
   });
 
-  it('add with an equal existing value is redundant', () => {
-    const { report } = run({ op: 'add', path: '/a/b', value: 1 });
-    expect(report.redundant).toHaveLength(1);
+  it.each([
+    ['add with an equal existing value', 'redundant', 'add', '/a/b', 1],
+    ['replace on a missing target', 'failed', 'replace', '/a/x', 1],
+    ['merge on a missing target', 'failed', 'merge', '/a/x', { q: 1 }],
+    ['replace with an equal value', 'redundant', 'replace', '/a/b', 1],
+    ['remove on a missing target', 'redundant', 'remove', '/a/zzz'],
+    ['merge that changes nothing', 'redundant', 'merge', '/a', { b: 1 }],
+  ])('%s is %s', (_title, bucket, op, path, value) => {
+    const { report } = run({ op, path, value });
+    expect(report[bucket]).toHaveLength(1);
   });
 
   it('add with a different existing value fails', () => {
@@ -28,35 +35,10 @@ describe('applyOverlay', () => {
     expect(report.failed[0].why).toContain('upstream now defines');
   });
 
-  it('replace on a missing target fails', () => {
-    const { report } = run({ op: 'replace', path: '/a/x', value: 1 });
-    expect(report.failed).toHaveLength(1);
-  });
-
-  it('merge on a missing target fails', () => {
-    const { report } = run({ op: 'merge', path: '/a/x', value: { q: 1 } });
-    expect(report.failed).toHaveLength(1);
-  });
-
-  it('replace with an equal value is redundant', () => {
-    const { report } = run({ op: 'replace', path: '/a/b', value: 1 });
-    expect(report.redundant).toHaveLength(1);
-  });
-
   it('replace with a different value is applied', () => {
     const { spec, report } = run({ op: 'replace', path: '/a/b', value: 5 });
     expect(report.applied).toHaveLength(1);
     expect(spec.a.b).toBe(5);
-  });
-
-  it('remove on a missing target is redundant', () => {
-    const { report } = run({ op: 'remove', path: '/a/zzz' });
-    expect(report.redundant).toHaveLength(1);
-  });
-
-  it('merge that changes nothing is redundant', () => {
-    const { report } = run({ op: 'merge', path: '/a', value: { b: 1 } });
-    expect(report.redundant).toHaveLength(1);
   });
 
   it('merge deep-merges objects and replaces arrays', () => {
@@ -74,13 +56,13 @@ describe('applyOverlay', () => {
     expect(spec.paths['/x~y']).toEqual({});
   });
 
-  it('rejects negative and empty array indices', () => {
-    expect(
-      run({ op: 'replace', path: '/a/list/-1', value: 9 }).report.failed,
-    ).toHaveLength(1);
-    expect(
-      run({ op: 'replace', path: '/a/list/', value: 9 }).report.failed,
-    ).toHaveLength(1);
+  it.each(['-1', ''])('rejects the array index %j', (index) => {
+    const { report } = run({
+      op: 'replace',
+      path: `/a/list/${index}`,
+      value: 9,
+    });
+    expect(report.failed).toHaveLength(1);
   });
 });
 

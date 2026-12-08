@@ -1,45 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import { createFake } from '../../e2e/fake/engine.mjs';
 import { createRateWindow, takeRate } from '../../e2e/fake/hooks.mjs';
-import { loadSpec } from '../../e2e/spec/load.mjs';
-
-const { spec } = loadSpec();
+import { expectError, fakeAccount, spec } from './helpers/fake.mjs';
 
 /**
- * A fake with one account (set up with `accountSetup`) behind `re_full_0001`.
+ * A fake with one account (set up with `accountSetup`) behind `KEY`.
  * `wall.now` is the real clock the rate windows see; tests move it by hand.
  */
 function setup({ accountSetup, overrides } = {}) {
   const wall = { now: 1_000_000 };
-  const fake = createFake({
-    spec,
-    ...(overrides ? { overrides } : {}),
-    wallClock: () => wall.now,
+  const { fake, account, call } = fakeAccount(accountSetup, {
+    fake: { ...(overrides ? { overrides } : {}), wallClock: () => wall.now },
   });
-  const account = fake.createAccount(accountSetup);
-  fake.registerKey('re_full_0001', { account });
-  const call = (method, url, body, headers = {}, key = 're_full_0001') =>
-    fake.handle({
-      method,
-      url,
-      headers: {
-        authorization: `Bearer ${key}`,
-        ...(body ? { 'content-type': 'application/json' } : {}),
-        ...headers,
-      },
-      body: body ? Buffer.from(JSON.stringify(body)) : undefined,
-    });
   return { fake, account, call, wall };
 }
 
-const expectError = (res, status, name) => {
-  expect(res.status).toBe(status);
-  expect(res.body).toEqual({
-    statusCode: status,
-    name,
-    message: expect.any(String),
-  });
-};
+/** Call options sending an `idempotency-key` header. */
+const idem = (value) => ({ headers: { 'idempotency-key': value } });
 
 const email = (subject = 'Hi') => ({
   from: 'Acme <me@example.com>',
@@ -73,7 +50,7 @@ describe('idempotency', () => {
   it('replays the same key and body', async () => {
     const { counter, overrides } = countingSend();
     const { call } = setup({ overrides });
-    const key = { 'idempotency-key': 'send-1' };
+    const key = idem('send-1');
     const first = await call('POST', '/emails', email(), key);
     const second = await call('POST', '/emails', email(), key);
     expect(first.status).toBe(200);
@@ -87,7 +64,7 @@ describe('idempotency', () => {
   it('hashes the body independent of key order', async () => {
     const { counter, overrides } = countingSend();
     const { call } = setup({ overrides });
-    const key = { 'idempotency-key': 'send-1' };
+    const key = idem('send-1');
     const { html, subject, to, from } = email();
     await call('POST', '/emails', { from, to, subject, html }, key);
     const second = await call(
@@ -102,27 +79,21 @@ describe('idempotency', () => {
 
   it('rejects the same key with a different body', async () => {
     const { call } = setup();
-    const key = { 'idempotency-key': 'send-1' };
+    const key = idem('send-1');
     await call('POST', '/emails', email('One'), key);
-    expectError(
-      await call('POST', '/emails', email('Two'), key),
-      409,
-      'invalid_idempotent_request',
-    );
+    expectError(await call('POST', '/emails', email('Two'), key), 409, {
+      name: 'invalid_idempotent_request',
+    });
   });
 
   it('rejects a key longer than 256 characters', async () => {
     const { call } = setup();
     expectError(
-      await call('POST', '/emails', email(), {
-        'idempotency-key': 'k'.repeat(257),
-      }),
+      await call('POST', '/emails', email(), idem('k'.repeat(257))),
       400,
-      'invalid_idempotency_key',
+      { name: 'invalid_idempotency_key' },
     );
-    const ok = await call('POST', '/emails', email(), {
-      'idempotency-key': 'k'.repeat(256),
-    });
+    const ok = await call('POST', '/emails', email(), idem('k'.repeat(256)));
     expect(ok.status).toBe(200);
   });
 
@@ -139,15 +110,12 @@ describe('idempotency', () => {
     const { fake, call } = setup();
     const other = fake.createAccount();
     fake.registerKey('re_other_0002', { account: other });
-    const key = { 'idempotency-key': 'shared' };
+    const key = idem('shared');
     await call('POST', '/emails', email('One'), key);
-    const elsewhere = await call(
-      'POST',
-      '/emails',
-      email('Two'),
-      key,
-      're_other_0002',
-    );
+    const elsewhere = await call('POST', '/emails', email('Two'), {
+      ...key,
+      key: 're_other_0002',
+    });
     expect(elsewhere.status).toBe(200);
     expect(elsewhere.headers['idempotent-replayed']).toBeUndefined();
     const topic = await call(
@@ -167,7 +135,7 @@ describe('idempotency', () => {
           fail ? ctx.fakeError(422, 'validation_error', 'nope') : ctx.generic(),
       },
     });
-    const key = { 'idempotency-key': 'retry-me' };
+    const key = idem('retry-me');
     expect((await call('POST', '/emails', email(), key)).status).toBe(422);
     fail = false;
     const retried = await call('POST', '/emails', email(), key);
@@ -177,7 +145,7 @@ describe('idempotency', () => {
 
   it('forgets a key after 24 hours on the fake clock', async () => {
     const { account, call } = setup();
-    const key = { 'idempotency-key': 'daily' };
+    const key = idem('daily');
     await call('POST', '/emails', email('One'), key);
     account.clock.advance(24 * 60 * 60 * 1000);
     const later = await call('POST', '/emails', email('Two'), key);
@@ -198,7 +166,7 @@ describe('rate limit', () => {
     ];
     expect(responses.map((r) => r.status)).toEqual([200, 200, 429]);
     const limited = responses[2];
-    expectError(limited, 429, 'rate_limit_exceeded');
+    expectError(limited, 429, { name: 'rate_limit_exceeded' });
     // Resend's errors page, its "contact support" link as text.
     expect(limited.body.message).toBe(
       'Too many requests. Please limit the number of requests per second. Or contact support to increase rate limit.',
@@ -234,8 +202,12 @@ describe('faults', () => {
         faults: [{ match: 'GET /contacts', status: 500, times: 2 }],
       },
     });
-    expectError(await call('GET', '/contacts'), 500, 'application_error');
-    expectError(await call('GET', '/contacts'), 500, 'application_error');
+    expectError(await call('GET', '/contacts'), 500, {
+      name: 'application_error',
+    });
+    expectError(await call('GET', '/contacts'), 500, {
+      name: 'application_error',
+    });
     expect((await call('GET', '/contacts')).status).toBe(200);
     expect(fake.records.map((r) => r.fault)).toEqual([
       expect.any(String),
@@ -298,7 +270,7 @@ describe('faults', () => {
     });
     expect((await call('GET', '/topics')).status).toBe(200);
     const limited = await call('GET', '/topics');
-    expectError(limited, 429, 'rate_limit_exceeded');
+    expectError(limited, 429, { name: 'rate_limit_exceeded' });
     expect(limited.headers['retry-after']).toBe('1');
     expect(limited.headers['ratelimit-limit']).toBe('1000');
     expect((await call('GET', '/topics')).status).toBe(200);
@@ -337,20 +309,16 @@ describe('faults', () => {
         faults: [{ match: 'POST /emails', nth: 2, status: 500 }],
       },
     });
-    const k1 = { 'idempotency-key': 'k1' };
+    const k1 = idem('k1');
     expect((await call('POST', '/emails', email(), k1)).status).toBe(200);
     // Over the limit, but the fault answers first.
-    expectError(
-      await call('POST', '/emails', email(), { 'idempotency-key': 'k2' }),
-      500,
-      'application_error',
-    );
+    expectError(await call('POST', '/emails', email(), idem('k2')), 500, {
+      name: 'application_error',
+    });
     // A replay still counts toward the limit.
-    expectError(
-      await call('POST', '/emails', email(), k1),
-      429,
-      'rate_limit_exceeded',
-    );
+    expectError(await call('POST', '/emails', email(), k1), 429, {
+      name: 'rate_limit_exceeded',
+    });
     wall.now += 1000;
     const replayed = await call('POST', '/emails', email(), k1);
     expect(replayed.headers['idempotent-replayed']).toBe('true');
@@ -430,7 +398,9 @@ describe('review fixes', () => {
   it('turns a bad fault pushed later into a handlerError naming it', async () => {
     const { fake, account, call } = setup();
     account.config.faults.push({ match: 'GET /nope', status: 500 });
-    expectError(await call('GET', '/topics'), 500, 'application_error');
+    expectError(await call('GET', '/topics'), 500, {
+      name: 'application_error',
+    });
     expect(fake.violations.at(-1)).toMatchObject({ rule: 'handlerError' });
     expect(fake.violations.at(-1).message).toContain('GET /nope');
   });
@@ -445,12 +415,10 @@ describe('review fixes', () => {
         },
       },
     });
-    const key = { 'idempotency-key': 'clone-fails' };
-    expectError(
-      await call('POST', '/emails', email(), key),
-      500,
-      'application_error',
-    );
+    const key = idem('clone-fails');
+    expectError(await call('POST', '/emails', email(), key), 500, {
+      name: 'application_error',
+    });
     broken = false;
     const retried = await call('POST', '/emails', email(), key);
     expect(retried.status).toBe(200);

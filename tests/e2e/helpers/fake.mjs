@@ -8,8 +8,15 @@ import { expect } from 'vitest';
 import { createFake } from '../../../e2e/fake/engine.mjs';
 import { loadSpec } from '../../../e2e/spec/load.mjs';
 
-/** The pinned spec, loaded once. */
-export const { spec } = loadSpec();
+/** The pinned spec and its operations, loaded once. */
+export const { spec, operations } = loadSpec();
+
+/** The operation called `key` (`'POST /emails'`); throws if there is none. */
+export function op(key) {
+  const found = operations.find((o) => o.key === key);
+  if (!found) throw new Error(`no operation ${key}`);
+  return found;
+}
 
 /** The API key `fakeAccount` registers. */
 export const KEY = 're_full_0001';

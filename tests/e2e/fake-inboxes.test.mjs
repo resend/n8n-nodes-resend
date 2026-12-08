@@ -1,16 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { createFake } from '../../e2e/fake/engine.mjs';
-import { loadSpec } from '../../e2e/spec/load.mjs';
-
-const { spec } = loadSpec();
-
-const START = Date.parse('2026-01-15T10:00:00.000Z');
-const SECOND = 1000;
-const MINUTE = 60 * SECOND;
-const at = (ms) => new Date(START + ms).toISOString();
-const MISSING = '00000000-0000-4000-8000-000000000000';
-const UUID =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+import {
+  at,
+  expectError,
+  fakeAccount,
+  MINUTE,
+  MISSING,
+  SECOND,
+  spec,
+  UUID,
+} from './helpers/fake.mjs';
 
 const SUPPORT = 'support@example.com';
 const INBOX = `/inboxes/${encodeURIComponent(SUPPORT)}`;
@@ -75,39 +74,11 @@ const THREADS = [
 ];
 
 function setup(accountSetup = { threads: THREADS }) {
-  const fake = createFake({ spec });
-  const account = fake.createAccount(accountSetup);
-  fake.registerKey('re_full_0001', { account });
+  const { fake, account, call, ok } = fakeAccount(accountSetup);
   fake.registerKey('re_send_0001', { account, scope: 'sending' });
-  const call = (method, url, body, { key = 're_full_0001', headers } = {}) =>
-    fake.handle({
-      method,
-      url,
-      headers: {
-        authorization: `Bearer ${key}`,
-        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
-        ...headers,
-      },
-      body: body === undefined ? undefined : Buffer.from(JSON.stringify(body)),
-    });
-  const ok = async (method, url, body, options) => {
-    const res = await call(method, url, body, options);
-    expect(res.status, JSON.stringify(res.body)).toBeLessThan(300);
-    return res.body;
-  };
   const violations = () => fake.records.flatMap((r) => r.violations);
   return { fake, account, call, ok, violations };
 }
-
-const expectError = (res, status, message, name) => {
-  expect(res.status, JSON.stringify(res.body)).toBe(status);
-  expect(res.body).toEqual({
-    statusCode: status,
-    name: name ?? expect.any(String),
-    message: expect.any(String),
-  });
-  if (message) expect(res.body.message).toMatch(message);
-};
 
 const ids = (list) => list.data.map((item) => item.id);
 
@@ -157,16 +128,6 @@ describe('inboxes', () => {
       422,
       /elsewhere\.org/,
     );
-    for (const email_address of [
-      '.a@example.com',
-      'a..b@example.com',
-      'a b@example.com',
-    ]) {
-      expectError(
-        await call('POST', '/inboxes', { email_address, forwarding: true }),
-        422,
-      );
-    }
     expectError(
       await call('POST', '/inboxes', {
         email_address: SUPPORT,
@@ -189,6 +150,17 @@ describe('inboxes', () => {
       /in use/,
     );
   });
+
+  it.each(['.a@example.com', 'a..b@example.com', 'a b@example.com'])(
+    'refuses the address %j',
+    async (email_address) => {
+      const { call } = setup({});
+      expectError(
+        await call('POST', '/inboxes', { email_address, forwarding: true }),
+        422,
+      );
+    },
+  );
 
   it('takes an inbox without forwarding on a receiving domain', async () => {
     const { ok } = setup({
@@ -297,37 +269,27 @@ describe('inboxes', () => {
     });
   });
 
-  it('rejects control characters in from_name on create and update', async () => {
-    const { ok, call } = setup({});
-    const badNames = [
-      'Ada\tSupport',
-      'Ada\0Support',
-      'Ada\x1fSupport',
-      'Ada\x7fSupport',
-    ];
-    for (const bad of badNames) {
+  it.each(['Ada\tSupport', 'Ada\0Support', 'Ada\x1fSupport', 'Ada\x7fSupport'])(
+    'rejects control characters in from_name on create and update: %j',
+    async (from_name) => {
+      const { ok, call } = setup({});
+      const message = /from_name.*control characters/;
       expectError(
         await call('POST', '/inboxes', {
           email_address: SUPPORT,
           forwarding: true,
-          from_name: bad,
+          from_name,
         }),
         422,
-        /from_name.*control characters/,
+        message,
       );
-    }
-    await ok('POST', '/inboxes', {
-      email_address: SUPPORT,
-      forwarding: true,
-    });
-    for (const bad of badNames) {
-      expectError(
-        await call('PATCH', INBOX, { from_name: bad }),
-        422,
-        /from_name.*control characters/,
-      );
-    }
-  });
+      await ok('POST', '/inboxes', {
+        email_address: SUPPORT,
+        forwarding: true,
+      });
+      expectError(await call('PATCH', INBOX, { from_name }), 422, message);
+    },
+  );
 });
 
 describe('inbox agent', () => {
@@ -930,24 +892,30 @@ describe('replies and forwards', () => {
     );
   });
 
-  it('refuses an address that is not one, as POST /emails does', async () => {
-    const { call, account } = setup();
-    const url = `${INBOX}/threads/${T_INVOICE}/emails/${E_ASK}`;
-    for (const [action, body, field] of [
-      ['reply', { text: 'x', cc: 'not an address' }, 'cc'],
-      ['reply', { text: 'x', bcc: ['ok@example.org', 'nope'] }, 'bcc'],
-      ['forward', { to: 'not an address' }, 'to'],
-      ['forward', { to: '' }, 'to'],
-      ['forward', { to: 'ok@example.org', cc: ['nope'] }, 'cc'],
-      ['forward', { to: 'ok@example.org', bcc: 'nope' }, 'bcc'],
-    ]) {
+  it.each([
+    ['reply', { text: 'x', cc: 'not an address' }, 'cc'],
+    ['reply', { text: 'x', bcc: ['ok@example.org', 'nope'] }, 'bcc'],
+    ['forward', { to: 'not an address' }, 'to'],
+    ['forward', { to: '' }, 'to'],
+    ['forward', { to: 'ok@example.org', cc: ['nope'] }, 'cc'],
+    ['forward', { to: 'ok@example.org', bcc: 'nope' }, 'bcc'],
+  ])(
+    'refuses an address that is not one, as POST /emails does: %s %j',
+    async (action, body, field) => {
+      const { call, account } = setup();
+      const url = `${INBOX}/threads/${T_INVOICE}/emails/${E_ASK}`;
       expectError(
         await call('POST', `${url}/${action}`, body),
         422,
         new RegExp(`^Invalid \`${field}\` field`),
-        'validation_error',
       );
-    }
+      expect(account.outbox).toEqual([]);
+    },
+  );
+
+  it('refuses a forward to an empty list', async () => {
+    const { call, account } = setup();
+    const url = `${INBOX}/threads/${T_INVOICE}/emails/${E_ASK}`;
     // `to` must name someone: an empty list breaks the spec's minItems.
     expectError(await call('POST', `${url}/forward`, { to: [] }), 422);
     expect(account.outbox).toEqual([]);
@@ -982,12 +950,9 @@ describe('replies and forwards', () => {
   it('keeps to the daily quota and the inbox domain', async () => {
     const url = `${INBOX}/threads/${T_INVOICE}/emails/${E_ASK}/reply`;
     const quota = setup({ threads: THREADS, quota: { daily: 0 } });
-    expectError(
-      await quota.call('POST', url, { text: 'x' }),
-      429,
-      undefined,
-      'daily_quota_exceeded',
-    );
+    expectError(await quota.call('POST', url, { text: 'x' }), 429, {
+      name: 'daily_quota_exceeded',
+    });
     const unverified = setup({
       threads: THREADS,
       domains: [{ name: 'example.com', status: 'not_started' }],
@@ -1166,7 +1131,7 @@ describe('inbox drafts', () => {
         attachments: [{ filename: 'a.txt' }],
       }),
       422,
-      /content|path/,
+      { name: 'invalid_attachment', message: /content|path/ },
     );
     expectError(
       await call('POST', `${INBOX}/drafts`, {
@@ -1403,8 +1368,7 @@ describe('inbox drafts', () => {
     expectError(
       await call('GET', `${INBOX}/threads`, undefined, { key }),
       401,
-      undefined,
-      'restricted_api_key',
+      { name: 'restricted_api_key' },
     );
   });
 });

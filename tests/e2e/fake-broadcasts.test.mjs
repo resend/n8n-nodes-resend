@@ -1,17 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { createFake } from '../../e2e/fake/engine.mjs';
-import { loadSpec } from '../../e2e/spec/load.mjs';
+import {
+  at,
+  expectError,
+  fakeAccount,
+  HOUR,
+  MINUTE,
+  MISSING,
+  SECOND,
+  spec,
+  UUID,
+} from './helpers/fake.mjs';
 
-const { spec } = loadSpec();
-
-const START = Date.parse('2026-01-15T10:00:00.000Z');
-const SECOND = 1000;
-const MINUTE = 60 * SECOND;
-const HOUR = 60 * MINUTE;
-const at = (ms) => new Date(START + ms).toISOString();
-const MISSING = '00000000-0000-4000-8000-000000000000';
-const UUID =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const FROM = 'Acme <news@example.com>';
 /** Recipient row cursors, as the spec's example shows them. */
 const OFFSET_0 = 'b2Zmc2V0OjA';
@@ -78,32 +78,18 @@ const AUDIENCE = {
   ],
 };
 
-/** A fake with one account, set up with `accountSetup`, and request helpers. */
 function setup(accountSetup = AUDIENCE) {
-  const fake = createFake({ spec });
-  const account = fake.createAccount(accountSetup);
-  fake.registerKey('re_full_0001', { account });
-  const call = (method, url, body) =>
-    fake.handle({
-      method,
-      url,
-      headers: {
-        authorization: 'Bearer re_full_0001',
-        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
-      },
-      body: body === undefined ? undefined : Buffer.from(JSON.stringify(body)),
-    });
-  const create = async (fields = {}) => {
-    const res = await call('POST', '/broadcasts', {
-      segment_id: SEG,
-      from: FROM,
-      subject: 'News',
-      html: '<p>News</p>',
-      ...fields,
-    });
-    expect(res.status, JSON.stringify(res.body)).toBe(201);
-    return res.body.id;
-  };
+  const { fake, account, call, created } = fakeAccount(accountSetup);
+  const create = async (fields = {}) =>
+    (
+      await created('POST', '/broadcasts', {
+        segment_id: SEG,
+        from: FROM,
+        subject: 'News',
+        html: '<p>News</p>',
+        ...fields,
+      })
+    ).id;
   const get = async (id) => (await call('GET', `/broadcasts/${id}`)).body;
   const send = (id, body = {}) => call('POST', `/broadcasts/${id}/send`, body);
   const recipients = async (id, query) =>
@@ -115,20 +101,6 @@ function setup(accountSetup = AUDIENCE) {
   };
   return { fake, account, call, create, get, send, recipients, settle };
 }
-
-const expectError = (res, status, message) => {
-  expect(res.status, JSON.stringify(res.body)).toBe(status);
-  expect(res.body).toEqual({
-    statusCode: status,
-    name: {
-      403: 'validation_error',
-      404: 'not_found',
-      422: 'validation_error',
-    }[status],
-    message: expect.any(String),
-  });
-  if (message) expect(res.body.message).toMatch(message);
-};
 
 const sentTo = (account) => account.outbox.map((email) => email.to);
 
@@ -223,24 +195,41 @@ describe('POST /broadcasts', () => {
     expect(fake.violations).toEqual([]);
   });
 
-  it('refuses an unknown segment or topic, a bad address and scheduled_at without send', async () => {
+  it.each([
+    [
+      'an unknown segment',
+      { segment_id: MISSING },
+      404,
+      /^Segment "0{8}-.*" not found$/,
+    ],
+    [
+      'an unknown topic',
+      { topic_id: MISSING },
+      404,
+      /^Topic "0{8}-.*" not found$/,
+    ],
+    [
+      'a bad from address',
+      { from: 'not an address' },
+      422,
+      /Invalid `from` field/,
+    ],
+    [
+      'a bad reply_to address',
+      { reply_to: ['a@example.com', 'nope'] },
+      422,
+      /Invalid `reply_to`/,
+    ],
+    ['scheduled_at without send', { scheduled_at: 'in 1 hour' }, 422, /`send`/],
+  ])('refuses %s', async (_title, fields, status, message) => {
     const { account, call } = setup();
-    const refused = [
-      [{ segment_id: MISSING }, 404, /^Segment "0{8}-.*" not found$/],
-      [{ topic_id: MISSING }, 404, /^Topic "0{8}-.*" not found$/],
-      [{ from: 'not an address' }, 422, /Invalid `from` field/],
-      [{ reply_to: ['a@example.com', 'nope'] }, 422, /Invalid `reply_to`/],
-      [{ scheduled_at: 'in 1 hour' }, 422, /`send`/],
-    ];
-    for (const [fields, status, message] of refused) {
-      const res = await call('POST', '/broadcasts', {
-        segment_id: SEG,
-        from: FROM,
-        subject: 'x',
-        ...fields,
-      });
-      expectError(res, status, message);
-    }
+    const res = await call('POST', '/broadcasts', {
+      segment_id: SEG,
+      from: FROM,
+      subject: 'x',
+      ...fields,
+    });
+    expectError(res, status, message);
     expect(account.store.collection('/broadcasts').size).toBe(0);
   });
 
@@ -772,39 +761,41 @@ describe('the audience of a send', () => {
     expect(fake.violations).toEqual([]);
   });
 
-  it('is not changed by any contacts request made after it was due', async () => {
-    const changes = {
-      'unsubscribe Ada': ['PATCH', `/contacts/${ADA}`, { unsubscribed: true }],
-      'delete Ada': ['DELETE', `/contacts/${ADA}`],
-      'take Ada out of the segment': [
-        'DELETE',
-        `/contacts/${ADA}/segments/${SEG}`,
-      ],
-      'opt Ada out of News': [
-        'PATCH',
-        `/contacts/${ADA}/topics`,
-        [{ id: NEWS, subscription: 'opt_out' }],
-      ],
-      'delete the segment': ['DELETE', `/segments/${SEG}`],
-      'delete the News topic': ['DELETE', `/topics/${NEWS}`],
-      'add Eve to the segment': ['POST', `/contacts/${EVE}/segments/${SEG}`],
-      'add a new contact to the segment': [
-        'POST',
-        '/contacts',
-        { email: 'delivered+new@resend.dev', segments: [{ id: SEG }] },
-      ],
-    };
-    for (const [change, [method, url, body]] of Object.entries(changes)) {
+  it.each([
+    ['unsubscribe Ada', 'PATCH', `/contacts/${ADA}`, { unsubscribed: true }],
+    ['delete Ada', 'DELETE', `/contacts/${ADA}`],
+    [
+      'take Ada out of the segment',
+      'DELETE',
+      `/contacts/${ADA}/segments/${SEG}`,
+    ],
+    [
+      'opt Ada out of News',
+      'PATCH',
+      `/contacts/${ADA}/topics`,
+      [{ id: NEWS, subscription: 'opt_out' }],
+    ],
+    ['delete the segment', 'DELETE', `/segments/${SEG}`],
+    ['delete the News topic', 'DELETE', `/topics/${NEWS}`],
+    ['add Eve to the segment', 'POST', `/contacts/${EVE}/segments/${SEG}`],
+    [
+      'add a new contact to the segment',
+      'POST',
+      '/contacts',
+      { email: 'delivered+new@resend.dev', segments: [{ id: SEG }] },
+    ],
+  ])(
+    'is not changed by a contacts request made after it was due: %s',
+    async (_change, method, url, body) => {
       const { account, call, create, send, settle } = setup();
       await send(await create({ topic_id: NEWS }));
       account.clock.advance(SECOND);
-      const res = await call(method, url, body);
-      expect(res.status, change).toBeLessThan(300);
+      expect((await call(method, url, body)).status).toBeLessThan(300);
       await settle();
       // Bob unsubscribed and Dee opted out of News before the send.
-      expect(sentTo(account), change).toEqual([[ADA_EMAIL], [CY_EMAIL]]);
-    }
-  });
+      expect(sentTo(account)).toEqual([[ADA_EMAIL], [CY_EMAIL]]);
+    },
+  );
 
   it('is nobody when its topic was deleted before it went out', async () => {
     const { fake, account, call, create, get, send, settle } = setup();
@@ -846,23 +837,28 @@ describe('DELETE and duplicate', () => {
     );
   });
 
-  it('answers 404 for a broadcast that does not exist', async () => {
-    const { call, create } = setup();
-    const id = await create();
-    await call('DELETE', `/broadcasts/${id}`);
-    for (const [method, url, body] of [
-      ['GET', `/broadcasts/${id}`],
-      ['PATCH', `/broadcasts/${id}`, { name: 'x' }],
-      ['DELETE', `/broadcasts/${id}`],
-      ['POST', `/broadcasts/${id}/send`, {}],
-      ['POST', `/broadcasts/${id}/cancel`],
-      ['POST', `/broadcasts/${id}/duplicate`],
-      ['GET', `/broadcasts/${id}/recipients?type=sent`],
-      ['GET', `/broadcasts/${id}/clicked-links`],
-    ]) {
-      expectError(await call(method, url, body), 404, /^Broadcast not found$/);
-    }
-  });
+  it.each([
+    ['GET', '', undefined],
+    ['PATCH', '', { name: 'x' }],
+    ['DELETE', '', undefined],
+    ['POST', '/send', {}],
+    ['POST', '/cancel', undefined],
+    ['POST', '/duplicate', undefined],
+    ['GET', '/recipients?type=sent', undefined],
+    ['GET', '/clicked-links', undefined],
+  ])(
+    'answers 404 for %s /broadcasts/{id}%s of a broadcast that does not exist',
+    async (method, suffix, body) => {
+      const { call, create } = setup();
+      const id = await create();
+      await call('DELETE', `/broadcasts/${id}`);
+      expectError(
+        await call(method, `/broadcasts/${id}${suffix}`, body),
+        404,
+        /^Broadcast not found$/,
+      );
+    },
+  );
 
   it('duplicates into a draft named "(copy)", even a sent broadcast', async () => {
     const { fake, account, call, create, get, send } = setup();

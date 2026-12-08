@@ -1,11 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { parseDuration } from '../../e2e/fake/clock.mjs';
-import { createFake } from '../../e2e/fake/engine.mjs';
 import { listen } from '../../e2e/fake/server.mjs';
-import { loadSpec } from '../../e2e/spec/load.mjs';
-
-const { spec } = loadSpec();
-const START = '2026-01-15T10:00:00.000Z';
+import { at, fakeAccount, KEY } from './helpers/fake.mjs';
 
 let server;
 afterEach(async () => {
@@ -15,10 +11,8 @@ afterEach(async () => {
 
 /** A listening fake with accounts A and B behind their own keys. */
 async function start() {
-  const fake = createFake({ spec });
-  const a = fake.createAccount();
+  const { fake, account: a } = fakeAccount();
   const b = fake.createAccount();
-  fake.registerKey('re_a_0001', { account: a });
   fake.registerKey('re_b_0002', { account: b });
   server = await listen(fake);
   const post = (path, body, key) =>
@@ -42,10 +36,8 @@ describe('parseDuration', () => {
     expect(parseDuration(120_000)).toBe(120_000);
   });
 
-  it('rejects anything else', () => {
-    for (const bad of ['2d', 'soon', '', -5, '1.5.0s']) {
-      expect(() => parseDuration(bad)).toThrow(/duration/);
-    }
+  it.each(['2d', 'soon', '', -5, '1.5.0s'])('rejects %j', (bad) => {
+    expect(() => parseDuration(bad)).toThrow(/duration/);
   });
 });
 
@@ -54,7 +46,7 @@ describe('listen', () => {
     await start();
     expect(server.url).toBe(`http://127.0.0.1:${server.port}`);
     const res = await fetch(`${server.url}/topics`, {
-      headers: { authorization: 'Bearer re_a_0001' },
+      headers: { authorization: `Bearer ${KEY}` },
     });
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toMatch(/^application\/json/);
@@ -71,7 +63,7 @@ describe('listen', () => {
     const created = await post(
       '/topics',
       { name: 'News', default_subscription: 'opt_in' },
-      're_a_0001',
+      KEY,
     );
     expect(created.status).toBe(201);
     expect((await created.json()).id).toEqual(expect.any(String));
@@ -89,7 +81,7 @@ describe('listen', () => {
       headers: { 'content-type': 'text/html' },
     });
     const res = await fetch(`${server.url}/topics`, {
-      headers: { authorization: 'Bearer re_a_0001' },
+      headers: { authorization: `Bearer ${KEY}` },
     });
     expect(res.status).toBe(500);
     expect(res.headers.get('content-type')).toBe('text/html');
@@ -102,7 +94,7 @@ describe('listen', () => {
       throw new Error('boom');
     };
     const res = await fetch(`${server.url}/topics`, {
-      headers: { authorization: 'Bearer re_a_0001' },
+      headers: { authorization: `Bearer ${KEY}` },
     });
     expect(res.status).toBe(500);
     expect(await res.json()).toEqual({
@@ -116,23 +108,19 @@ describe('listen', () => {
 describe('control endpoints', () => {
   it("moves only that key's account clock", async () => {
     const { fake, a, b, post } = await start();
-    const res = await post('/__fake/clock', { advance: '2m' }, 're_a_0001');
+    const res = await post('/__fake/clock', { advance: '2m' }, KEY);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ now: '2026-01-15T10:02:00.000Z' });
     expect(a.clock.iso()).toBe('2026-01-15T10:02:00.000Z');
-    expect(b.clock.iso()).toBe(START);
+    expect(b.clock.iso()).toBe(at(0));
     expect(fake.records).toEqual([]);
   });
 
   it('advances by milliseconds and sets an exact time', async () => {
     const { a, post } = await start();
-    await post('/__fake/clock', { advance: 120_000 }, 're_a_0001');
+    await post('/__fake/clock', { advance: 120_000 }, KEY);
     expect(a.clock.iso()).toBe('2026-01-15T10:02:00.000Z');
-    await post(
-      '/__fake/clock',
-      { set: '2026-03-01T00:00:00.000Z' },
-      're_a_0001',
-    );
+    await post('/__fake/clock', { set: '2026-03-01T00:00:00.000Z' }, KEY);
     expect(a.clock.iso()).toBe('2026-03-01T00:00:00.000Z');
   });
 
@@ -142,7 +130,7 @@ describe('control endpoints', () => {
     expect(
       (await post('/__fake/clock', { advance: '2m' }, 're_nope_9999')).status,
     ).toBe(400);
-    const bad = await post('/__fake/clock', { advance: 'soon' }, 're_a_0001');
+    const bad = await post('/__fake/clock', { advance: 'soon' }, KEY);
     expect(bad.status).toBe(422);
     expect((await bad.json()).name).toBe('validation_error');
   });
@@ -151,7 +139,7 @@ describe('control endpoints', () => {
     const { a, post } = await start();
     // Twice 1e308 would be Infinity, where settling never ends.
     for (const advance of [9e15, 1e308, 1e308, '99999999999h']) {
-      const res = await post('/__fake/clock', { advance }, 're_a_0001');
+      const res = await post('/__fake/clock', { advance }, KEY);
       expect(res.status, String(advance)).toBe(422);
       expect(await res.json()).toEqual({
         statusCode: 422,
@@ -160,12 +148,12 @@ describe('control endpoints', () => {
           /^Cannot advance the clock by \S+ ms from 2026-01-15T10:00:00\.000Z: /,
         ),
       });
-      expect(a.clock.iso()).toBe(START);
+      expect(a.clock.iso()).toBe(at(0));
     }
     const last = '+275760-09-13T00:00:00.000Z';
-    const set = await post('/__fake/clock', { set: last }, 're_a_0001');
+    const set = await post('/__fake/clock', { set: last }, KEY);
     expect(await set.json()).toEqual({ now: last });
-    const past = await post('/__fake/clock', { advance: 1 }, 're_a_0001');
+    const past = await post('/__fake/clock', { advance: 1 }, KEY);
     expect(past.status).toBe(422);
     expect(a.clock.iso()).toBe(last);
   });
@@ -286,7 +274,7 @@ describe('control endpoints', () => {
 
   it('404s an unknown control path', async () => {
     const { post } = await start();
-    const res = await post('/__fake/nope', {}, 're_a_0001');
+    const res = await post('/__fake/nope', {}, KEY);
     expect(res.status).toBe(404);
     expect((await res.json()).name).toBe('not_found');
   });
