@@ -1,4 +1,5 @@
 import { notFound, validationError } from '../errors.mjs';
+import { isObject, listOf } from '../util.mjs';
 import {
   AUTOMATIONS,
   automationListView,
@@ -17,14 +18,7 @@ import {
   stopAutomation,
   topicError,
 } from './automations-store.mjs';
-import {
-  isObject,
-  listReply,
-  reply,
-  UUID,
-  unknownKey,
-} from './contacts-store.mjs';
-import { listOf } from './outbox.mjs';
+import { listReply, reply, UUID, unknownKey } from './contacts-store.mjs';
 import { settleContacts } from './settle.mjs';
 
 /**

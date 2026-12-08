@@ -1,4 +1,5 @@
 import { notFound, validationError } from '../errors.mjs';
+import { isObject } from '../util.mjs';
 import {
   eventsPath,
   newSigningSecret,
@@ -7,7 +8,6 @@ import {
   WEBHOOKS,
 } from '../webhooks.mjs';
 import {
-  isObject,
   listReply,
   newId,
   reply,

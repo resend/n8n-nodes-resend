@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { CONTACTS, isObject, subscribedTo, TOPICS } from './contacts-store.mjs';
-import { DAY_MS, DURATION_NOTE, readDuration } from './outbox.mjs';
+import { DAY_MS, isObject } from '../util.mjs';
+import { CONTACTS, subscribedTo, TOPICS } from './contacts-store.mjs';
+import { DURATION_NOTE, readDuration } from './outbox.mjs';
 
 /**
  * Automations and their runs, shared by the automations area (overrides

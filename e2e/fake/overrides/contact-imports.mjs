@@ -1,11 +1,11 @@
 import { validationError } from '../errors.mjs';
+import { isObject } from '../util.mjs';
 import {
   checkEmail,
   checkSegments,
   checkTopics,
   findContact,
   insertContact,
-  isObject,
   listReply,
   membersOf,
   newId,
@@ -58,7 +58,7 @@ function jobsOf(account) {
  * Rows of cells; `{ error }` for an unclosed quote. Quotes follow RFC 4180;
  * blank lines are skipped.
  */
-export function parseCsv(text) {
+function parseCsv(text) {
   const rows = [];
   let row = [];
   let cell = '';

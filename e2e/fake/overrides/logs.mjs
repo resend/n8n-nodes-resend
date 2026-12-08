@@ -1,5 +1,6 @@
 import { notFound } from '../errors.mjs';
-import { isObject, listReply, reply } from './contacts-store.mjs';
+import { isObject } from '../util.mjs';
+import { listReply, reply } from './contacts-store.mjs';
 
 /**
  * The logs area: every request the fake answered for the account, from

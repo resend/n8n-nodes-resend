@@ -1,5 +1,6 @@
 import { fakeError, notFound, validationError } from '../errors.mjs';
-import { isObject, listReply, reply, unknownKey } from './contacts-store.mjs';
+import { isObject } from '../util.mjs';
+import { listReply, reply, unknownKey } from './contacts-store.mjs';
 import {
   CAPABILITY_VALUES,
   checkClaim,

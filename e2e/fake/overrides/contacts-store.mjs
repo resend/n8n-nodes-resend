@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { notFound, validationError } from '../errors.mjs';
 import { limitOf, page } from '../store.mjs';
+import { isObject } from '../util.mjs';
 
 /**
  * Contacts and what hangs off them, shared by the contacts area's overrides,
@@ -27,9 +28,6 @@ export const membershipsPath = (contactId) => `/contacts/${contactId}/segments`;
 export const choicesPath = (contactId) => `/contacts/${contactId}/topics`;
 
 export const newId = () => randomUUID();
-
-export const isObject = (value) =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** Any UUID, as the spec gives ids in paths; a seeded id must be one. */
 export const UUID =
@@ -109,7 +107,7 @@ export const propertyByKey = (store, key) =>
 
 // unverified: Resend's key rule; the #219 run saw it reject spaces.
 const PROPERTY_KEY = /^[A-Za-z0-9_]{1,50}$/;
-export const PROPERTY_TYPES = ['string', 'number'];
+const PROPERTY_TYPES = ['string', 'number'];
 
 /** 422 unless `value` fits a property of `type`. */
 export function checkTyped(type, value, label) {
@@ -150,7 +148,7 @@ export function checkNewProperty(store, { key, type, fallback_value }) {
 /**
  * 422 unless every value fits its defined property; `null` clears one.
  */
-export function checkProperties(store, properties) {
+function checkProperties(store, properties) {
   if (properties === undefined) return undefined;
   if (!isObject(properties)) {
     return validationError('The `properties` field must be an object.');
@@ -169,7 +167,7 @@ export function checkProperties(store, properties) {
 }
 
 /** Sets each value; `null` removes the property from the contact. */
-export function applyProperties(contact, properties = {}) {
+function applyProperties(contact, properties = {}) {
   for (const [key, value] of Object.entries(properties)) {
     // unverified: a cleared property may still be listed with a null value.
     if (value === null) delete contact.properties[key];
@@ -304,7 +302,7 @@ export function contactView(store, contact) {
 }
 
 /** 422/404 for anything `insertContact` or `updateContact` would refuse. */
-export function checkContactFields(store, fields, { except } = {}) {
+function checkContactFields(store, fields, { except } = {}) {
   if (fields.email !== undefined) {
     const bad = checkEmail(fields.email);
     if (bad) return bad;

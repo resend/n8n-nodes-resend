@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { notFound, validationError } from '../errors.mjs';
+import { isObject } from '../util.mjs';
 import { resumeWaiting, startRun, triggeredBy } from './automations-store.mjs';
 import {
   CONTACTS,
   findContact,
   insertContact,
-  isObject,
   listReply,
   reply,
   UUID,

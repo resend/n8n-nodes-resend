@@ -1,4 +1,5 @@
 import { notFound, validationError } from '../errors.mjs';
+import { isObject, listOf } from '../util.mjs';
 import { importOverrides } from './contact-imports.mjs';
 import {
   byIdOrEmail,
@@ -16,7 +17,6 @@ import {
   dropTopic,
   findContact,
   insertContact,
-  isObject,
   link,
   listReply,
   membershipsPath,
@@ -42,7 +42,6 @@ import { settleContacts } from './settle.mjs';
  */
 
 export { segmentMembers } from './contact-imports.mjs';
-export { findContact } from './contacts-store.mjs';
 
 const contactMissing = (idOrEmail) =>
   notFound(`Contact "${idOrEmail}" not found`);
@@ -61,7 +60,7 @@ const CONTACT_FIELDS = [
   'properties',
 ];
 
-const pick = (body, keys) =>
+const definedFields = (body, keys) =>
   Object.fromEntries(
     keys.filter((k) => body?.[k] !== undefined).map((k) => [k, body[k]]),
   );
@@ -73,15 +72,6 @@ const segmentSummary = (s) => ({
 });
 
 const METRICS = ['all_contacts', 'subscribers', 'unsubscribers'];
-
-/** A comma-separated query value as a list. */
-const listOf = (value) =>
-  [value]
-    .flat()
-    .filter((v) => v !== undefined)
-    .flatMap((v) => String(v).split(','))
-    .map((v) => v.trim())
-    .filter(Boolean);
 
 function countContacts(contacts, metrics) {
   const unsubscribers = contacts.filter((c) => c.unsubscribed).length;
@@ -137,7 +127,11 @@ const handlers = {
   'GET /contacts': (ctx) => ctx.generic(),
 
   'POST /contacts'(ctx) {
-    const fields = pick(ctx.body, [...CONTACT_FIELDS, 'segments', 'topics']);
+    const fields = definedFields(ctx.body, [
+      ...CONTACT_FIELDS,
+      'segments',
+      'topics',
+    ]);
     const { contact, error } = insertContact(ctx.store, ctx.clock, fields);
     return error ?? reply(201, { object: 'contact', id: contact.id });
   },
@@ -153,7 +147,7 @@ const handlers = {
     const bad = updateContact(
       ctx.store,
       contact,
-      pick(ctx.body, CONTACT_FIELDS),
+      definedFields(ctx.body, CONTACT_FIELDS),
     );
     return bad ?? reply(200, { object: 'contact', id: contact.id });
   },
@@ -343,7 +337,7 @@ const handlers = {
     const property = {
       object: 'contact_property',
       id: newId(),
-      ...pick(ctx.body, ['key', 'type', 'fallback_value']),
+      ...definedFields(ctx.body, ['key', 'type', 'fallback_value']),
       created_at: ctx.clock.iso(),
     };
     ctx.store.collection(PROPERTIES).set(property.id, property);
@@ -576,7 +570,7 @@ export function seed(account, setup) {
       if (!segment) return `no segment with the id or name "${ref}"`;
       segments.push({ id: segment.id });
     }
-    const fields = pick(c, [...CONTACT_FIELDS, 'id', 'topics']);
+    const fields = definedFields(c, [...CONTACT_FIELDS, 'id', 'topics']);
     return insertContact(store, clock, { ...fields, segments }).error;
   };
   addContact.path = CONTACTS;

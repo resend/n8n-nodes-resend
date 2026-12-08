@@ -1,12 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { notFound, oauthError } from '../errors.mjs';
-import {
-  isObject,
-  listReply,
-  reply,
-  seedTime,
-  unknownKey,
-} from './contacts-store.mjs';
+import { isObject } from '../util.mjs';
+import { listReply, reply, seedTime, unknownKey } from './contacts-store.mjs';
 
 /**
  * OAuth: the team's grants, which a case sets up (`setup.oauthGrants`),

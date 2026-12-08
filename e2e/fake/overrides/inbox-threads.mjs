@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { validationError } from '../errors.mjs';
 import { escapeRegex } from '../routes.mjs';
+import { isObject, listOf } from '../util.mjs';
 import { htmlToText } from './broadcasts-store.mjs';
-import { isObject, reply, seedTime, unknownKey } from './contacts-store.mjs';
+import { reply, seedTime, unknownKey } from './contacts-store.mjs';
 import { findDomainByName } from './domains-store.mjs';
 import {
   addressError,
@@ -38,7 +39,6 @@ import {
   addressesError,
   contentTypeOf,
   domainOf,
-  listOf,
   parseAddress,
   readDateBound,
   recipients,

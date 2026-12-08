@@ -1,13 +1,14 @@
 import { randomBytes } from 'node:crypto';
 import { notFound, validationError } from '../errors.mjs';
+import { DAY_MS } from '../util.mjs';
 import { listReply, reply } from './contacts-store.mjs';
 import { emailMetrics } from './email-metrics.mjs';
 import {
   addressesError,
   addToOutbox,
   attachmentView,
-  DAY_MS,
   DURATION_NOTE,
+  emailMissing,
   emitEmailEvents,
   findEmail,
   invalidAddress,
@@ -108,7 +109,7 @@ function deliver(ctx, email) {
 // ---------- views ----------
 
 /** A sent email in a list: no bodies. */
-const listView = (email) => ({
+const sentListView = (email) => ({
   id: email.id,
   to: email.to,
   from: email.from,
@@ -123,14 +124,12 @@ const listView = (email) => ({
 
 const emailView = (email) => ({
   object: 'email',
-  ...listView(email),
+  ...sentListView(email),
   message_id: email.message_id,
   html: email.html,
   text: email.text,
   tags: email.tags,
 });
-
-const emailMissing = () => notFound('Email not found');
 
 /** The email a path's `email_id` names, or a 404. */
 function emailAt(ctx) {
@@ -198,7 +197,7 @@ const handlers = {
   },
 
   'GET /emails'(ctx) {
-    return listReply(ctx.query, ctx.account.outbox, listView);
+    return listReply(ctx.query, ctx.account.outbox, sentListView);
   },
 
   'GET /emails/{email_id}'(ctx) {

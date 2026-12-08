@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { fakeError, validationError } from '../errors.mjs';
+import { fakeError, notFound, validationError } from '../errors.mjs';
+import { DAY_MS, HOUR_MS, MINUTE_MS, SECOND_MS } from '../util.mjs';
 import { EMAIL } from './contacts-store.mjs';
 import { canSendFrom, findDomainByName } from './domains-store.mjs';
 
@@ -18,10 +19,6 @@ import { canSendFrom, findDomainByName } from './domains-store.mjs';
  * `content`. `emitEmailEvents` then plays what happens to the email.
  */
 
-const SECOND_MS = 1000;
-const MINUTE_MS = 60 * SECOND_MS;
-const HOUR_MS = 60 * MINUTE_MS;
-export const DAY_MS = 24 * HOUR_MS;
 /** How many days ahead an email can be scheduled (Resend's scheduling docs). */
 const MAX_SCHEDULE_DAYS = 30;
 
@@ -292,17 +289,6 @@ export function parseScheduledAt(
   }
   return { at: new Date(at).toISOString() };
 }
-
-// ---------- query values ----------
-
-/** A comma-separated (or repeated) query value as a list. */
-export const listOf = (value) =>
-  [value]
-    .flat()
-    .filter((v) => v !== undefined)
-    .flatMap((v) => String(v).split(','))
-    .map((v) => v.trim())
-    .filter(Boolean);
 
 // ---------- date filters ----------
 
@@ -576,6 +562,9 @@ export function settleEmails(account, ctx) {
     .sort((a, b) => Date.parse(a.scheduled_at) - Date.parse(b.scheduled_at));
   for (const email of due) emitOutcome(ctx, email, email.scheduled_at);
 }
+
+/** The 404 for an email id nothing holds. */
+export const emailMissing = () => notFound('Email not found');
 
 /** The email with `id` in the outbox. */
 export const findEmail = (account, id) =>

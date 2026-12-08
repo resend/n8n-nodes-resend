@@ -1,4 +1,5 @@
 import { notFound, validationError } from '../errors.mjs';
+import { isObject } from '../util.mjs';
 import {
   applyBroadcastFields,
   BOUNCE_TYPES,
@@ -19,7 +20,6 @@ import {
   unschedule,
 } from './broadcasts-store.mjs';
 import {
-  isObject,
   listReply,
   reply,
   SEGMENTS,

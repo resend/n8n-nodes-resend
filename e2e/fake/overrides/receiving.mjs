@@ -1,16 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { notFound, validationError } from '../errors.mjs';
-import {
-  isObject,
-  listReply,
-  reply,
-  seedTime,
-  UUID,
-} from './contacts-store.mjs';
+import { isObject, listOf } from '../util.mjs';
+import { listReply, reply, seedTime, UUID } from './contacts-store.mjs';
 import {
   attachmentView,
   contentTypeOf,
-  listOf,
+  emailMissing,
   parseAddress,
   readDateBound,
   recipients,
@@ -111,7 +106,7 @@ const attachmentSummary = (a) => {
   return out;
 };
 
-const listView = (email) => ({
+const receivedListView = (email) => ({
   id: email.id,
   to: email.to,
   from: email.from,
@@ -134,8 +129,6 @@ function inlineImages(html, attachments) {
       : reference;
   });
 }
-
-const emailMissing = () => notFound('Email not found');
 
 const handlers = {
   'GET /emails/receiving'(ctx) {
@@ -168,7 +161,7 @@ const handlers = {
         (bounds.end === undefined || at <= bounds.end)
       );
     });
-    return listReply(ctx.query, items, listView);
+    return listReply(ctx.query, items, receivedListView);
   },
 
   'GET /emails/receiving/{email_id}'(ctx) {
@@ -178,7 +171,7 @@ const handlers = {
     const format = ctx.query.html_format ?? 'data_uri';
     return reply(200, {
       object: 'email',
-      ...listView(email),
+      ...receivedListView(email),
       received_for: email.received_for,
       html:
         format === 'cid'

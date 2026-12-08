@@ -1,8 +1,9 @@
 import { DEFAULT_PER_SECOND } from '../hooks.mjs';
+import { DAY_MS } from '../util.mjs';
 import { BROADCASTS } from './broadcasts-store.mjs';
 import { CONTACTS, reply, SEGMENTS } from './contacts-store.mjs';
 import { DOMAINS } from './domains-store.mjs';
-import { createdBetween, DAY_MS } from './outbox.mjs';
+import { createdBetween } from './outbox.mjs';
 import { RECEIVED } from './receiving.mjs';
 import { settleContacts } from './settle.mjs';
 

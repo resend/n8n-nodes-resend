@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { notFound, validationError } from '../errors.mjs';
-import { isObject, listReply, reply } from './contacts-store.mjs';
+import { isObject } from '../util.mjs';
+import { listReply, reply } from './contacts-store.mjs';
 import { recipients } from './outbox.mjs';
 
 /**
@@ -17,7 +18,7 @@ import { recipients } from './outbox.mjs';
  * fallback_value?, created_at, updated_at }`.
  */
 
-export const TEMPLATES = '/templates';
+const TEMPLATES = '/templates';
 
 /** At most this many variables per template (Resend's docs). */
 const MAX_VARIABLES = 50;
@@ -69,7 +70,7 @@ export function fillPlaceholders(source, resolve) {
 // unverified: that the placeholder's own `{{{KEY|fallback}}}` comes after
 // the declared `fallback_value`, and that a key (declared or not) with no
 // value, no declared fallback and no fallback of its own renders empty.
-export function renderTemplate(source, variables = {}, definitions = []) {
+function renderTemplate(source, variables = {}, definitions = []) {
   return fillPlaceholders(
     source,
     (key, inline) =>
@@ -82,7 +83,7 @@ export function renderTemplate(source, variables = {}, definitions = []) {
 // ---------- the store ----------
 
 /** The stored template with this id or alias. */
-export function findTemplate(store, idOrAlias) {
+function findTemplate(store, idOrAlias) {
   const templates = store.collection(TEMPLATES);
   return (
     templates.get(idOrAlias) ??
@@ -225,7 +226,7 @@ const templateView = (t) =>
   );
 
 /** A template in a list. */
-const listView = (t) =>
+const templateListView = (t) =>
   withOptional(
     {
       id: t.id,
@@ -320,7 +321,7 @@ export const overrides = {
 
   'GET /templates'(ctx) {
     const templates = [...ctx.store.collection(TEMPLATES).values()];
-    return listReply(ctx.query, templates, listView);
+    return listReply(ctx.query, templates, templateListView);
   },
 
   'GET /templates/{id}'(ctx) {

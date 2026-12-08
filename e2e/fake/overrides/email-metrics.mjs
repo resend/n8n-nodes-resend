@@ -1,13 +1,8 @@
 import { validationError } from '../errors.mjs';
+import { DAY_MS, HOUR_MS, listOf } from '../util.mjs';
 import { reply } from './contacts-store.mjs';
 import { DOMAINS } from './domains-store.mjs';
-import {
-  DAY_MS,
-  domainOf,
-  listOf,
-  readDateBound,
-  zoneOffset,
-} from './outbox.mjs';
+import { domainOf, readDateBound, zoneOffset } from './outbox.mjs';
 
 /**
  * `GET /emails/metrics`: counts from the outbox (`received`, an email
@@ -16,7 +11,6 @@ import {
  * with `dimensions`, as rows (Resend's metrics docs).
  */
 
-const HOUR_MS = 60 * 60 * 1000;
 const MAX_IDS = 100;
 const MAX_PERIODS = 10_000;
 
@@ -230,7 +224,7 @@ function factsOf(account, emails, start, end) {
   return facts;
 }
 
-const pick = (counts, metrics) =>
+const countsFor = (counts, metrics) =>
   Object.fromEntries(metrics.map((m) => [m, counts[m]]));
 
 function checkCombinations(dimensions, emailIds, broadcastIds) {
@@ -336,7 +330,7 @@ export function emailMetrics(ctx) {
     metrics,
     dimensions,
     granularity,
-    totals: pick(tally(facts), metrics),
+    totals: countsFor(tally(facts), metrics),
   };
   if (dimensions.length === 0) return reply(200, body);
 
@@ -382,7 +376,7 @@ export function emailMetrics(ctx) {
     .sort((a, b) => (byPeriod ? a.keys.period.localeCompare(b.keys.period) : 0))
     .map(({ keys, facts: rowFacts }) => ({
       ...keys,
-      ...pick(tally(rowFacts), metrics),
+      ...countsFor(tally(rowFacts), metrics),
     }));
   return reply(200, { ...body, data });
 }
