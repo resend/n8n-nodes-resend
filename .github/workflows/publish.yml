@@ -60,6 +60,10 @@ jobs:
       - name: Publish to npm with provenance
         run: pnpm publish --provenance --no-git-checks --publish-wait-timeout 2400000
 
+      # npm provenance and attested-source checks only work on a published
+      # package, so they run here, after the publish. If they fail, the job
+      # fails, but the version is already on npm: the fix ships in a new
+      # release.
       - name: Scan the published package (provenance and source checks)
         run: |
           version="$(node -p "require('./package.json').version")"
