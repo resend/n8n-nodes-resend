@@ -64,7 +64,26 @@ jobs:
       # package, so they run here, after the publish. If they fail, the job
       # fails, but the version is already on npm: the fix ships in a new
       # release.
+      #
+      # The scanner reads the full package document, which npm's CDN caches
+      # for up to 5 minutes (max-age=300), separately from what pnpm's wait
+      # above checks. So first wait (up to 10 minutes) until that exact URL,
+      # fetched with the scanner's Accept header, lists the new version.
       - name: Scan the published package (provenance and source checks)
         run: |
           version="$(node -p "require('./package.json').version")"
+          url="https://registry.npmjs.org//n8n-nodes-resend"
+          for attempt in $(seq 1 40); do
+            if curl -fsS -H 'Accept: application/json, text/plain, */*' "$url" \
+              | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.exit(JSON.parse(s).versions?.[process.argv[1]]?0:1))' "$version"; then
+              echo "npm lists ${version} in the package document"
+              break
+            fi
+            if [ "$attempt" -eq 40 ]; then
+              echo "::error::npm still doesn't list ${version} after 10 minutes"
+              exit 1
+            fi
+            echo "Attempt ${attempt}: ${version} not listed yet, retrying in 15s"
+            sleep 15
+          done
           pnpm dlx @n8n/scan-community-package@1.6.0 "n8n-nodes-resend@${version}"
