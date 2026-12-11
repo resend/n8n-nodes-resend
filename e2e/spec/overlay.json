@@ -364,7 +364,7 @@
           }
         }
       },
-      "reason": "Domain > Get Connect Link calls GET /domains/{domain_id}/connect-link, which the pinned spec does not have yet. The API answers { object: 'connect_link', supported: false } when the domain's DNS provider has no Domain Connect, else supported: true with dns_provider (the provider's own name, whose casing varies) and a mail link, plus a tracking link when the domain has a tracking subdomain."
+      "reason": "Domain > Get Connect Link calls GET /domains/{domain_id}/connect-link, which the pinned spec does not have yet. The API answers { object: 'connect_link', supported: false } when the domain's DNS provider has no Domain Connect, else supported: true with dns_provider (the provider's own name, whose casing varies) and always a mail link, plus a tracking link when the domain has a tracking subdomain."
     },
     {
       "op": "add",
@@ -398,6 +398,10 @@
                     "url": { "type": "string", "format": "uri" }
                   },
                   "required": ["purpose", "url"]
+                },
+                "contains": {
+                  "properties": { "purpose": { "const": "mail" } },
+                  "required": ["purpose"]
                 }
               }
             },
