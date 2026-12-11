@@ -589,6 +589,20 @@ describe('GET /domains/{domain_id}/connect-link', () => {
     expect(fake.violations).toEqual([]);
   });
 
+  it('folds a free-form provider name into a valid url hostname', async () => {
+    const { ok } = setup({
+      domains: [{ id: D1, name: 'example.com', dnsProvider: 'GoDaddy / Inc.' }],
+    });
+    const { dns_provider, links } = await ok(
+      'GET',
+      `/domains/${D1}/connect-link`,
+    );
+    expect(dns_provider).toBe('GoDaddy / Inc.');
+    expect(new URL(links[0].url).hostname).toBe(
+      'domainconnect.godaddy-inc.test',
+    );
+  });
+
   it('refuses a dnsProvider seed that is not a non-empty string', () => {
     const fake = createFake({ spec });
     expect(() =>

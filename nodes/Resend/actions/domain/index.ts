@@ -69,7 +69,7 @@ export const operations: INodeProperties[] = [
         name: 'Get Connect Link',
         value: 'getConnectLink',
         description:
-          "Get one-click Domain Connect links for a domain. Each link opens the domain's DNS provider, where the domain owner approves the records Resend needs.",
+          'Get one-click Domain Connect links for a domain. When its DNS provider supports Domain Connect, each link opens the provider, where the domain owner approves the records Resend needs.',
         action: 'Get domain connect links',
       },
       {

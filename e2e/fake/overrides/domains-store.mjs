@@ -571,9 +571,16 @@ export const domainView = (domain) => ({
 export function connectLinkView(domain) {
   if (!domain.dnsProvider) return { object: 'connect_link', supported: false };
   const provider = domain.dnsProvider;
+  // The provider is a free-form name ("Cloudflare", "GoDaddy LLC"), so fold
+  // it into one hostname label before it goes in the url.
+  const host =
+    provider
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'provider';
   const link = (purpose) => ({
     purpose,
-    url: `https://domainconnect.${provider.toLowerCase()}.test/v2/domainTemplates/providers/resend.com/services/${purpose}/apply?domain=${encodeURIComponent(domain.name)}`,
+    url: `https://domainconnect.${host}.test/v2/domainTemplates/providers/resend.com/services/${purpose}/apply?domain=${encodeURIComponent(domain.name)}`,
   });
   const links = [link('mail')];
   if (domain.tracking_subdomain) links.push(link('tracking'));
