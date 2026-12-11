@@ -571,6 +571,14 @@ const cases: RequestCase[] = [
   {
     resource: 'domains',
     execute: domains.execute,
+    operation: 'getConnectLink',
+    parameters: { domainId: locator('dom 1') },
+    method: 'GET',
+    endpoint: '/domains/dom%201/connect-link',
+  },
+  {
+    resource: 'domains',
+    execute: domains.execute,
     operation: 'verifyClaim',
     parameters: { domainId: locator('dom_1') },
     method: 'POST',

@@ -14,6 +14,8 @@ import { newId } from './contacts-store.mjs';
  * - `custom_return_path`: the name of the SPF records;
  * - `dnsOk`: whether the domain's DNS has the records Resend asks for,
  *   which decides how every check of the domain (and its claim) ends;
+ * - `dnsProvider`: the Domain Connect provider detected for the domain,
+ *   else null;
  * - `forge`: `{ label }` once Forge is enabled, else null;
  * - `claim`: the claim that made the domain a placeholder, else null;
  * - on each record, its `kind` (`spf-mx`, `spf-txt`, `dkim`, `receiving`,
@@ -403,6 +405,7 @@ export function insertDomain(
     capabilities: capabilitiesOf(fields.capabilities),
     records: [],
     dnsOk,
+    dnsProvider: fields.dnsProvider ?? null,
     forge: null,
     claim: null,
   };
@@ -559,6 +562,28 @@ export const domainView = (domain) => ({
   ...createdView(domain),
   tls: domain.tls,
 });
+
+/**
+ * Domain Connect links: mail always, tracking once the domain has a
+ * tracking subdomain (Resend links its active tracking domain).
+ */
+// unverified: the urls, which only have to be links to the provider.
+export function connectLinkView(domain) {
+  if (!domain.dnsProvider) return { object: 'connect_link', supported: false };
+  const provider = domain.dnsProvider;
+  const link = (purpose) => ({
+    purpose,
+    url: `https://domainconnect.${provider.toLowerCase()}.test/v2/domainTemplates/providers/resend.com/services/${purpose}/apply?domain=${encodeURIComponent(domain.name)}`,
+  });
+  const links = [link('mail')];
+  if (domain.tracking_subdomain) links.push(link('tracking'));
+  return {
+    object: 'connect_link',
+    supported: true,
+    dns_provider: provider,
+    links,
+  };
+}
 
 export function claimView(domain) {
   const { claim } = domain;

@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="910" height="570" viewBox="0 0 910 570" role="img" aria-label="Resend API endpoints supported: 100% (139/139)">
-  <title>Resend API endpoints supported: 100% (139/139)</title>
+<svg xmlns="http://www.w3.org/2000/svg" width="910" height="570" viewBox="0 0 910 570" role="img" aria-label="Resend API endpoints supported: 100% (140/140)">
+  <title>Resend API endpoints supported: 100% (140/140)</title>
   <style>
     .bg { fill: #ffffff; }
     .t { fill: #1f2328; font: 600 16px -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
@@ -22,7 +22,7 @@
     }
   </style>
   <rect class="bg" width="910" height="570" rx="6"/>
-  <text class="t" x="20" y="30" aria-hidden="true">Resend API endpoints supported: 100% (139/139)</text>
+  <text class="t" x="20" y="30" aria-hidden="true">Resend API endpoints supported: 100% (140/140)</text>
   <text class="n" x="20" y="65">Emails</text>
   <text class="c" x="890" y="65" text-anchor="end">10/10</text>
   <rect class="s-supported" x="170" y="54" width="13" height="13" rx="3"><title>GET /emails: supported</title></rect>
@@ -42,7 +42,7 @@
   <rect class="s-supported" x="202" y="79" width="13" height="13" rx="3"><title>GET /emails/receiving/{email_id}/attachments: supported</title></rect>
   <rect class="s-supported" x="218" y="79" width="13" height="13" rx="3"><title>GET /emails/receiving/{email_id}/attachments/{attachment_id}: supported</title></rect>
   <text class="n" x="20" y="115">Domains</text>
-  <text class="c" x="890" y="115" text-anchor="end">10/10</text>
+  <text class="c" x="890" y="115" text-anchor="end">11/11</text>
   <rect class="s-supported" x="170" y="104" width="13" height="13" rx="3"><title>GET /domains: supported</title></rect>
   <rect class="s-supported" x="186" y="104" width="13" height="13" rx="3"><title>POST /domains: supported</title></rect>
   <rect class="s-supported" x="202" y="104" width="13" height="13" rx="3"><title>GET /domains/{domain_id}: supported</title></rect>
@@ -53,6 +53,7 @@
   <rect class="s-supported" x="282" y="104" width="13" height="13" rx="3"><title>POST /domains/claim: supported</title></rect>
   <rect class="s-supported" x="298" y="104" width="13" height="13" rx="3"><title>GET /domains/{domain_id}/claim: supported</title></rect>
   <rect class="s-supported" x="314" y="104" width="13" height="13" rx="3"><title>POST /domains/{domain_id}/claim/verify: supported</title></rect>
+  <rect class="s-supported" x="330" y="104" width="13" height="13" rx="3"><title>GET /domains/{domain_id}/connect-link: supported</title></rect>
   <text class="n" x="20" y="140">API Keys</text>
   <text class="c" x="890" y="140" text-anchor="end">not planned</text>
   <rect class="s-notPlanned" x="170" y="129" width="13" height="13" rx="3"><title>GET /api-keys: not planned</title></rect>

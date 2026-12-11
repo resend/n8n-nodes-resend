@@ -7,6 +7,7 @@ import {
   checkName,
   checkSettings,
   claimView,
+  connectLinkView,
   createdView,
   DEFAULT_SENDER_DOMAIN,
   DOMAINS,
@@ -136,6 +137,11 @@ const handlers = {
     return reply(201, claimView(domain));
   },
 
+  'GET /domains/{domain_id}/connect-link'(ctx) {
+    const { domain, error } = domainAt(ctx);
+    return error ?? reply(200, connectLinkView(domain));
+  },
+
   'GET /domains/{domain_id}/claim'(ctx) {
     const { domain, error } = claimedAt(ctx);
     return error ?? reply(200, claimView(domain));
@@ -178,6 +184,7 @@ const SEED_KEYS = [
   'name',
   'status',
   'dnsOk',
+  'dnsProvider',
   'region',
   'capabilities',
   'open_tracking',
@@ -208,6 +215,12 @@ function seedProblem(store, entry) {
   }
   if (entry.dnsOk !== undefined && typeof entry.dnsOk !== 'boolean') {
     return 'dnsOk must be true or false';
+  }
+  if (
+    entry.dnsProvider !== undefined &&
+    (typeof entry.dnsProvider !== 'string' || entry.dnsProvider === '')
+  ) {
+    return 'dnsProvider must be a non-empty string';
   }
   if (entry.region !== undefined && !REGIONS.includes(entry.region)) {
     return oneOf('region', REGIONS);

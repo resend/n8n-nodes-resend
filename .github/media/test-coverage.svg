@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="910" height="570" viewBox="0 0 910 570" role="img" aria-label="Operations tested: 100% (139/139)">
-  <title>Operations tested: 100% (139/139)</title>
+<svg xmlns="http://www.w3.org/2000/svg" width="910" height="570" viewBox="0 0 910 570" role="img" aria-label="Operations tested: 100% (140/140)">
+  <title>Operations tested: 100% (140/140)</title>
   <style>
     .bg { fill: #ffffff; }
     .t { fill: #1f2328; font: 600 16px -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
@@ -22,7 +22,7 @@
     }
   </style>
   <rect class="bg" width="910" height="570" rx="6"/>
-  <text class="t" x="20" y="30" aria-hidden="true">Operations tested: 100% (139/139)</text>
+  <text class="t" x="20" y="30" aria-hidden="true">Operations tested: 100% (140/140)</text>
   <text class="n" x="20" y="65">Account</text>
   <text class="c" x="890" y="65" text-anchor="end">4/4</text>
   <rect class="s-passing" x="170" y="54" width="13" height="13" rx="3"><title>Disconnect: passing</title></rect>
@@ -76,17 +76,18 @@
   <rect class="s-passing" x="218" y="154" width="13" height="13" rx="3"><title>List: passing</title></rect>
   <rect class="s-passing" x="234" y="154" width="13" height="13" rx="3"><title>Update: passing</title></rect>
   <text class="n" x="20" y="190">Domains</text>
-  <text class="c" x="890" y="190" text-anchor="end">10/10</text>
+  <text class="c" x="890" y="190" text-anchor="end">11/11</text>
   <rect class="s-passing" x="170" y="179" width="13" height="13" rx="3"><title>Claim: passing</title></rect>
   <rect class="s-passing" x="186" y="179" width="13" height="13" rx="3"><title>Create: passing</title></rect>
   <rect class="s-passing" x="202" y="179" width="13" height="13" rx="3"><title>Delete: passing</title></rect>
   <rect class="s-passing" x="218" y="179" width="13" height="13" rx="3"><title>Enable Forge: passing</title></rect>
   <rect class="s-passing" x="234" y="179" width="13" height="13" rx="3"><title>Get: passing</title></rect>
   <rect class="s-passing" x="250" y="179" width="13" height="13" rx="3"><title>Get Claim: passing</title></rect>
-  <rect class="s-passing" x="266" y="179" width="13" height="13" rx="3"><title>List: passing</title></rect>
-  <rect class="s-passing" x="282" y="179" width="13" height="13" rx="3"><title>Update: passing</title></rect>
-  <rect class="s-passing" x="298" y="179" width="13" height="13" rx="3"><title>Verify: passing</title></rect>
-  <rect class="s-passing" x="314" y="179" width="13" height="13" rx="3"><title>Verify Claim: passing</title></rect>
+  <rect class="s-passing" x="266" y="179" width="13" height="13" rx="3"><title>Get Connect Link: passing</title></rect>
+  <rect class="s-passing" x="282" y="179" width="13" height="13" rx="3"><title>List: passing</title></rect>
+  <rect class="s-passing" x="298" y="179" width="13" height="13" rx="3"><title>Update: passing</title></rect>
+  <rect class="s-passing" x="314" y="179" width="13" height="13" rx="3"><title>Verify: passing</title></rect>
+  <rect class="s-passing" x="330" y="179" width="13" height="13" rx="3"><title>Verify Claim: passing</title></rect>
   <text class="n" x="20" y="215">Email</text>
   <text class="c" x="890" y="215" text-anchor="end">11/11</text>
   <rect class="s-passing" x="170" y="204" width="13" height="13" rx="3"><title>Cancel: passing</title></rect>

@@ -5,6 +5,7 @@ import * as del from './delete.operation';
 import * as enableForge from './enableForge.operation';
 import * as get from './get.operation';
 import * as getClaim from './getClaim.operation';
+import * as getConnectLink from './getConnectLink.operation';
 import * as list from './list.operation';
 import * as update from './update.operation';
 import * as verify from './verify.operation';
@@ -65,6 +66,13 @@ export const operations: INodeProperties[] = [
         action: 'Get domain claim status',
       },
       {
+        name: 'Get Connect Link',
+        value: 'getConnectLink',
+        description:
+          "Get one-click Domain Connect links for a domain. Each link opens the domain's DNS provider, where the domain owner approves the records Resend needs.",
+        action: 'Get domain connect links',
+      },
+      {
         name: 'List',
         value: 'list',
         description:
@@ -103,6 +111,7 @@ export const descriptions: INodeProperties[] = [
   ...create.description,
   ...get.description,
   ...getClaim.description,
+  ...getConnectLink.description,
   ...list.description,
   ...update.description,
   ...del.description,
@@ -119,6 +128,7 @@ export {
   enableForge,
   get,
   getClaim,
+  getConnectLink,
   list,
   update,
   verify,
