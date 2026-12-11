@@ -32,7 +32,7 @@ function setup(accountSetup) {
     [...account.store.collection('/domains').values()].find(
       (d) => d.name === name,
     )?.id;
-  return { fake, account, call, create, get, send, idOf };
+  return { fake, account, call, ok, create, get, send, idOf };
 }
 
 /** The domain events of `domainId`, oldest first, as `[type, status, at]`. */
@@ -366,6 +366,7 @@ describe('POST /domains/{domain_id}/verify', () => {
     ['POST', `/domains/${MISSING}/forge`, {}],
     ['GET', `/domains/${MISSING}/claim`],
     ['POST', `/domains/${MISSING}/claim/verify`],
+    ['GET', `/domains/${MISSING}/connect-link`],
   ])('answers 404 for a missing domain on %s %s', async (...request) => {
     const { call } = setup();
     expectError(await call(...request), 404, /Domain not found/);
@@ -558,6 +559,57 @@ describe('POST /domains/{domain_id}/forge', () => {
         { name: 'return_path_unavailable' },
       );
     }
+  });
+});
+
+describe('GET /domains/{domain_id}/connect-link', () => {
+  it('is unsupported when the DNS provider has no Domain Connect', async () => {
+    const { ok, idOf, fake } = setup();
+    expect(
+      await ok('GET', `/domains/${idOf('example.com')}/connect-link`),
+    ).toEqual({ object: 'connect_link', supported: false });
+    expect(fake.violations).toEqual([]);
+  });
+
+  it('links the mail records, and the tracking record once a tracking subdomain is set', async () => {
+    const { ok, call, fake } = setup({
+      domains: [{ id: D1, name: 'example.com', dnsProvider: 'cloudflare' }],
+    });
+    const mailOnly = await ok('GET', `/domains/${D1}/connect-link`);
+    expect(mailOnly).toEqual({
+      object: 'connect_link',
+      supported: true,
+      dns_provider: 'cloudflare',
+      links: [{ purpose: 'mail', url: expect.stringContaining('example.com') }],
+    });
+    await call('PATCH', `/domains/${D1}`, { tracking_subdomain: 'links' });
+    const both = await ok('GET', `/domains/${D1}/connect-link`);
+    expect(both.links.map((l) => l.purpose)).toEqual(['mail', 'tracking']);
+    expect(both.links[1].url).not.toBe(both.links[0].url);
+    expect(fake.violations).toEqual([]);
+  });
+
+  it('folds a free-form provider name into a valid url hostname', async () => {
+    const { ok } = setup({
+      domains: [{ id: D1, name: 'example.com', dnsProvider: 'GoDaddy / Inc.' }],
+    });
+    const { dns_provider, links } = await ok(
+      'GET',
+      `/domains/${D1}/connect-link`,
+    );
+    expect(dns_provider).toBe('GoDaddy / Inc.');
+    expect(new URL(links[0].url).hostname).toBe(
+      'domainconnect.godaddy-inc.test',
+    );
+  });
+
+  it('refuses a dnsProvider seed that is not a non-empty string', () => {
+    const fake = createFake({ spec });
+    expect(() =>
+      fake.createAccount({
+        domains: [{ name: 'example.com', dnsProvider: '' }],
+      }),
+    ).toThrow(/domains\[0\].*dnsProvider/);
   });
 });
 

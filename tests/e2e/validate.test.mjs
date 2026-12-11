@@ -337,3 +337,39 @@ describe('createValidator', () => {
     }
   });
 });
+
+describe('validateResponse: Domain Connect links', () => {
+  const connectLink = op('GET /domains/{domain_id}/connect-link');
+  const answer = (links) => ({
+    object: 'connect_link',
+    supported: true,
+    dns_provider: 'cloudflare',
+    links,
+  });
+  const link = (purpose) => ({
+    purpose,
+    url: `https://domainconnect.cloudflare.test/${purpose}`,
+  });
+
+  it('accepts a mail link, with or without a tracking link', () => {
+    expect(
+      validator.validateResponse(connectLink, 200, answer([link('mail')])),
+    ).toEqual([]);
+    expect(
+      validator.validateResponse(
+        connectLink,
+        200,
+        answer([link('mail'), link('tracking')]),
+      ),
+    ).toEqual([]);
+  });
+
+  it.each([
+    ['no links', []],
+    ['only a tracking link', [link('tracking')]],
+  ])('rejects a supported answer with %s', (_, links) => {
+    expect(
+      validator.validateResponse(connectLink, 200, answer(links)),
+    ).not.toEqual([]);
+  });
+});

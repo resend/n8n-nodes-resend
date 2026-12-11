@@ -6,6 +6,7 @@ import * as del from './delete.operation';
 import * as enableForge from './enableForge.operation';
 import * as get from './get.operation';
 import * as getClaim from './getClaim.operation';
+import * as getConnectLink from './getConnectLink.operation';
 import * as list from './list.operation';
 import * as update from './update.operation';
 import * as verify from './verify.operation';
@@ -18,6 +19,7 @@ export const execute = createOperationRouter(
     enableForge,
     get,
     getClaim,
+    getConnectLink,
     update,
     delete: del,
     verify,

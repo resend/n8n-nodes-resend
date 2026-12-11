@@ -334,6 +334,83 @@
       "value": ["enabled", "disabled", "draining"],
       "reason": "The list shows a draining Automation as such (Resend's list docs filter on it); the pinned spec types a listed Automation's status as enabled or disabled only.",
       "link": "https://resend.com/docs/api-reference/automations/list-automations"
+    },
+    {
+      "op": "add",
+      "path": "/paths/~1domains~1{domain_id}~1connect-link",
+      "value": {
+        "get": {
+          "operationId": "domains/get-connect-link",
+          "tags": ["Domains"],
+          "summary": "Retrieve a domain's Domain Connect links",
+          "parameters": [
+            {
+              "name": "domain_id",
+              "in": "path",
+              "required": true,
+              "schema": { "type": "string" },
+              "description": "The ID of the domain."
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "OK",
+              "content": {
+                "application/json": {
+                  "schema": { "$ref": "#/components/schemas/DomainConnectLink" }
+                }
+              }
+            }
+          }
+        }
+      },
+      "reason": "Domain > Get Connect Link calls GET /domains/{domain_id}/connect-link, which the pinned spec does not have yet. The API answers { object: 'connect_link', supported: false } when the domain's DNS provider has no Domain Connect, else supported: true with dns_provider (the provider's own name, whose casing varies) and always a mail link, plus a tracking link when the domain has a tracking subdomain."
+    },
+    {
+      "op": "add",
+      "path": "/components/schemas/DomainConnectLink",
+      "value": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "object": { "type": "string", "const": "connect_link" },
+              "supported": { "type": "boolean", "const": false }
+            },
+            "required": ["object", "supported"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "object": { "type": "string", "const": "connect_link" },
+              "supported": { "type": "boolean", "const": true },
+              "dns_provider": { "type": "string" },
+              "links": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "purpose": {
+                      "type": "string",
+                      "enum": ["mail", "tracking"]
+                    },
+                    "url": { "type": "string", "format": "uri" }
+                  },
+                  "required": ["purpose", "url"]
+                },
+                "contains": {
+                  "properties": { "purpose": { "const": "mail" } },
+                  "required": ["purpose"]
+                }
+              }
+            },
+            "required": ["object", "supported", "dns_provider", "links"],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "reason": "The response of GET /domains/{domain_id}/connect-link (see the entry adding the path)."
     }
   ]
 }
