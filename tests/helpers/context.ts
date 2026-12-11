@@ -252,18 +252,32 @@ export interface WebhookMockOptions {
   staticData?: Record<string, unknown>;
   credentials?: Record<string, Record<string, unknown>>;
   webhookUrl?: string;
+  /** What Resend's API answers the node's own requests with. */
+  apiResponse?: unknown;
+  requestError?: unknown;
 }
 
 export interface WebhookMock {
   context: IWebhookFunctions;
+  /** The reply to the webhook call. */
   response: ResponseMock;
+  httpRequest: ReturnType<typeof vi.fn>;
+  staticData: Record<string, unknown>;
 }
 
 export function createWebhookMock(
   options: WebhookMockOptions = {},
 ): WebhookMock {
   const parameters = options.parameters ?? {};
+  const staticData = options.staticData ?? {};
   const response: ResponseMock = { headers: {} };
+
+  const httpRequest = vi.fn(async () => {
+    if (options.requestError) {
+      throw options.requestError;
+    }
+    return options.apiResponse ?? {};
+  });
 
   const responseObject = {
     status(code: number) {
@@ -289,7 +303,7 @@ export function createWebhookMock(
     getHeaderData: () => options.headers ?? {},
     getRequestObject: () => options.request ?? { method: 'POST' },
     getResponseObject: () => responseObject,
-    getWorkflowStaticData: () => options.staticData ?? {},
+    getWorkflowStaticData: () => staticData,
     getNodeWebhookUrl: () => options.webhookUrl ?? 'https://n8n.test/webhook',
     getCredentials: async (name: string) => {
       const credential = options.credentials?.[name];
@@ -309,10 +323,11 @@ export function createWebhookMock(
       return value;
     },
     helpers: {
+      httpRequestWithAuthentication: httpRequest,
       returnJsonArray: (items: unknown[]) =>
         (items as Array<Record<string, unknown>>).map((json) => ({ json })),
     },
   } as unknown as IWebhookFunctions;
 
-  return { context, response };
+  return { context, response, httpRequest, staticData };
 }

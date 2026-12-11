@@ -44,6 +44,13 @@ function parseSvixTimestamp(timestamp: string): number | null {
   return numeric > 1e12 ? numeric : numeric * 1000;
 }
 
+function isTimestampFresh(svixTimestamp: string): boolean {
+  const timestampMs = parseSvixTimestamp(svixTimestamp);
+  return (
+    !!timestampMs && Math.abs(Date.now() - timestampMs) <= WEBHOOK_TOLERANCE_MS
+  );
+}
+
 async function verifySvixSignature(
   payload: string,
   svixId: string,
@@ -52,11 +59,7 @@ async function verifySvixSignature(
   webhookSigningSecret: string,
   node: INode,
 ): Promise<void> {
-  const timestampMs = parseSvixTimestamp(svixTimestamp);
-  if (
-    !timestampMs ||
-    Math.abs(Date.now() - timestampMs) > WEBHOOK_TOLERANCE_MS
-  ) {
+  if (!isTimestampFresh(svixTimestamp)) {
     throw new NodeOperationError(
       node,
       'Webhook signature timestamp is outside the allowed tolerance',
@@ -117,7 +120,7 @@ async function verifySvixSignatureWithAny(
 }
 
 async function resendApiRequest(
-  this: IHookFunctions,
+  this: IHookFunctions | IWebhookFunctions,
   method: IHttpRequestMethods,
   endpoint: string,
   body?: IDataObject,
@@ -138,6 +141,14 @@ async function resendApiRequest(
   )) as IDataObject;
 }
 
+/** The signing secret in Resend's reply about a webhook, if any. */
+function readSigningSecret(response: IDataObject): string | undefined {
+  const secret =
+    response.signing_secret ??
+    (response.data as IDataObject | undefined)?.signing_secret;
+  return typeof secret === 'string' ? secret : undefined;
+}
+
 function isNotFoundError(error: unknown): boolean {
   const e = error as {
     httpCode?: string | number;
@@ -156,6 +167,60 @@ function getWebhookSetup(
   return context.getNodeParameter('webhookSetup', 'manual') === 'automatic'
     ? 'automatic'
     : 'manual';
+}
+
+const SECRET_REFRESH_INTERVAL_MS = 60 * 1000;
+/**
+ * The webhooks this process asked Resend about in the last minute, and
+ * when. Each n8n process that receives webhooks keeps its own: nodes get
+ * no shared store, so with several the limit is once a minute per process.
+ */
+const secretRefreshes = new Map<string, number>();
+
+/**
+ * The webhook's current signing secret, asked from Resend, for a delivery
+ * the stored secret doesn't verify. A rotation (Webhook → Rotate Signing
+ * Secret, or the dashboard) gives the webhook a new secret, and from 24
+ * hours later Resend signs with that one only. Undefined with manual setup,
+ * for a delivery outside the timestamp tolerance, when this process asked
+ * Resend about this webhook less than a minute ago, or when the request
+ * fails. The once-a-minute limit keeps forged deliveries from turning into
+ * a stream of API requests.
+ */
+async function fetchCurrentSigningSecret(
+  context: IWebhookFunctions,
+  webhookData: IDataObject,
+  svixTimestamp: string,
+): Promise<string | undefined> {
+  const webhookId = webhookData.webhookId;
+  if (
+    getWebhookSetup(context) !== 'automatic' ||
+    typeof webhookId !== 'string' ||
+    !isTimestampFresh(svixTimestamp)
+  ) {
+    return undefined;
+  }
+  const now = Date.now();
+  for (const [id, askedAt] of secretRefreshes) {
+    if (now - askedAt >= SECRET_REFRESH_INTERVAL_MS) {
+      secretRefreshes.delete(id);
+    }
+  }
+  if (secretRefreshes.has(webhookId)) {
+    return undefined;
+  }
+  secretRefreshes.set(webhookId, now);
+  try {
+    return readSigningSecret(
+      await resendApiRequest.call(
+        context,
+        'GET',
+        `/webhooks/${encodeURIComponent(webhookId)}`,
+      ),
+    );
+  } catch {
+    return undefined;
+  }
 }
 
 const webhookSetupOptions = [
@@ -368,11 +433,7 @@ export class ResendTrigger implements INodeType {
             'Resend did not return a webhook ID when creating the webhook',
           );
         }
-        const signingSecret =
-          (response.signing_secret as string | undefined) ??
-          ((response.data as IDataObject | undefined)?.signing_secret as
-            | string
-            | undefined);
+        const signingSecret = readSigningSecret(response);
         const webhookData = this.getWorkflowStaticData('node');
         webhookData.webhookId = webhookId;
         if (signingSecret) {
@@ -454,14 +515,34 @@ export class ResendTrigger implements INodeType {
         };
       }
 
-      await verifySvixSignatureWithAny(
-        payload,
-        svixId,
-        svixTimestamp,
-        svixSignature,
-        candidateSecrets,
-        this.getNode(),
-      );
+      const verify = async (secrets: string[]) =>
+        await verifySvixSignatureWithAny(
+          payload,
+          svixId,
+          svixTimestamp,
+          svixSignature,
+          secrets,
+          this.getNode(),
+        );
+      try {
+        await verify(candidateSecrets);
+      } catch {
+        const currentSecret = await fetchCurrentSigningSecret(
+          this,
+          webhookData,
+          svixTimestamp,
+        );
+        if (!currentSecret || candidateSecrets.includes(currentSecret)) {
+          throw new NodeOperationError(
+            this.getNode(),
+            'Invalid webhook signature',
+          );
+        }
+        await verify([currentSecret]);
+        // n8n saves the static data a webhook call changes, so the next
+        // delivery verifies without asking Resend.
+        webhookData.webhookSigningSecret = currentSecret;
+      }
     } catch {
       const res = this.getResponseObject();
       res.status(401).json({ error: 'Invalid webhook signature' });

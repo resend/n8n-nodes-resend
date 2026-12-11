@@ -1,18 +1,20 @@
 import { createHmac } from 'node:crypto';
 import type { ICredentialsDecrypted } from 'n8n-workflow';
 import { NodeApiError } from 'n8n-workflow';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { webhookEventOptions } from '../nodes/Resend/actions/webhook';
 import { ResendTrigger } from '../nodes/Resend/ResendTrigger.node';
 import { createHookMock, createWebhookMock } from './helpers/context';
 
 const SIGNING_SECRET = `whsec_${Buffer.from('super-secret-value').toString('base64')}`;
 
-function signPayload(payload: string, id: string, timestamp: string): string {
-  const secretBytes = Buffer.from(
-    SIGNING_SECRET.replace(/^whsec_/, ''),
-    'base64',
-  );
+function signPayload(
+  payload: string,
+  id: string,
+  timestamp: string,
+  secret = SIGNING_SECRET,
+): string {
+  const secretBytes = Buffer.from(secret.replace(/^whsec_/, ''), 'base64');
   const signature = createHmac('sha256', secretBytes)
     .update(`${id}.${timestamp}.${payload}`)
     .digest('base64');
@@ -28,6 +30,10 @@ function signedWebhook(
     credentials?: Record<string, Record<string, unknown>>;
     staticData?: Record<string, unknown>;
     webhookSetup?: 'automatic' | 'manual';
+    /** The secret Resend signs the delivery with. */
+    secret?: string;
+    apiResponse?: unknown;
+    requestError?: unknown;
   } = {},
 ) {
   const payload = JSON.stringify(body);
@@ -45,13 +51,15 @@ function signedWebhook(
     headers: {
       'svix-id': id,
       'svix-timestamp': timestamp,
-      'svix-signature': signPayload(payload, id, timestamp),
+      'svix-signature': signPayload(payload, id, timestamp, overrides.secret),
       ...overrides.headers,
     },
     staticData: overrides.staticData ?? {
       webhookSigningSecret: SIGNING_SECRET,
     },
     credentials: overrides.credentials,
+    apiResponse: overrides.apiResponse,
+    requestError: overrides.requestError,
   });
 }
 
@@ -580,5 +588,148 @@ describe('webhook', () => {
     await expect(trigger.webhook.call(context)).resolves.toHaveProperty(
       'workflowData',
     );
+  });
+});
+
+describe('webhook after a signing secret rotation', () => {
+  const ROTATED_SECRET = `whsec_${Buffer.from('rotated-secret').toString('base64')}`;
+  const body = { type: 'email.sent' };
+
+  // From 24 hours after a rotation, Resend signs with the new secret only,
+  // while the Trigger still holds the one it got on activation. Each test
+  // uses its own webhook id: the Trigger remembers when it last asked
+  // Resend about a webhook.
+  const afterRotation = (
+    webhookId: string,
+    overrides: Parameters<typeof signedWebhook>[1] = {},
+  ) =>
+    signedWebhook(body, {
+      webhookSetup: 'automatic',
+      secret: ROTATED_SECRET,
+      staticData: { webhookId, webhookSigningSecret: SIGNING_SECRET },
+      apiResponse: {
+        object: 'webhook',
+        id: webhookId,
+        signing_secret: ROTATED_SECRET,
+      },
+      ...overrides,
+    });
+
+  it('asks Resend for the current secret, runs the workflow and keeps the secret', async () => {
+    const { context, httpRequest, staticData } = afterRotation('wh_rotated');
+
+    await expect(trigger.webhook.call(context)).resolves.toEqual({
+      workflowData: [[{ json: body }]],
+    });
+    expect(httpRequest).toHaveBeenCalledTimes(1);
+    expect(httpRequest.mock.calls[0][0]).toBe('resendApi');
+    expect(httpRequest.mock.calls[0][1]).toMatchObject({
+      url: 'https://api.resend.com/webhooks/wh_rotated',
+      method: 'GET',
+    });
+    expect(staticData).toEqual({
+      webhookId: 'wh_rotated',
+      webhookSigningSecret: ROTATED_SECRET,
+    });
+  });
+
+  it('does not ask Resend when the stored secret verifies the delivery', async () => {
+    const { context, httpRequest } = afterRotation('wh_current', {
+      secret: SIGNING_SECRET,
+    });
+
+    await expect(trigger.webhook.call(context)).resolves.toHaveProperty(
+      'workflowData',
+    );
+    expect(httpRequest).not.toHaveBeenCalled();
+  });
+
+  it('asks Resend at most once a minute about the same webhook', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const first = afterRotation('wh_throttled');
+      await trigger.webhook.call(first.context);
+      expect(first.httpRequest).toHaveBeenCalledTimes(1);
+
+      const second = afterRotation('wh_throttled');
+      await expect(trigger.webhook.call(second.context)).resolves.toEqual({
+        noWebhookResponse: true,
+      });
+      expect(second.httpRequest).not.toHaveBeenCalled();
+      expect(second.response.statusCode).toBe(401);
+
+      vi.setSystemTime(Date.now() + 60 * 1000);
+      const third = afterRotation('wh_throttled');
+      await expect(trigger.webhook.call(third.context)).resolves.toHaveProperty(
+        'workflowData',
+      );
+      expect(third.httpRequest).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not ask Resend with manual setup', async () => {
+    const { context, httpRequest, response } = afterRotation('wh_manual', {
+      webhookSetup: 'manual',
+    });
+
+    await trigger.webhook.call(context);
+
+    expect(httpRequest).not.toHaveBeenCalled();
+    expect(response.statusCode).toBe(401);
+  });
+
+  it('does not ask Resend about a delivery with a stale timestamp', async () => {
+    const { context, httpRequest, response } = afterRotation('wh_stale', {
+      timestamp: String(Math.floor(Date.now() / 1000) - 60 * 60),
+    });
+
+    await trigger.webhook.call(context);
+
+    expect(httpRequest).not.toHaveBeenCalled();
+    expect(response.statusCode).toBe(401);
+  });
+
+  it('answers 401 when Resend cannot be asked, and waits a minute before asking again', async () => {
+    const first = afterRotation('wh_unreachable', {
+      requestError: { httpCode: '500' },
+    });
+
+    await expect(trigger.webhook.call(first.context)).resolves.toEqual({
+      noWebhookResponse: true,
+    });
+    expect(first.httpRequest).toHaveBeenCalledTimes(1);
+    expect(first.response.statusCode).toBe(401);
+    expect(first.response.jsonBody).toEqual({
+      error: 'Invalid webhook signature',
+    });
+    expect(first.staticData.webhookSigningSecret).toBe(SIGNING_SECRET);
+
+    // The next delivery, with the same stored data: the failed request
+    // counts toward the once-a-minute limit.
+    const second = afterRotation('wh_unreachable', {
+      staticData: first.staticData,
+      requestError: { httpCode: '500' },
+    });
+    await expect(trigger.webhook.call(second.context)).resolves.toEqual({
+      noWebhookResponse: true,
+    });
+    expect(second.httpRequest).not.toHaveBeenCalled();
+    expect(second.response.statusCode).toBe(401);
+  });
+
+  it('answers 401 and keeps the stored secret when the current one does not verify the delivery either', async () => {
+    const otherSecret = `whsec_${Buffer.from('other-secret').toString('base64')}`;
+    const { context, response, staticData } = afterRotation('wh_forged', {
+      secret: otherSecret,
+    });
+
+    await expect(trigger.webhook.call(context)).resolves.toEqual({
+      noWebhookResponse: true,
+    });
+    expect(response.statusCode).toBe(401);
+    expect(response.jsonBody).toEqual({ error: 'Invalid webhook signature' });
+    expect(staticData.webhookSigningSecret).toBe(SIGNING_SECRET);
   });
 });
