@@ -39,24 +39,12 @@
       "value": {
         "type": "object",
         "properties": {
-          "token": {
-            "type": "string"
-          },
-          "client_id": {
-            "type": "string"
-          },
-          "client_secret": {
-            "type": "string"
-          },
-          "client_assertion_type": {
-            "type": "string"
-          },
-          "client_assertion": {
-            "type": "string"
-          },
-          "token_type_hint": {
-            "type": "string"
-          }
+          "token": { "type": "string" },
+          "client_id": { "type": "string" },
+          "client_secret": { "type": "string" },
+          "client_assertion_type": { "type": "string" },
+          "client_assertion": { "type": "string" },
+          "token_type_hint": { "type": "string" }
         },
         "required": ["token"]
       },
@@ -75,14 +63,10 @@
             "required": true,
             "content": {
               "application/x-www-form-urlencoded": {
-                "schema": {
-                  "$ref": "#/components/schemas/OAuthTokenRequest"
-                }
+                "schema": { "$ref": "#/components/schemas/OAuthTokenRequest" }
               },
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OAuthTokenRequest"
-                }
+                "schema": { "$ref": "#/components/schemas/OAuthTokenRequest" }
               }
             }
           },
@@ -113,33 +97,15 @@
             "type": "string",
             "enum": ["authorization_code", "refresh_token"]
           },
-          "client_id": {
-            "type": "string"
-          },
-          "client_secret": {
-            "type": "string"
-          },
-          "client_assertion_type": {
-            "type": "string"
-          },
-          "client_assertion": {
-            "type": "string"
-          },
-          "code": {
-            "type": "string"
-          },
-          "redirect_uri": {
-            "type": "string"
-          },
-          "code_verifier": {
-            "type": "string"
-          },
-          "refresh_token": {
-            "type": "string"
-          },
-          "scope": {
-            "type": "string"
-          }
+          "client_id": { "type": "string" },
+          "client_secret": { "type": "string" },
+          "client_assertion_type": { "type": "string" },
+          "client_assertion": { "type": "string" },
+          "code": { "type": "string" },
+          "redirect_uri": { "type": "string" },
+          "code_verifier": { "type": "string" },
+          "refresh_token": { "type": "string" },
+          "scope": { "type": "string" }
         },
         "required": ["grant_type"]
       },
@@ -158,21 +124,11 @@
           "refresh_token"
         ],
         "properties": {
-          "access_token": {
-            "type": "string"
-          },
-          "token_type": {
-            "type": "string"
-          },
-          "expires_in": {
-            "type": "integer"
-          },
-          "refresh_token": {
-            "type": "string"
-          },
-          "scope": {
-            "type": "string"
-          }
+          "access_token": { "type": "string" },
+          "token_type": { "type": "string" },
+          "expires_in": { "type": "integer" },
+          "refresh_token": { "type": "string" },
+          "scope": { "type": "string" }
         }
       },
       "reason": "Response of POST /oauth/token as Resend documents it.",
@@ -207,20 +163,14 @@
               "name": "dimensions",
               "in": "query",
               "required": false,
-              "schema": {
-                "type": "string",
-                "pattern": "^segment(,segment)*$"
-              },
+              "schema": { "type": "string", "pattern": "^segment(,segment)*$" },
               "description": "Comma-separated dimensions; defaults to none (totals only)."
             },
             {
               "name": "segment_id",
               "in": "query",
               "required": false,
-              "schema": {
-                "type": "string",
-                "minLength": 1
-              },
+              "schema": { "type": "string", "minLength": 1 },
               "description": "Comma-separated segment ids that narrow the totals and data."
             }
           ],
@@ -232,38 +182,26 @@
                   "schema": {
                     "type": "object",
                     "properties": {
-                      "object": {
-                        "type": "string"
-                      },
+                      "object": { "type": "string" },
                       "metrics": {
                         "type": "array",
-                        "items": {
-                          "type": "string"
-                        }
+                        "items": { "type": "string" }
                       },
                       "dimensions": {
                         "type": "array",
-                        "items": {
-                          "type": "string"
-                        }
+                        "items": { "type": "string" }
                       },
                       "totals": {
                         "type": "object",
-                        "additionalProperties": {
-                          "type": "integer"
-                        }
+                        "additionalProperties": { "type": "integer" }
                       },
                       "data": {
                         "type": "array",
                         "items": {
                           "type": "object",
                           "properties": {
-                            "id": {
-                              "type": "string"
-                            },
-                            "name": {
-                              "type": "string"
-                            }
+                            "id": { "type": "string" },
+                            "name": { "type": "string" }
                           }
                         }
                       }
@@ -283,9 +221,7 @@
       "path": "/paths/~1contacts~1{contact_id}~1topics/patch/requestBody/content/application~1json/schema",
       "value": {
         "oneOf": [
-          {
-            "$ref": "#/components/schemas/UpdateContactTopicsOptions"
-          },
+          { "$ref": "#/components/schemas/UpdateContactTopicsOptions" },
           {
             "$ref": "#/components/schemas/UpdateContactTopicsOptions/properties/topics"
           }
@@ -301,9 +237,7 @@
         "required": true,
         "content": {
           "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/UpdateEmailOptions"
-            }
+            "schema": { "$ref": "#/components/schemas/UpdateEmailOptions" }
           }
         }
       },
@@ -317,10 +251,7 @@
         "name": "html_format",
         "in": "query",
         "required": false,
-        "schema": {
-          "type": "string",
-          "enum": ["data_uri", "cid"]
-        },
+        "schema": { "type": "string", "enum": ["data_uri", "cid"] },
         "description": "How inline images appear in html: data URIs (the default) or the original cid: references."
       },
       "reason": "Receiving Email > Get sends html_format, which Resend documents (data_uri or cid) but the pinned spec does not list.",
@@ -330,12 +261,8 @@
       "op": "merge",
       "path": "/components/schemas/Email/properties",
       "value": {
-        "html": {
-          "type": ["string", "null"]
-        },
-        "text": {
-          "type": ["string", "null"]
-        }
+        "html": { "type": ["string", "null"] },
+        "text": { "type": ["string", "null"] }
       },
       "reason": "Resend answers null for the body an email was sent without (its retrieve example has \"text\": null); the pinned spec types html and text as strings only.",
       "link": "https://resend.com/docs/api-reference/emails/retrieve-email"
@@ -346,15 +273,8 @@
       "value": {
         "description": "The email address, or addresses, to which replies should be sent.",
         "oneOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
+          { "type": "string" },
+          { "type": "array", "items": { "type": "string" } }
         ]
       },
       "reason": "Resend takes one reply-to address as a string or several as an array (its docs: \"For multiple addresses, send as an array of strings\"), and Broadcast > Create sends one as a string; the old live workflow passed against the real API that way. The pinned spec types reply_to as an array only.",
@@ -366,15 +286,8 @@
       "value": {
         "description": "The email address, or addresses, to which replies should be sent.",
         "oneOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
+          { "type": "string" },
+          { "type": "array", "items": { "type": "string" } }
         ]
       },
       "reason": "Resend takes one reply-to address as a string or several as an array, and Broadcast > Update sends one as a string; the pinned spec types reply_to as an array only.",
@@ -384,15 +297,9 @@
       "op": "merge",
       "path": "/components/schemas/GetBroadcastResponseSuccess/properties",
       "value": {
-        "reply_to": {
-          "type": ["array", "null"]
-        },
-        "scheduled_at": {
-          "type": ["string", "null"]
-        },
-        "sent_at": {
-          "type": ["string", "null"]
-        }
+        "reply_to": { "type": ["array", "null"] },
+        "scheduled_at": { "type": ["string", "null"] },
+        "sent_at": { "type": ["string", "null"] }
       },
       "reason": "Resend answers null for what a broadcast doesn't have (its retrieve example has \"reply_to\": null, \"scheduled_at\": null and \"sent_at\": null); the pinned spec types them as non-null.",
       "link": "https://resend.com/docs/api-reference/broadcasts/get-broadcast"
@@ -401,12 +308,8 @@
       "op": "merge",
       "path": "/components/schemas/ListBroadcastsResponseSuccess/properties/data/items/properties",
       "value": {
-        "scheduled_at": {
-          "type": ["string", "null"]
-        },
-        "sent_at": {
-          "type": ["string", "null"]
-        }
+        "scheduled_at": { "type": ["string", "null"] },
+        "sent_at": { "type": ["string", "null"] }
       },
       "reason": "Resend lists a broadcast that isn't scheduled or sent with null times (its list example has \"scheduled_at\": null and \"sent_at\": null); the pinned spec types them as strings only.",
       "link": "https://resend.com/docs/api-reference/broadcasts/list-broadcasts"
@@ -445,9 +348,7 @@
               "name": "domain_id",
               "in": "path",
               "required": true,
-              "schema": {
-                "type": "string"
-              },
+              "schema": { "type": "string" },
               "description": "The ID of the domain."
             }
           ],
@@ -456,9 +357,7 @@
               "description": "OK",
               "content": {
                 "application/json": {
-                  "schema": {
-                    "$ref": "#/components/schemas/DomainConnectLink"
-                  }
+                  "schema": { "$ref": "#/components/schemas/DomainConnectLink" }
                 }
               }
             }
@@ -475,14 +374,8 @@
           {
             "type": "object",
             "properties": {
-              "object": {
-                "type": "string",
-                "const": "connect_link"
-              },
-              "supported": {
-                "type": "boolean",
-                "const": false
-              }
+              "object": { "type": "string", "const": "connect_link" },
+              "supported": { "type": "boolean", "const": false }
             },
             "required": ["object", "supported"],
             "additionalProperties": false
@@ -490,17 +383,9 @@
           {
             "type": "object",
             "properties": {
-              "object": {
-                "type": "string",
-                "const": "connect_link"
-              },
-              "supported": {
-                "type": "boolean",
-                "const": true
-              },
-              "dns_provider": {
-                "type": "string"
-              },
+              "object": { "type": "string", "const": "connect_link" },
+              "supported": { "type": "boolean", "const": true },
+              "dns_provider": { "type": "string" },
               "links": {
                 "type": "array",
                 "items": {
@@ -510,10 +395,7 @@
                       "type": "string",
                       "enum": ["mail", "tracking"]
                     },
-                    "url": {
-                      "type": "string",
-                      "format": "uri"
-                    }
+                    "url": { "type": "string", "format": "uri" }
                   },
                   "required": ["purpose", "url"]
                 }
