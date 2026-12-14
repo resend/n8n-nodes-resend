@@ -586,6 +586,41 @@ describe('contact property drift', () => {
     ).rejects.toThrow('Fallback Value must be a number for number properties');
     expect(httpRequest).not.toHaveBeenCalled();
   });
+
+  it('creates a boolean property with a boolean fallback', async () => {
+    const { context, httpRequest } = createExecuteMock({
+      parameters: {
+        contactPropertyKey: 'vip',
+        contactPropertyType: 'boolean',
+        contactPropertyFallbackValue: 'TRUE',
+      },
+    });
+
+    await contactProperties.execute.call(context, 0, 'create');
+
+    expect(httpRequest.mock.calls[0][1].body).toEqual({
+      key: 'vip',
+      type: 'boolean',
+      fallback_value: true,
+    });
+  });
+
+  it('rejects a boolean fallback that is not true or false', async () => {
+    const { context, httpRequest } = createExecuteMock({
+      parameters: {
+        contactPropertyKey: 'vip',
+        contactPropertyType: 'boolean',
+        contactPropertyFallbackValue: 'yes',
+      },
+    });
+
+    await expect(
+      contactProperties.execute.call(context, 0, 'create'),
+    ).rejects.toThrow(
+      'Fallback Value must be true or false for boolean properties',
+    );
+    expect(httpRequest).not.toHaveBeenCalled();
+  });
 });
 
 describe('contact property update', () => {
@@ -639,6 +674,63 @@ describe('contact property update', () => {
     expect(httpRequest.mock.calls[0][1].body).toEqual({
       fallback_value: 'free',
     });
+  });
+
+  it.each([
+    ['true', true],
+    [' False ', false],
+  ])(
+    'sends a boolean fallback %j for boolean properties',
+    async (value, sent) => {
+      const { context, httpRequest } = createExecuteMock({
+        parameters: {
+          contactPropertyId: locator('cp_1'),
+          contactPropertyUpdateFields: { fallbackValue: value },
+        },
+        responses: [{ id: 'cp_1', type: 'boolean' }, { id: 'cp_1' }],
+      });
+
+      await contactProperties.execute.call(context, 0, 'update');
+
+      expect(httpRequest.mock.calls[0][1].method).toBe('GET');
+      expect(httpRequest.mock.calls[1][1].body).toEqual({
+        fallback_value: sent,
+      });
+    },
+  );
+
+  it('keeps "true" as text for string properties', async () => {
+    const { context, httpRequest } = createExecuteMock({
+      parameters: {
+        contactPropertyId: locator('cp_1'),
+        contactPropertyUpdateFields: { fallbackValue: 'true' },
+      },
+      responses: [{ id: 'cp_1', type: 'string' }, { id: 'cp_1' }],
+    });
+
+    await contactProperties.execute.call(context, 0, 'update');
+
+    expect(httpRequest.mock.calls[1][1].body).toEqual({
+      fallback_value: 'true',
+    });
+  });
+
+  it('removes the fallback with null, ignoring Fallback Value', async () => {
+    const { context, httpRequest } = createExecuteMock({
+      parameters: {
+        contactPropertyId: locator('cp_1'),
+        contactPropertyUpdateFields: {
+          fallbackValue: '42',
+          removeFallbackValue: true,
+        },
+      },
+    });
+
+    await contactProperties.execute.call(context, 0, 'update');
+
+    expect(httpRequest).toHaveBeenCalledTimes(1);
+    expect(httpRequest.mock.calls[0][1].method).toBe('PATCH');
+    expect(httpRequest.mock.calls[0][1].body).toEqual({ fallback_value: null });
   });
 });
 
