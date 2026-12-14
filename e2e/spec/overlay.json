@@ -264,7 +264,17 @@
               "dns_provider": { "type": "string" },
               "links": {
                 "type": "array",
-                "items": { "$ref": "#/components/schemas/DomainConnectLink" },
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "purpose": {
+                      "type": "string",
+                      "enum": ["mail", "tracking"]
+                    },
+                    "url": { "type": "string", "format": "uri" }
+                  },
+                  "required": ["purpose", "url"]
+                },
                 "contains": {
                   "properties": { "purpose": { "const": "mail" } },
                   "required": ["purpose"]

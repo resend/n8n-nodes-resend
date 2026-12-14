@@ -182,8 +182,9 @@ describe('CRUD', () => {
     const path = `/contacts/${contact.body.id}/segments/seg-1`;
     const linked = await call('POST', path);
     expect(linked.status).toBe(201);
-    // Shaped by the spec's response schema, which names the pair id/audienceId.
-    expect(linked.body.id).toBe('seg-1');
+    // The generic handler keys the pair by the segment id and shapes it by the
+    // spec's response schema, which drops contact_id and segment_id.
+    expect(linked.body).toEqual({ id: 'seg-1' });
     const unlinked = await call('DELETE', path);
     expect(unlinked.body).toMatchObject({ deleted: true });
     expectError(await call('DELETE', path), 404);
