@@ -57,6 +57,8 @@ Set **Webhook Setup** to one of these:
 - **Automatic** (the default): choose a **Resend API** credential. n8n creates the webhook in Resend when you activate the workflow, and deletes it when you deactivate it.
 - **Manual**: add the trigger's webhook URL in the [Resend dashboard](https://resend.com/webhooks) yourself. Then copy the webhook's signing secret, which starts with `whsec_`, into a **Resend Webhook Signing Secret** credential.
 
+To switch a trigger from Automatic to Manual, deactivate the workflow first, so n8n deletes the webhook it created. Otherwise that webhook stays in Resend and you need to delete it in the [Resend dashboard](https://resend.com/webhooks).
+
 ## Limitations
 
 - An email can be up to 40 MB, attachments included.
