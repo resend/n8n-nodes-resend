@@ -19,6 +19,7 @@ const NULL_OPTION: INodePropertyOptions = {
 };
 
 export const createPropertyTypeOptions: INodePropertyOptions[] = [
+  BOOLEAN_OPTION,
   NULL_OPTION,
   NUMBER_OPTION,
   STRING_OPTION,

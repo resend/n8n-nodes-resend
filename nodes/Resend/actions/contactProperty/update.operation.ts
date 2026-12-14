@@ -46,7 +46,15 @@ export const description: INodeProperties[] = [
         default: '',
         placeholder: 'Acme Corp',
         description:
-          'New default value used in email templates when the property is not set on a contact. For number properties, enter a number.',
+          'New default value used in email templates when the property is not set on a contact. For number properties enter a number, for boolean properties true or false.',
+      },
+      {
+        displayName: 'Remove Fallback Value',
+        name: 'removeFallbackValue',
+        type: 'boolean',
+        default: false,
+        description:
+          'Whether to remove the fallback value, so the property has none. Overrides Fallback Value.',
       },
     ],
   },
@@ -67,24 +75,34 @@ export async function execute(
     {},
   ) as {
     fallbackValue?: string;
+    removeFallbackValue?: boolean;
   };
 
   const endpoint = `/contact-properties/${encodeURIComponent(contactPropertyId)}`;
   const body: IDataObject = {};
-  const { fallbackValue } = updateFields;
-  if (fallbackValue !== undefined) {
+  const { fallbackValue, removeFallbackValue } = updateFields;
+  if (removeFallbackValue) {
+    // Resend removes the fallback when it is set to null.
+    body.fallback_value = null;
+  } else if (fallbackValue !== undefined) {
     body.fallback_value = fallbackValue;
 
-    // Number properties need a number fallback; Resend rejects "42" with a 422.
-    // The field is a string, so look up the property's type when the value
-    // could be a number. Other values are sent as they are.
+    // Number and boolean properties need a fallback of their own type;
+    // Resend rejects "42" or "true" with a 422. The field is a string, so look
+    // up the property's type when the value could be a number or a boolean.
+    // Other values are sent as they are.
+    const text = String(fallbackValue).trim();
     const numericFallback = Number(fallbackValue);
-    if (
-      String(fallbackValue).trim() !== '' &&
-      Number.isFinite(numericFallback)
-    ) {
+    const isNumeric = text !== '' && Number.isFinite(numericFallback);
+    const lowered = text.toLowerCase();
+    const isBoolean = lowered === 'true' || lowered === 'false';
+    if (isNumeric || isBoolean) {
       const property = await apiRequest.call(this, 'GET', endpoint);
-      if (property.type === 'number') body.fallback_value = numericFallback;
+      if (property.type === 'number' && isNumeric) {
+        body.fallback_value = numericFallback;
+      } else if (property.type === 'boolean' && isBoolean) {
+        body.fallback_value = lowered === 'true';
+      }
     }
   }
 

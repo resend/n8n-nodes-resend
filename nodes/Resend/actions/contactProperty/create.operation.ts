@@ -39,9 +39,10 @@ export const description: INodeProperties[] = [
     options: [
       { name: 'String', value: 'string' },
       { name: 'Number', value: 'number' },
+      { name: 'Boolean', value: 'boolean' },
     ],
     description:
-      'The data type for this property. Use String for text values, Number for numeric values like quantities or prices.',
+      'The data type for this property. Use String for text values, Number for numeric values like quantities or prices, Boolean for true/false values.',
   },
   {
     displayName: 'Fallback Value',
@@ -56,7 +57,7 @@ export const description: INodeProperties[] = [
       },
     },
     description:
-      'Default value used in email templates when the property is not set for a contact. Ensures templates render correctly even with missing data.',
+      'Default value used in email templates when the property is not set for a contact. Ensures templates render correctly even with missing data. For number properties enter a number, for boolean properties true or false.',
   },
 ];
 
@@ -88,6 +89,16 @@ export async function execute(
         );
       }
       body.fallback_value = numericFallback;
+    } else if (type === 'boolean') {
+      const normalized = String(fallbackValue).trim().toLowerCase();
+      if (normalized !== 'true' && normalized !== 'false') {
+        throw new NodeOperationError(
+          this.getNode(),
+          'Fallback Value must be true or false for boolean properties',
+          { itemIndex: index },
+        );
+      }
+      body.fallback_value = normalized === 'true';
     } else {
       body.fallback_value = fallbackValue;
     }
