@@ -204,6 +204,27 @@ const withOptional = (view, t, keys) => {
   return view;
 };
 
+/**
+ * A variable as Resend answers it: the spec says `fallback_value` comes back
+ * as a string, whatever the variable's type.
+ */
+const variableView = (v) => {
+  const view = { ...v };
+  const fallback = v.fallback_value;
+  if (
+    fallback !== undefined &&
+    fallback !== null &&
+    typeof fallback !== 'string'
+  ) {
+    // unverified: how an object or array fallback is turned into a string.
+    view.fallback_value =
+      typeof fallback === 'object'
+        ? JSON.stringify(fallback)
+        : String(fallback);
+  }
+  return view;
+};
+
 /** A template as `GET /templates/{id}` shows it. */
 const templateView = (t) =>
   withOptional(
@@ -218,7 +239,7 @@ const templateView = (t) =>
       published_at: t.published_at,
       reply_to: t.reply_to === null ? null : [...t.reply_to],
       html: t.html,
-      variables: t.variables.map((v) => ({ ...v })),
+      variables: t.variables.map(variableView),
       has_unpublished_versions: t.has_unpublished_versions,
     },
     t,

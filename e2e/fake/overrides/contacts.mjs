@@ -210,7 +210,9 @@ const handlers = {
       return notFound(`Segment "${segmentId}" not found`);
     }
     link(ctx.store, contact.id, segmentId);
-    return reply(200, { id: segmentId });
+    // 201 as the spec has it. The spec describes `id` as the contact's, but
+    // the old live workflow saw the segment's id here, so the fake keeps that.
+    return reply(201, { id: segmentId });
   },
 
   'DELETE /contacts/{contact_id}/segments/{segment_id}'(ctx) {
@@ -320,8 +322,8 @@ const handlers = {
   'PATCH /contacts/{contact_id}/topics'(ctx) {
     const { contact, error } = contactAt(ctx, 'contact_id');
     if (error) return error;
-    // `{ topics: [...] }` or, as Resend's docs send it, the bare array.
-    const topics = Array.isArray(ctx.body) ? ctx.body : ctx.body.topics;
+    // The bare array; the validator has already rejected anything else.
+    const topics = ctx.body;
     const bad = checkTopics(ctx.store, topics);
     if (bad) return bad;
     choose(ctx.store, contact.id, topics);

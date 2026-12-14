@@ -314,7 +314,7 @@ describe('segments', () => {
       'POST',
       `/contacts/a@example.com/segments/${SEG_B}`,
     );
-    expect(linked.status).toBe(200);
+    expect(linked.status).toBe(201);
     expect(linked.body).toEqual({ id: SEG_B });
     const mine = await call('GET', `/contacts/${body.id}/segments`);
     expect(mine.body.data.map((s) => s.name).sort()).toEqual(['A', 'B']);
@@ -449,19 +449,20 @@ describe('topics per contact', () => {
     expect(before.body.data).toEqual([
       { id: TOPIC, name: 'News', subscription: 'opt_in' },
     ]);
-    const res = await call('PATCH', '/contacts/a@example.com/topics', {
-      topics: [{ id: TOPIC, subscription: 'opt_out' }],
-    });
+    const res = await call('PATCH', '/contacts/a@example.com/topics', [
+      { id: TOPIC, subscription: 'opt_out' },
+    ]);
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ object: 'contact_topics', id: body.id });
     const after = await call('GET', `/contacts/${body.id}/topics`);
     expect(after.body.data[0].subscription).toBe('opt_out');
-    const bare = await call('PATCH', `/contacts/${body.id}/topics`, [
-      { id: TOPIC, subscription: 'opt_in' },
-    ]);
-    expect(bare.status).toBe(200);
+    // The spec's body is the bare array, not `{ topics: [...] }`.
+    const wrapped = await call('PATCH', `/contacts/${body.id}/topics`, {
+      topics: [{ id: TOPIC, subscription: 'opt_in' }],
+    });
+    expectError(wrapped, 422);
     const again = await call('GET', `/contacts/${body.id}/topics`);
-    expect(again.body.data[0].subscription).toBe('opt_in');
+    expect(again.body.data[0].subscription).toBe('opt_out');
   });
 
   it("shows a topic's default until the contact picks", async () => {
@@ -479,9 +480,9 @@ describe('topics per contact', () => {
     const { call } = fakeAccount(topics);
     await call('POST', '/contacts', { email: 'a@example.com' });
     expectError(
-      await call('PATCH', '/contacts/a@example.com/topics', {
-        topics: [{ id: 'nope', subscription: 'opt_in' }],
-      }),
+      await call('PATCH', '/contacts/a@example.com/topics', [
+        { id: 'nope', subscription: 'opt_in' },
+      ]),
       404,
     );
   });

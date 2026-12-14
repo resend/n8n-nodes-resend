@@ -496,7 +496,7 @@ describe('scheduling', () => {
       422,
     );
     expectError(await call('PATCH', `/emails/${id}`, {}), 422, {
-      message: 'Missing `scheduled_at` field.',
+      message: 'missing required field "scheduled_at"',
     });
 
     const cancel = await call('POST', `/emails/${id}/cancel`);
