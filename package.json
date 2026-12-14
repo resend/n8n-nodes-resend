@@ -24,7 +24,7 @@
     "type": "git",
     "url": "git+https://github.com/resend/n8n-nodes-resend.git"
   },
-  "packageManager": "pnpm@12.26.0",
+  "packageManager": "pnpm@12.29.0",
   "engines": {
     "node": ">=24",
     "pnpm": ">=12.26.0"
@@ -66,17 +66,17 @@
     ]
   },
   "devDependencies": {
-    "@biomejs/biome": "~2.6.10",
-    "@n8n/node-cli": "^1.6.0",
-    "@n8n/scan-community-package": "1.6.0",
+    "@biomejs/biome": "~2.6.11",
+    "@n8n/node-cli": "^1.6.2",
+    "@n8n/scan-community-package": "1.6.1",
     "@resvg/resvg-js": "^2.6.2",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "ajv": "^8.20.0",
     "ajv-formats": "^3.0.1",
     "auto-changelog": "^2.7.0",
     "eslint": "9.29.0",
-    "rimraf": "^6.1.4",
-    "tsdown": "^0.23.8",
+    "rimraf": "^6.1.5",
+    "tsdown": "^0.23.10",
     "typescript": "~6.0.3",
     "unrun": "^0.3.1",
     "vitest": "^5.1.2"
