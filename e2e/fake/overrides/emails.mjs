@@ -209,11 +209,8 @@ const handlers = {
     const { email, error } = emailAt(ctx);
     if (error) return error;
     if (email.last_event !== 'scheduled') return notScheduled('updated');
-    const value = ctx.body?.scheduled_at;
-    if (value === undefined) {
-      return validationError('Missing `scheduled_at` field.');
-    }
-    const when = parseScheduledAt(value, ctx.clock.now());
+    // The spec requires scheduled_at, so the validator has checked it's there.
+    const when = parseScheduledAt(ctx.body.scheduled_at, ctx.clock.now());
     if (when.error) return validationError(when.error);
     email.scheduled_at = when.at;
     return reply(200, { object: 'email', id: email.id });

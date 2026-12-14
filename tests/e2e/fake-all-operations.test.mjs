@@ -123,6 +123,12 @@ const INPUT = {
     why: 'either emails or ids, of suppressions the account has; the spec requires neither',
     body: async (api) => ({ ids: [(await api.make('POST /suppressions')).id] }),
   },
+  'PATCH /contacts/{contact_id}/topics': {
+    why: "a subscription to a topic the account has; the spec's body is a bare array, which the filler can't seed",
+    body: async (api) => [
+      { id: (await api.make('POST /topics')).id, subscription: 'opt_in' },
+    ],
+  },
   'POST /inboxes': {
     why: `an address on a domain the account has verified, which takes inboxes by forwarding (${DOCS}/inboxes/create-inbox)`,
     body: { email_address: INBOX, forwarding: true },

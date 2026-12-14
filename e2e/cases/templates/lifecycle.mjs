@@ -93,8 +93,9 @@ export default {
           status: 'draft',
           published_at: null,
           variables: [
+            // Resend answers a fallback as a string, whatever the type (spec).
             { key: 'PRODUCT', type: 'string', fallback_value: 'widget' },
-            { key: 'PRICE', type: 'number', fallback_value: 25 },
+            { key: 'PRICE', type: 'number', fallback_value: '25' },
           ],
         },
       },
@@ -108,7 +109,7 @@ export default {
           reply_to: ['delivered@resend.dev', 'bounced@resend.dev'],
           variables: [
             { key: 'PRODUCT', type: 'string', fallback_value: 'gizmo' },
-            { key: 'PRICE', type: 'number', fallback_value: 25 },
+            { key: 'PRICE', type: 'number', fallback_value: '25' },
           ],
         },
       },

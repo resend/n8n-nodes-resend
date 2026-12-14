@@ -50,10 +50,10 @@
   <rect class="s-supported" x="234" y="104" width="13" height="13" rx="3"><title>DELETE /domains/{domain_id}: supported</title></rect>
   <rect class="s-supported" x="250" y="104" width="13" height="13" rx="3"><title>POST /domains/{domain_id}/verify: supported</title></rect>
   <rect class="s-supported" x="266" y="104" width="13" height="13" rx="3"><title>POST /domains/{domain_id}/forge: supported</title></rect>
-  <rect class="s-supported" x="282" y="104" width="13" height="13" rx="3"><title>POST /domains/claim: supported</title></rect>
-  <rect class="s-supported" x="298" y="104" width="13" height="13" rx="3"><title>GET /domains/{domain_id}/claim: supported</title></rect>
-  <rect class="s-supported" x="314" y="104" width="13" height="13" rx="3"><title>POST /domains/{domain_id}/claim/verify: supported</title></rect>
-  <rect class="s-supported" x="330" y="104" width="13" height="13" rx="3"><title>GET /domains/{domain_id}/connect-link: supported</title></rect>
+  <rect class="s-supported" x="282" y="104" width="13" height="13" rx="3"><title>GET /domains/{domain_id}/connect-link: supported</title></rect>
+  <rect class="s-supported" x="298" y="104" width="13" height="13" rx="3"><title>POST /domains/claim: supported</title></rect>
+  <rect class="s-supported" x="314" y="104" width="13" height="13" rx="3"><title>GET /domains/{domain_id}/claim: supported</title></rect>
+  <rect class="s-supported" x="330" y="104" width="13" height="13" rx="3"><title>POST /domains/{domain_id}/claim/verify: supported</title></rect>
   <text class="n" x="20" y="140">API Keys</text>
   <text class="c" x="890" y="140" text-anchor="end">not planned</text>
   <rect class="s-notPlanned" x="170" y="129" width="13" height="13" rx="3"><title>GET /api-keys: not planned</title></rect>

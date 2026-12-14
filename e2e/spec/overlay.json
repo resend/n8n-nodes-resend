@@ -218,57 +218,6 @@
     },
     {
       "op": "replace",
-      "path": "/paths/~1contacts~1{contact_id}~1topics/patch/requestBody/content/application~1json/schema",
-      "value": {
-        "oneOf": [
-          { "$ref": "#/components/schemas/UpdateContactTopicsOptions" },
-          {
-            "$ref": "#/components/schemas/UpdateContactTopicsOptions/properties/topics"
-          }
-        ]
-      },
-      "reason": "Resend also takes the topics as a bare array, as its docs' cURL example sends them; the node sends that form, and the #219 run against the real API passed with it.",
-      "link": "https://resend.com/docs/api-reference/contacts/update-contact-topics"
-    },
-    {
-      "op": "add",
-      "path": "/paths/~1emails~1{email_id}/patch/requestBody",
-      "value": {
-        "required": true,
-        "content": {
-          "application/json": {
-            "schema": { "$ref": "#/components/schemas/UpdateEmailOptions" }
-          }
-        }
-      },
-      "reason": "Email > Update sends PATCH /emails/{email_id} with { scheduled_at }, the body Resend documents for rescheduling; the pinned spec has the UpdateEmailOptions schema but declares no request body.",
-      "link": "https://resend.com/docs/api-reference/emails/update-email"
-    },
-    {
-      "op": "add",
-      "path": "/paths/~1emails~1receiving~1{email_id}/get/parameters/1",
-      "value": {
-        "name": "html_format",
-        "in": "query",
-        "required": false,
-        "schema": { "type": "string", "enum": ["data_uri", "cid"] },
-        "description": "How inline images appear in html: data URIs (the default) or the original cid: references."
-      },
-      "reason": "Receiving Email > Get sends html_format, which Resend documents (data_uri or cid) but the pinned spec does not list.",
-      "link": "https://resend.com/docs/api-reference/emails/retrieve-received-email"
-    },
-    {
-      "op": "merge",
-      "path": "/components/schemas/Email/properties",
-      "value": {
-        "html": { "type": ["string", "null"] },
-        "text": { "type": ["string", "null"] }
-      },
-      "reason": "Resend answers null for the body an email was sent without (its retrieve example has \"text\": null); the pinned spec types html and text as strings only.",
-      "link": "https://resend.com/docs/api-reference/emails/retrieve-email"
-    },
-    {
-      "op": "replace",
       "path": "/components/schemas/CreateBroadcastOptions/properties/reply_to",
       "value": {
         "description": "The email address, or addresses, to which replies should be sent.",
@@ -294,81 +243,8 @@
       "link": "https://resend.com/docs/api-reference/broadcasts/update-broadcast"
     },
     {
-      "op": "merge",
-      "path": "/components/schemas/GetBroadcastResponseSuccess/properties",
-      "value": {
-        "reply_to": { "type": ["array", "null"] },
-        "scheduled_at": { "type": ["string", "null"] },
-        "sent_at": { "type": ["string", "null"] }
-      },
-      "reason": "Resend answers null for what a broadcast doesn't have (its retrieve example has \"reply_to\": null, \"scheduled_at\": null and \"sent_at\": null); the pinned spec types them as non-null.",
-      "link": "https://resend.com/docs/api-reference/broadcasts/get-broadcast"
-    },
-    {
-      "op": "merge",
-      "path": "/components/schemas/ListBroadcastsResponseSuccess/properties/data/items/properties",
-      "value": {
-        "scheduled_at": { "type": ["string", "null"] },
-        "sent_at": { "type": ["string", "null"] }
-      },
-      "reason": "Resend lists a broadcast that isn't scheduled or sent with null times (its list example has \"scheduled_at\": null and \"sent_at\": null); the pinned spec types them as strings only.",
-      "link": "https://resend.com/docs/api-reference/broadcasts/list-broadcasts"
-    },
-    {
       "op": "replace",
-      "path": "/paths/~1automations/get/parameters/0/schema/enum",
-      "value": ["enabled", "disabled", "draining"],
-      "reason": "Resend lists Automations by status enabled, disabled or draining (its list docs: \"A draining Automation was stopped with Stop new runs in the dashboard: it starts no new runs, and its runs in progress continue until they finish\"). The pinned spec leaves draining out of the status filter.",
-      "link": "https://resend.com/docs/api-reference/automations/list-automations"
-    },
-    {
-      "op": "replace",
-      "path": "/components/schemas/Automation/properties/status/enum",
-      "value": ["enabled", "disabled", "draining"],
-      "reason": "An Automation stopped with Stop new runs in the dashboard has the status draining (Resend's list docs); the pinned spec types an Automation's status as enabled or disabled only.",
-      "link": "https://resend.com/docs/api-reference/automations/list-automations"
-    },
-    {
-      "op": "replace",
-      "path": "/components/schemas/AutomationListItem/properties/status/enum",
-      "value": ["enabled", "disabled", "draining"],
-      "reason": "The list shows a draining Automation as such (Resend's list docs filter on it); the pinned spec types a listed Automation's status as enabled or disabled only.",
-      "link": "https://resend.com/docs/api-reference/automations/list-automations"
-    },
-    {
-      "op": "add",
-      "path": "/paths/~1domains~1{domain_id}~1connect-link",
-      "value": {
-        "get": {
-          "operationId": "domains/get-connect-link",
-          "tags": ["Domains"],
-          "summary": "Retrieve a domain's Domain Connect links",
-          "parameters": [
-            {
-              "name": "domain_id",
-              "in": "path",
-              "required": true,
-              "schema": { "type": "string" },
-              "description": "The ID of the domain."
-            }
-          ],
-          "responses": {
-            "200": {
-              "description": "OK",
-              "content": {
-                "application/json": {
-                  "schema": { "$ref": "#/components/schemas/DomainConnectLink" }
-                }
-              }
-            }
-          }
-        }
-      },
-      "reason": "Domain > Get Connect Link calls GET /domains/{domain_id}/connect-link, which the pinned spec does not have yet. The API answers { object: 'connect_link', supported: false } when the domain's DNS provider has no Domain Connect, else supported: true with dns_provider (the provider's own name, whose casing varies) and always a mail link, plus a tracking link when the domain has a tracking subdomain."
-    },
-    {
-      "op": "add",
-      "path": "/components/schemas/DomainConnectLink",
+      "path": "/components/schemas/DomainConnectLinkResponse",
       "value": {
         "oneOf": [
           {
@@ -388,17 +264,7 @@
               "dns_provider": { "type": "string" },
               "links": {
                 "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "purpose": {
-                      "type": "string",
-                      "enum": ["mail", "tracking"]
-                    },
-                    "url": { "type": "string", "format": "uri" }
-                  },
-                  "required": ["purpose", "url"]
-                },
+                "items": { "$ref": "#/components/schemas/DomainConnectLink" },
                 "contains": {
                   "properties": { "purpose": { "const": "mail" } },
                   "required": ["purpose"]
@@ -410,7 +276,8 @@
           }
         ]
       },
-      "reason": "The response of GET /domains/{domain_id}/connect-link (see the entry adding the path)."
+      "reason": "The spec makes dns_provider and links optional and says they are only present when supported is true. The API answers { object: 'connect_link', supported: false } with nothing else, or supported: true with dns_provider and always a mail link, plus a tracking link when the domain has a tracking subdomain (as the overlay for #230 recorded).",
+      "link": "https://github.com/resend/resend-openapi/commit/a0b00b48"
     }
   ]
 }

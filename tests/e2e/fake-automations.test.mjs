@@ -813,9 +813,9 @@ describe('automation runs', () => {
     await sendFor();
     await sendFor('user.created', { contact_id: BOB });
     account.clock.advance(MINUTE);
-    const optOut = await call('PATCH', `/contacts/${ADA}/topics`, {
-      topics: [{ id: NEWS, subscription: 'opt_out' }],
-    });
+    const optOut = await call('PATCH', `/contacts/${ADA}/topics`, [
+      { id: NEWS, subscription: 'opt_out' },
+    ]);
     expect(optOut.status).toBe(200);
     const unsubscribe = await call('PATCH', `/contacts/${BOB}`, {
       unsubscribed: true,
@@ -900,7 +900,7 @@ describe('automation runs', () => {
       'opt Ada out of News',
       'PATCH',
       `/contacts/${ADA}/topics`,
-      { topics: [{ id: NEWS, subscription: 'opt_out' }] },
+      [{ id: NEWS, subscription: 'opt_out' }],
     ],
     ['delete the News topic', 'DELETE', `/topics/${NEWS}`],
   ])(
