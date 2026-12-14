@@ -443,18 +443,17 @@ export class ResendTrigger implements INodeType {
       },
       async delete(this: IHookFunctions): Promise<boolean> {
         const webhookData = this.getWorkflowStaticData('node');
-        if (!webhookData.webhookId || getWebhookSetup(this) === 'manual') {
-          return true;
-        }
-        try {
-          await resendApiRequest.call(
-            this,
-            'DELETE',
-            `/webhooks/${encodeURIComponent(String(webhookData.webhookId))}`,
-          );
-        } catch (error) {
-          if (!isNotFoundError(error)) {
-            throw new NodeApiError(this.getNode(), error as JsonObject);
+        if (webhookData.webhookId && getWebhookSetup(this) === 'automatic') {
+          try {
+            await resendApiRequest.call(
+              this,
+              'DELETE',
+              `/webhooks/${encodeURIComponent(String(webhookData.webhookId))}`,
+            );
+          } catch (error) {
+            if (!isNotFoundError(error)) {
+              throw new NodeApiError(this.getNode(), error as JsonObject);
+            }
           }
         }
         delete webhookData.webhookId;
