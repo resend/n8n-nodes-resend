@@ -1,6 +1,7 @@
 import type {
   IDataObject,
   IExecuteFunctions,
+  INode,
   INodeExecutionData,
 } from 'n8n-workflow';
 import { NodeApiError, NodeOperationError } from 'n8n-workflow';
@@ -146,9 +147,39 @@ export async function router(
         errorData.description = error.description;
       }
 
-      returnData.push({ json: errorData, pairedItem: { item: i } });
+      // n8n sends an item to the error output (On Error: Continue (using
+      // error output)) only when it has a top-level `error`, or when its JSON
+      // has no keys but `error`, `message` and `details`. `statusCode` and
+      // `description` are kept in the JSON, so the item carries the error.
+      returnData.push({
+        json: errorData,
+        error: toNodeError(this.getNode(), error, i),
+        pairedItem: { item: i },
+      });
     }
   }
 
   return [returnData];
+}
+
+/** The error as n8n shows a node's error: the one the node would throw. */
+function toNodeError(
+  node: INode,
+  error: unknown,
+  itemIndex: number,
+): NodeApiError | NodeOperationError {
+  if (error instanceof NodeApiError || error instanceof NodeOperationError) {
+    return error;
+  }
+  try {
+    handleResendApiError(node, error, itemIndex);
+  } catch (converted) {
+    if (
+      converted instanceof NodeApiError ||
+      converted instanceof NodeOperationError
+    ) {
+      return converted;
+    }
+  }
+  return new NodeOperationError(node, error as Error, { itemIndex });
 }
