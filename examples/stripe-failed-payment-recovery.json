@@ -140,7 +140,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "16913c4a-769b-4a3d-a4f6-44cfa4f14ee7",
+                    "id": "23042657-8709-4c04-a5e8-4cdfcce6acb4",
                     "leftValue": "={{ $json.type }}",
                     "rightValue": "invoice.payment_failed",
                     "operator": {
@@ -164,7 +164,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "38593c7b-7f8d-44bf-a08b-f368eaad846d",
+                    "id": "8cfb1806-5542-44dc-aa74-419d2862b7a1",
                     "leftValue": "={{ $json.type }}",
                     "rightValue": "invoice.paid",
                     "operator": {
@@ -173,7 +173,7 @@
                     }
                   },
                   {
-                    "id": "deb7dd46-bc10-45d7-a7db-88f8b293813e",
+                    "id": "c5afb026-e74c-45f5-ad9d-0cfbf086d0cb",
                     "leftValue": "={{ $json.type }}",
                     "rightValue": "invoice.voided",
                     "operator": {
@@ -182,7 +182,7 @@
                     }
                   },
                   {
-                    "id": "4473fccc-bf1d-403a-a178-90e914529b05",
+                    "id": "00aa81ec-025b-4ab9-a94b-622d8c5184ca",
                     "leftValue": "={{ $json.type }}",
                     "rightValue": "invoice.marked_uncollectible",
                     "operator": {
@@ -217,7 +217,7 @@
           },
           "conditions": [
             {
-              "id": "349fb9eb-2ca2-465a-a354-3cbc87671712",
+              "id": "2ac85f27-217c-4d78-a85f-2ec4d3b97592",
               "leftValue": "={{ $('Stripe invoice events').item.json.data.object.billing_reason }}",
               "rightValue": "subscription_cycle",
               "operator": {
@@ -226,7 +226,7 @@
               }
             },
             {
-              "id": "b6707c99-be9c-4d29-aee2-0678554879ba",
+              "id": "f755ed57-de91-4f13-ab85-62f5fd62c882",
               "leftValue": "={{ $('Stripe invoice events').item.json.data.object.customer_email }}",
               "rightValue": "",
               "operator": {
@@ -257,7 +257,7 @@
           },
           "conditions": [
             {
-              "id": "0c2dc80e-f16e-4f9c-a7b1-c43a9f3de658",
+              "id": "1f256a4e-e99b-4478-ac4f-038977238b06",
               "leftValue": "={{ [$('Settings').item.json.reminderAfterDays, $('Settings').item.json.finalNoticeAfterDays].every(d => d > 0 && d <= 30) }}",
               "rightValue": "",
               "operator": {
@@ -541,10 +541,26 @@
     },
     {
       "parameters": {
+        "operation": "upsert",
         "dataTableId": {
           "__rl": true,
           "mode": "name",
           "value": "dunning_emails"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "invoice_id",
+              "condition": "eq",
+              "keyValue": "={{ $('Stripe invoice events').item.json.data.object.id }}"
+            },
+            {
+              "keyName": "status",
+              "condition": "eq",
+              "keyValue": "closed"
+            }
+          ]
         },
         "columns": {
           "mappingMode": "defineBelow",
@@ -650,7 +666,7 @@
           },
           "conditions": [
             {
-              "id": "5ce980ec-e4d7-4665-a02d-f3249dcae204",
+              "id": "943ba4a8-40e5-41ca-ad69-c8f45732ce99",
               "leftValue": "={{ $json.status }}",
               "rightValue": "scheduled",
               "operator": {
@@ -698,7 +714,7 @@
           },
           "conditions": [
             {
-              "id": "6bab41fa-288c-4b0c-a5fe-fb8c6bddef15",
+              "id": "c0501193-6bc3-4987-a65f-5ccfed5c0d49",
               "leftValue": "={{ !$json.error }}",
               "rightValue": "",
               "operator": {
@@ -748,7 +764,7 @@
           },
           "conditions": [
             {
-              "id": "ad2c979f-c639-47ae-a9d3-026488c0b1a7",
+              "id": "b79321f0-4981-445f-a1bd-a283e1fab2a4",
               "leftValue": "={{ $json.last_event }}",
               "rightValue": "scheduled",
               "operator": {
@@ -843,7 +859,7 @@
           },
           "conditions": [
             {
-              "id": "6dc6a08e-12ab-46cb-aeff-db10ac5cbbda",
+              "id": "587c8f97-d0b8-481d-a31a-e7ebdd199fcf",
               "leftValue": "={{ $('Stripe invoice events').item.json.type }}",
               "rightValue": "invoice.paid",
               "operator": {

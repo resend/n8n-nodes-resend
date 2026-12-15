@@ -159,7 +159,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "50836c2c-1bc2-490c-a360-7f287579a256",
+                    "id": "db8a8862-5baa-480e-a9e6-18efdede7fb8",
                     "leftValue": "={{ $json.order_number === undefined && !!$json.completed_at }}",
                     "rightValue": "",
                     "operator": {
@@ -184,7 +184,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "9bef3076-1a87-4d87-a3b0-2e49595f7ece",
+                    "id": "e571842b-9e2f-4c6c-acba-a40a82179df7",
                     "leftValue": "={{ $json.order_number === undefined }}",
                     "rightValue": "",
                     "operator": {
@@ -209,7 +209,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "48a8fbb8-c87e-42a7-a683-fbec9ba08cf3",
+                    "id": "eb5cd8c4-cd07-450a-a5b4-1ca05e6c561e",
                     "leftValue": "={{ $json.order_number !== undefined }}",
                     "rightValue": "",
                     "operator": {
@@ -245,7 +245,7 @@
           },
           "conditions": [
             {
-              "id": "816b49a9-13cf-4eed-a235-72880909d11e",
+              "id": "29c43de2-3a71-4bbd-a966-d76431decf6e",
               "leftValue": "={{ !!$json.email }}",
               "rightValue": "",
               "operator": {
@@ -255,7 +255,7 @@
               }
             },
             {
-              "id": "8e6bc0c8-c05c-4693-acb6-d31836098693",
+              "id": "cc84d678-65f1-4c68-a744-6247a7aa2fa9",
               "leftValue": "={{ !!$json.abandoned_checkout_url }}",
               "rightValue": "",
               "operator": {
@@ -265,7 +265,7 @@
               }
             },
             {
-              "id": "a51cad10-b9ea-4e2d-aab9-29028e3c2a64",
+              "id": "a4d35cea-995f-4e06-a041-a41a6f27395a",
               "leftValue": "={{ ($json.line_items || []).length > 0 }}",
               "rightValue": "",
               "operator": {
@@ -275,7 +275,7 @@
               }
             },
             {
-              "id": "4aba3a04-acbd-4e6e-ac6e-4c9408ed4ec1",
+              "id": "e95ddee1-5d63-4ab0-a36d-31896ae8e5bb",
               "leftValue": "={{ DateTime.fromISO($json.created_at || \"\").isValid }}",
               "rightValue": "",
               "operator": {
@@ -285,7 +285,7 @@
               }
             },
             {
-              "id": "60c2e924-7efd-4476-a007-cec557aaaa91",
+              "id": "c7496905-c1aa-4953-a07e-f2c9ad1924de",
               "leftValue": "={{ !$('Settings').item.json.requireMarketingConsent || $json.buyer_accepts_marketing === true }}",
               "rightValue": "",
               "operator": {
@@ -553,10 +553,31 @@
     },
     {
       "parameters": {
+        "operation": "upsert",
         "dataTableId": {
           "__rl": true,
           "mode": "name",
           "value": "abandoned_checkouts"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "checkout_token",
+              "condition": "eq",
+              "keyValue": "={{ ($json.order_number === undefined ? $json.token : $json.checkout_token) || '' }}"
+            },
+            {
+              "keyName": "email",
+              "condition": "eq",
+              "keyValue": "={{ ($json.email || '').toLowerCase() }}"
+            },
+            {
+              "keyName": "status",
+              "condition": "eq",
+              "keyValue": "purchased"
+            }
+          ]
         },
         "columns": {
           "mappingMode": "defineBelow",
@@ -673,7 +694,7 @@
           },
           "conditions": [
             {
-              "id": "9f87f28f-e9d6-4018-a531-d42f6a2d2d6b",
+              "id": "a1542b51-7b96-4741-a424-ecec1da0edb1",
               "leftValue": "={{ $json.status }}",
               "rightValue": "scheduled",
               "operator": {
@@ -733,7 +754,7 @@
           },
           "conditions": [
             {
-              "id": "5351af50-26fc-4421-a1ed-724841095bd5",
+              "id": "24e6192f-4654-4bdd-aba1-ba073318ba71",
               "leftValue": "={{ !$json.error }}",
               "rightValue": "",
               "operator": {
@@ -783,7 +804,7 @@
           },
           "conditions": [
             {
-              "id": "73efcca9-7462-487b-ac39-1ca31a592d24",
+              "id": "5ce5e9cd-d976-4fdd-a96b-ce778fa7554c",
               "leftValue": "={{ $json.last_event }}",
               "rightValue": "scheduled",
               "operator": {
