@@ -149,7 +149,13 @@ describe('router', () => {
 
     expect(executeSpy).toHaveBeenCalledTimes(1);
     expect(result).toEqual([
-      [{ json: { error: 'list boom' }, pairedItem: { item: 0 } }],
+      [
+        {
+          json: { error: 'list boom' },
+          error: expect.any(NodeApiError),
+          pairedItem: { item: 0 },
+        },
+      ],
     ]);
     executeSpy.mockRestore();
   });
@@ -319,8 +325,62 @@ describe('router', () => {
     const result = await router.call(context);
 
     expect(result).toEqual([
-      [{ json: { error: 'boom' }, pairedItem: { item: 0 } }],
+      [
+        {
+          json: { error: 'boom' },
+          error: expect.any(NodeApiError),
+          pairedItem: { item: 0 },
+        },
+      ],
     ]);
+    executeSpy.mockRestore();
+  });
+
+  it('marks a failed item as an error, so n8n can route it to the error output', async () => {
+    // n8n sends an item to the error output when it has a top-level `error`
+    // or JSON with only `error`, `message` and `details` keys. This item's
+    // JSON has more, so it needs the top-level `error`.
+    const apiError = new NodeApiError(
+      testNode,
+      { message: 'Contact not found', name: 'not_found', statusCode: 404 },
+      {
+        message: 'Not Found (404)',
+        description: 'Contact not found',
+        httpCode: '404',
+      },
+    );
+    const executeSpy = vi.spyOn(email, 'execute').mockRejectedValue(apiError);
+    const { context } = createExecuteMock({
+      parameters: { resource: 'email', operation: 'retrieve' },
+      continueOnFail: true,
+    });
+
+    const [items] = await router.call(context);
+
+    expect(items[0].error).toBe(apiError);
+    expect(Object.keys(items[0].json)).toEqual([
+      'error',
+      'statusCode',
+      'description',
+    ]);
+    executeSpy.mockRestore();
+  });
+
+  it('turns a raw Resend error into the node error it would throw', async () => {
+    const executeSpy = vi.spyOn(email, 'execute').mockRejectedValue({
+      name: 'validation_error',
+      message: 'Invalid `from` field',
+      statusCode: 422,
+    });
+    const { context } = createExecuteMock({
+      parameters: { resource: 'email', operation: 'send' },
+      continueOnFail: true,
+    });
+
+    const [items] = await router.call(context);
+
+    expect(items[0].error).toBeInstanceOf(NodeApiError);
+    expect((items[0].error as NodeApiError).httpCode).toBe('422');
     executeSpy.mockRestore();
   });
 
