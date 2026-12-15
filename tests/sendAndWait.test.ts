@@ -167,13 +167,20 @@ describe('getSendAndWaitProperties', () => {
 });
 
 describe('getSendAndWaitConfig', () => {
-  it('keeps the plain-text subject and normalises message newlines', () => {
-    const { context } = createExecuteMock({ parameters: approvalParameters });
+  it('keeps the plain-text subject and escapes the HTML message', () => {
+    const { context } = createExecuteMock({
+      parameters: {
+        ...approvalParameters,
+        message: "  Approve <b>Ada's</b> refund & credit\\nthanks  ",
+      },
+    });
 
     const config = getSendAndWaitConfig(context);
 
     expect(config.title).toBe('Approve <this>');
-    expect(config.message).toBe('Please approve\nthanks');
+    expect(config.message).toBe(
+      'Approve &lt;b&gt;Ada&#039;s&lt;/b&gt; refund &amp; credit\nthanks',
+    );
   });
 
   it('builds a single approve button by default', () => {
