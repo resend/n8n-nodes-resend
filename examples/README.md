@@ -23,7 +23,7 @@ Every workflow needs the Resend node (`n8n-nodes-resend`) and a domain [verified
 
 | Workflow | What it does | Also uses |
 | --- | --- | --- |
-| [Answer support emails in Resend Inbox](ai-support-inbox.json) | Drafts a reply to each new Inbox email from your knowledge base. Sends it when the category allows it, otherwise saves a draft for review. | OpenAI |
+| [Answer support emails in Resend Inbox](ai-support-inbox.json) | Drafts replies to Inbox emails from people, using your knowledge base. Sends a reply when the category and its links allow it, and saves the rest as drafts for review. Moves spam to the Spam folder. | OpenAI |
 | [Extract emailed invoices into Google Sheets](invoices-inbox-to-sheets.json) | Reads PDF invoices sent to your invoices address and adds or updates a row per invoice. | OpenAI, Google Sheets |
 
 ## Audience and deliverability

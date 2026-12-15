@@ -181,8 +181,8 @@
           },
           "conditions": [
             {
-              "id": "3072b68a-f974-4863-a848-17bcc995cec0",
-              "leftValue": "={{ !!$json.isoDate && DateTime.fromISO($json.isoDate) >= $now.minus({ days: $('Settings').first().json.lookbackDays }) }}",
+              "id": "dd345441-d920-4036-a417-6a3241bc3d65",
+              "leftValue": "={{ !!$json.isoDate && DateTime.fromISO($json.isoDate) >= $now.minus({ days: $('Settings').first().json.lookbackDays }) && DateTime.fromISO($json.isoDate) <= $now }}",
               "rightValue": "",
               "operator": {
                 "type": "boolean",
@@ -412,7 +412,7 @@
           },
           "conditions": [
             {
-              "id": "191459f8-c521-4c3d-a2ff-ae98667f9434",
+              "id": "8a92d308-6d53-4e14-aa95-1ff77f281733",
               "leftValue": "={{ $json.data?.approved ?? false }}",
               "rightValue": "",
               "operator": {

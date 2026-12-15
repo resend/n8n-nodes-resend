@@ -28,7 +28,7 @@
     },
     {
       "parameters": {
-        "content": "## Compare with your limits\nRates are rounded to two decimals for bounces and three for complaints.",
+        "content": "## Compare with your limits\nThe limits are checked against exact rates. Emails round them to two decimals for bounces and three for complaints.",
         "height": 312,
         "width": 672,
         "color": 7
@@ -189,13 +189,13 @@
             {
               "id": "calculate-rates-weekbouncerate",
               "name": "weekBounceRate",
-              "value": "={{ $('Get metrics for the last 7 days').item.json.totals.sent ? Math.round($('Get metrics for the last 7 days').item.json.totals.bounced / $('Get metrics for the last 7 days').item.json.totals.sent * 10000) / 100 : 0 }}",
+              "value": "={{ $('Get metrics for the last 7 days').item.json.totals.sent ? $('Get metrics for the last 7 days').item.json.totals.bounced / $('Get metrics for the last 7 days').item.json.totals.sent * 100 : 0 }}",
               "type": "number"
             },
             {
               "id": "calculate-rates-weekcomplaintrate",
               "name": "weekComplaintRate",
-              "value": "={{ $('Get metrics for the last 7 days').item.json.totals.delivered ? Math.round($('Get metrics for the last 7 days').item.json.totals.complained / $('Get metrics for the last 7 days').item.json.totals.delivered * 100000) / 1000 : 0 }}",
+              "value": "={{ $('Get metrics for the last 7 days').item.json.totals.delivered ? $('Get metrics for the last 7 days').item.json.totals.complained / $('Get metrics for the last 7 days').item.json.totals.delivered * 100 : 0 }}",
               "type": "number"
             },
             {
@@ -207,13 +207,13 @@
             {
               "id": "calculate-rates-daybouncerate",
               "name": "dayBounceRate",
-              "value": "={{ $('Get metrics for the last 24 hours').item.json.totals.sent ? Math.round($('Get metrics for the last 24 hours').item.json.totals.bounced / $('Get metrics for the last 24 hours').item.json.totals.sent * 10000) / 100 : 0 }}",
+              "value": "={{ $('Get metrics for the last 24 hours').item.json.totals.sent ? $('Get metrics for the last 24 hours').item.json.totals.bounced / $('Get metrics for the last 24 hours').item.json.totals.sent * 100 : 0 }}",
               "type": "number"
             },
             {
               "id": "calculate-rates-daycomplaintrate",
               "name": "dayComplaintRate",
-              "value": "={{ $('Get metrics for the last 24 hours').item.json.totals.delivered ? Math.round($('Get metrics for the last 24 hours').item.json.totals.complained / $('Get metrics for the last 24 hours').item.json.totals.delivered * 100000) / 1000 : 0 }}",
+              "value": "={{ $('Get metrics for the last 24 hours').item.json.totals.delivered ? $('Get metrics for the last 24 hours').item.json.totals.complained / $('Get metrics for the last 24 hours').item.json.totals.delivered * 100 : 0 }}",
               "type": "number"
             },
             {
@@ -285,7 +285,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "6ee59992-0e12-468a-a021-fd25b2c7c2c1",
+                    "id": "e8c4f870-d655-40af-a9ff-fa11eb57ea52",
                     "leftValue": "={{ $json.overBounceLimit }}",
                     "rightValue": "",
                     "operator": {
@@ -295,7 +295,7 @@
                     }
                   },
                   {
-                    "id": "16e2d9f0-0033-4b1d-a2fa-818fa25b8c3c",
+                    "id": "9e30687c-e2b2-45ef-abe2-cf53fee56675",
                     "leftValue": "={{ $json.overComplaintLimit }}",
                     "rightValue": "",
                     "operator": {
@@ -320,7 +320,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "81834511-24d5-4117-ae28-bfca74b9e796",
+                    "id": "8c95b0ce-4095-4506-a321-8ce146bdfad3",
                     "leftValue": "={{ $json.isSummaryDay }}",
                     "rightValue": "",
                     "operator": {
@@ -349,8 +349,8 @@
       "parameters": {
         "from": "={{ $('Settings').item.json.senderEmail }}",
         "to": "={{ $('Settings').item.json.alertEmail }}",
-        "subject": "={{ $('Check limits').item.json.overBounceLimit ? 'Bounce rate is ' + $('Check limits').item.json.weekBounceRate + '%' : 'Complaint rate is ' + $('Check limits').item.json.weekComplaintRate + '%' }} over the last 7 days",
-        "html": "=<div style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;\">\n<p style=\"margin:0 0 16px;font-size:16px;line-height:24px;color:#1f2937;\">Your sending over the last 7 days is past a limit you set. Mailbox providers watch these rates, and high ones send more of your email to spam.</p>\n<table style=\"border-collapse:collapse;font-size:15px;line-height:22px;color:#1f2937;margin:0 0 16px;\"><tr><td style=\"padding:6px 16px 6px 0;color:#6b7280;\">Emails sent</td><td style=\"padding:6px 0;font-weight:600;\">{{ $('Check limits').item.json.weekSent }}</td></tr><tr><td style=\"padding:6px 16px 6px 0;color:#6b7280;\">Delivered</td><td style=\"padding:6px 0;font-weight:600;\">{{ $('Check limits').item.json.weekDelivered }}</td></tr><tr><td style=\"padding:6px 16px 6px 0;color:#6b7280;\">Bounce rate</td><td style=\"padding:6px 0;font-weight:600;\">{{ $('Check limits').item.json.weekBounceRate }}% ({{ $('Check limits').item.json.weekBounced }} bounced, limit {{ $('Settings').item.json.bounceRateLimit }}%)</td></tr><tr><td style=\"padding:6px 16px 6px 0;color:#6b7280;\">Complaint rate</td><td style=\"padding:6px 0;font-weight:600;\">{{ $('Check limits').item.json.weekComplaintRate }}% ({{ $('Check limits').item.json.weekComplained }} complaints, limit {{ $('Settings').item.json.complaintRateLimit }}%)</td></tr><tr><td style=\"padding:6px 16px 6px 0;color:#6b7280;\">Last 24 hours</td><td style=\"padding:6px 0;font-weight:600;\">{{ $('Check limits').item.json.daySent }} sent, {{ $('Check limits').item.json.dayBounceRate }}% bounced, {{ $('Check limits').item.json.dayComplaintRate }}% complaints</td></tr><tr><td style=\"padding:6px 16px 6px 0;color:#6b7280;\">Highest bounce rate</td><td style=\"padding:6px 0;font-weight:600;\">{{ $('Check limits').item.json.worstDomain }}</td></tr></table>\n<p style=\"margin:0 0 16px;font-size:16px;line-height:24px;color:#1f2937;\"><strong>High bounce rate:</strong> check where new addresses come from, and stop sending to old lists. Resend adds hard bounces to your Suppressions list, so they aren't sent to again.</p>\n<p style=\"margin:0 0 16px;font-size:16px;line-height:24px;color:#1f2937;\"><strong>High complaint rate:</strong> make sure every recipient asked for your email, and that marketing email has a working unsubscribe link.</p>\n<p style=\"margin:24px 0;\"><a href=\"https://resend.com/emails\" style=\"display:inline-block;background:#111827;color:#ffffff;text-decoration:none;font-size:15px;font-weight:600;padding:12px 20px;border-radius:6px;\">Open the Resend Dashboard</a></p>\n\n<p style=\"margin:32px 0 0;font-size:13px;line-height:20px;color:#6b7280;\">Sent by your n8n deliverability monitor. Limits are set in the workflow's Settings node.</p>\n</div>",
+        "subject": "={{ $('Check limits').item.json.overBounceLimit && $('Check limits').item.json.overComplaintLimit ? 'Bounce rate is ' + Math.round($('Check limits').item.json.weekBounceRate * 100) / 100 + '% and complaint rate is ' + Math.round($('Check limits').item.json.weekComplaintRate * 1000) / 1000 + '%' : $('Check limits').item.json.overBounceLimit ? 'Bounce rate is ' + Math.round($('Check limits').item.json.weekBounceRate * 100) / 100 + '%' : 'Complaint rate is ' + Math.round($('Check limits').item.json.weekComplaintRate * 1000) / 1000 + '%' }} over the last 7 days",
+        "html": "=<div style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;\">\n<p style=\"margin:0 0 16px;font-size:16px;line-height:24px;color:#1f2937;\">Your sending over the last 7 days is past a limit you set. Mailbox providers watch these rates, and high ones send more of your email to spam.</p>\n<table style=\"border-collapse:collapse;font-size:15px;line-height:22px;color:#1f2937;margin:0 0 16px;\"><tr><td style=\"padding:6px 16px 6px 0;color:#6b7280;\">Emails sent</td><td style=\"padding:6px 0;font-weight:600;\">{{ $('Check limits').item.json.weekSent }}</td></tr><tr><td style=\"padding:6px 16px 6px 0;color:#6b7280;\">Delivered</td><td style=\"padding:6px 0;font-weight:600;\">{{ $('Check limits').item.json.weekDelivered }}</td></tr><tr><td style=\"padding:6px 16px 6px 0;color:#6b7280;\">Bounce rate</td><td style=\"padding:6px 0;font-weight:600;\">{{ Math.round($('Check limits').item.json.weekBounceRate * 100) / 100 }}% ({{ $('Check limits').item.json.weekBounced }} bounced, limit {{ $('Settings').item.json.bounceRateLimit }}%)</td></tr><tr><td style=\"padding:6px 16px 6px 0;color:#6b7280;\">Complaint rate</td><td style=\"padding:6px 0;font-weight:600;\">{{ Math.round($('Check limits').item.json.weekComplaintRate * 1000) / 1000 }}% ({{ $('Check limits').item.json.weekComplained }} complaints, limit {{ $('Settings').item.json.complaintRateLimit }}%)</td></tr><tr><td style=\"padding:6px 16px 6px 0;color:#6b7280;\">Last 24 hours</td><td style=\"padding:6px 0;font-weight:600;\">{{ $('Check limits').item.json.daySent }} sent, {{ Math.round($('Check limits').item.json.dayBounceRate * 100) / 100 }}% bounced, {{ Math.round($('Check limits').item.json.dayComplaintRate * 1000) / 1000 }}% complaints</td></tr><tr><td style=\"padding:6px 16px 6px 0;color:#6b7280;\">Highest bounce rate</td><td style=\"padding:6px 0;font-weight:600;\">{{ $('Check limits').item.json.worstDomain }}</td></tr></table>\n<p style=\"margin:0 0 16px;font-size:16px;line-height:24px;color:#1f2937;\"><strong>High bounce rate:</strong> check where new addresses come from, and stop sending to old lists. Resend adds hard bounces to your Suppressions list, so they aren't sent to again.</p>\n<p style=\"margin:0 0 16px;font-size:16px;line-height:24px;color:#1f2937;\"><strong>High complaint rate:</strong> make sure every recipient asked for your email, and that marketing email has a working unsubscribe link.</p>\n<p style=\"margin:24px 0;\"><a href=\"https://resend.com/emails\" style=\"display:inline-block;background:#111827;color:#ffffff;text-decoration:none;font-size:15px;font-weight:600;padding:12px 20px;border-radius:6px;\">Open the Resend Dashboard</a></p>\n\n<p style=\"margin:32px 0 0;font-size:13px;line-height:20px;color:#6b7280;\">Sent by your n8n deliverability monitor. Limits are set in the workflow's Settings node.</p>\n</div>",
         "additionalOptions": {
           "tags": {
             "tags": [
@@ -375,8 +375,8 @@
       "parameters": {
         "from": "={{ $('Settings').item.json.senderEmail }}",
         "to": "={{ $('Settings').item.json.alertEmail }}",
-        "subject": "=Email summary: {{ $('Check limits').item.json.weekSent }} sent, {{ $('Check limits').item.json.weekBounceRate }}% bounced in the last 7 days",
-        "html": "=<div style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;\">\n<p style=\"margin:0 0 16px;font-size:16px;line-height:24px;color:#1f2937;\">Here are your Resend numbers for the last 7 days. {{ $('Check limits').item.json.enoughVolume ? 'Everything is within your limits.' : 'You sent fewer than ' + $('Settings').item.json.minimumEmails + ' emails, so the limits are not checked yet.' }}</p>\n<table style=\"border-collapse:collapse;font-size:15px;line-height:22px;color:#1f2937;margin:0 0 16px;\"><tr><td style=\"padding:6px 16px 6px 0;color:#6b7280;\">Emails sent</td><td style=\"padding:6px 0;font-weight:600;\">{{ $('Check limits').item.json.weekSent }}</td></tr><tr><td style=\"padding:6px 16px 6px 0;color:#6b7280;\">Delivered</td><td style=\"padding:6px 0;font-weight:600;\">{{ $('Check limits').item.json.weekDelivered }}</td></tr><tr><td style=\"padding:6px 16px 6px 0;color:#6b7280;\">Bounce rate</td><td style=\"padding:6px 0;font-weight:600;\">{{ $('Check limits').item.json.weekBounceRate }}% ({{ $('Check limits').item.json.weekBounced }} bounced, limit {{ $('Settings').item.json.bounceRateLimit }}%)</td></tr><tr><td style=\"padding:6px 16px 6px 0;color:#6b7280;\">Complaint rate</td><td style=\"padding:6px 0;font-weight:600;\">{{ $('Check limits').item.json.weekComplaintRate }}% ({{ $('Check limits').item.json.weekComplained }} complaints, limit {{ $('Settings').item.json.complaintRateLimit }}%)</td></tr><tr><td style=\"padding:6px 16px 6px 0;color:#6b7280;\">Last 24 hours</td><td style=\"padding:6px 0;font-weight:600;\">{{ $('Check limits').item.json.daySent }} sent, {{ $('Check limits').item.json.dayBounceRate }}% bounced, {{ $('Check limits').item.json.dayComplaintRate }}% complaints</td></tr><tr><td style=\"padding:6px 16px 6px 0;color:#6b7280;\">Highest bounce rate</td><td style=\"padding:6px 0;font-weight:600;\">{{ $('Check limits').item.json.worstDomain }}</td></tr></table>\n\n\n<p style=\"margin:32px 0 0;font-size:13px;line-height:20px;color:#6b7280;\">Sent by your n8n deliverability monitor. Limits are set in the workflow's Settings node.</p>\n</div>",
+        "subject": "=Email summary: {{ $('Check limits').item.json.weekSent }} sent, {{ Math.round($('Check limits').item.json.weekBounceRate * 100) / 100 }}% bounced in the last 7 days",
+        "html": "=<div style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;\">\n<p style=\"margin:0 0 16px;font-size:16px;line-height:24px;color:#1f2937;\">Here are your Resend numbers for the last 7 days. {{ $('Check limits').item.json.enoughVolume ? 'Everything is within your limits.' : 'You sent fewer than ' + $('Settings').item.json.minimumEmails + ' emails, so the limits are not checked yet.' }}</p>\n<table style=\"border-collapse:collapse;font-size:15px;line-height:22px;color:#1f2937;margin:0 0 16px;\"><tr><td style=\"padding:6px 16px 6px 0;color:#6b7280;\">Emails sent</td><td style=\"padding:6px 0;font-weight:600;\">{{ $('Check limits').item.json.weekSent }}</td></tr><tr><td style=\"padding:6px 16px 6px 0;color:#6b7280;\">Delivered</td><td style=\"padding:6px 0;font-weight:600;\">{{ $('Check limits').item.json.weekDelivered }}</td></tr><tr><td style=\"padding:6px 16px 6px 0;color:#6b7280;\">Bounce rate</td><td style=\"padding:6px 0;font-weight:600;\">{{ Math.round($('Check limits').item.json.weekBounceRate * 100) / 100 }}% ({{ $('Check limits').item.json.weekBounced }} bounced, limit {{ $('Settings').item.json.bounceRateLimit }}%)</td></tr><tr><td style=\"padding:6px 16px 6px 0;color:#6b7280;\">Complaint rate</td><td style=\"padding:6px 0;font-weight:600;\">{{ Math.round($('Check limits').item.json.weekComplaintRate * 1000) / 1000 }}% ({{ $('Check limits').item.json.weekComplained }} complaints, limit {{ $('Settings').item.json.complaintRateLimit }}%)</td></tr><tr><td style=\"padding:6px 16px 6px 0;color:#6b7280;\">Last 24 hours</td><td style=\"padding:6px 0;font-weight:600;\">{{ $('Check limits').item.json.daySent }} sent, {{ Math.round($('Check limits').item.json.dayBounceRate * 100) / 100 }}% bounced, {{ Math.round($('Check limits').item.json.dayComplaintRate * 1000) / 1000 }}% complaints</td></tr><tr><td style=\"padding:6px 16px 6px 0;color:#6b7280;\">Highest bounce rate</td><td style=\"padding:6px 0;font-weight:600;\">{{ $('Check limits').item.json.worstDomain }}</td></tr></table>\n\n\n<p style=\"margin:32px 0 0;font-size:13px;line-height:20px;color:#6b7280;\">Sent by your n8n deliverability monitor. Limits are set in the workflow's Settings node.</p>\n</div>",
         "additionalOptions": {
           "tags": {
             "tags": [

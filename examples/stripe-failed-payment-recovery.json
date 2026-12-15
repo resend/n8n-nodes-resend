@@ -3,8 +3,8 @@
   "nodes": [
     {
       "parameters": {
-        "content": "## Recover failed Stripe payments with Resend\n\nWhen a subscription renewal fails, the customer has to update their card before Stripe's retries run out. This workflow emails them a link to pay, follows up twice, and stops as soon as the invoice is paid. It's for SaaS and membership businesses that bill through Stripe.\n\n### How it works\n1. **Stripe invoice events** receives invoice events from Stripe.\n2. On the first failed renewal of an invoice, Resend sends a notice now and schedules a reminder and a final notice. Each email links to the Stripe-hosted invoice page.\n3. The email IDs go into an n8n Data Table, so Stripe's payment retries don't start a second sequence.\n4. When the invoice is paid, voided or marked uncollectible, the scheduled emails are canceled. A paid invoice also gets a confirmation.\n\n### Setup\n1. Install the Resend community node (`n8n-nodes-resend`, tested with 3.7.0).\n2. Create a Data Table named `dunning_emails` with the text columns `invoice_id`, `first_email_id`, `reminder_email_id`, `final_email_id` and `status`.\n3. Add your **Stripe** and **Resend** credentials.\n4. Fill in **Settings**. The sender's domain must be verified in Resend.\n5. In Stripe, go to **Billing > Revenue recovery**. Turn off Stripe's own failed payment emails, so customers don't get two, and check what happens when all retries fail. The final notice says the subscription may be canceled.\n6. Activate the workflow. In test mode, subscribe a test customer with the card `4000 0000 0000 0341` and advance a [test clock](https://docs.stripe.com/billing/testing/test-clocks) past the renewal date. The renewal charge fails and the sequence starts.\n\n### Customization\nChange the copy in the email nodes, or set the delays in **Settings**. Resend can schedule emails up to 30 days ahead.",
-        "height": 896,
+        "content": "## Recover failed Stripe payments with Resend\n\nWhen a subscription renewal fails, the customer has to update their card before Stripe's retries run out. This workflow emails them a link to pay, follows up twice, and stops as soon as the invoice is paid. It's for SaaS and membership businesses that bill through Stripe.\n\n### How it works\n1. **Stripe invoice events** receives invoice events from Stripe.\n2. On the first failed renewal of an invoice, Resend sends a notice now and schedules a reminder and a final notice. Each email links to the Stripe-hosted invoice page.\n3. The email IDs go into an n8n Data Table, so Stripe's payment retries don't start a second sequence.\n4. When the invoice is paid, voided or marked uncollectible, the scheduled emails are canceled. A paid invoice also gets a confirmation.\n\n### Setup\n1. Install the Resend community node (`n8n-nodes-resend`, tested with 3.7.0).\n2. Create a Data Table named `dunning_emails` with the text columns `invoice_id`, `step`, `email_id` and `status`.\n3. Add your **Stripe** and **Resend** credentials.\n4. Fill in **Settings**. The sender's domain must be verified in Resend.\n5. In Stripe, go to **Billing > Revenue recovery**. Turn off Stripe's own failed payment emails, so customers don't get two, and check what happens when all retries fail. The final notice says the subscription may be canceled.\n6. Activate the workflow. In test mode, subscribe a test customer with the card `4000 0000 0000 0341` and advance a [test clock](https://docs.stripe.com/billing/testing/test-clocks) past the renewal date. The renewal charge fails and the sequence starts.\n\n### Customization\nChange the copy in the email nodes, or set the delays in **Settings**. Resend schedules emails up to 30 days ahead, so a delay over 30 days stops the workflow before the first email.",
+        "height": 924,
         "width": 480
       },
       "id": "b8fd1cbc-d32f-47cd-aa60-e4854a2170a5",
@@ -28,9 +28,9 @@
     },
     {
       "parameters": {
-        "content": "## Start the sequence\nOnly renewals with a customer email, and only once per invoice. One email now, two scheduled in Resend.",
-        "height": 332,
-        "width": 1392,
+        "content": "## Start the sequence\nOnly renewals with a customer email, and only once per invoice. One email now, two scheduled in Resend. If the invoice closed meanwhile, the new emails are canceled.",
+        "height": 492,
+        "width": 2352,
         "color": 7
       },
       "id": "9e25da28-cb46-40b7-a324-145986a81cab",
@@ -41,16 +41,29 @@
     },
     {
       "parameters": {
-        "content": "## Stop the sequence\nCancels the scheduled emails that haven't gone out yet. A cancel fails if the email was already sent, and the workflow carries on.",
-        "height": 312,
-        "width": 1392,
+        "content": "## Stop the sequence\nCancels the emails that haven't gone out. When a cancel fails, Resend is asked for the email's status: one that went out is marked `sent`, one still scheduled is canceled again.",
+        "height": 572,
+        "width": 2112,
         "color": 7
       },
       "id": "19485905-a809-4f12-a6be-cd5e99a0214f",
       "name": "Sticky Note3",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
-      "position": [680, 390]
+      "position": [680, 570]
+    },
+    {
+      "parameters": {
+        "content": "## Confirm the payment\nOnly for invoices that got the failed payment notice.",
+        "height": 312,
+        "width": 672,
+        "color": 7
+      },
+      "id": "10e0e0bd-766a-4afa-af1f-b65f4755d09e",
+      "name": "Sticky Note4",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [920, 1250]
     },
     {
       "parameters": {
@@ -127,7 +140,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "c3d12adf-b453-4414-a98f-6d69d66851b2",
+                    "id": "16913c4a-769b-4a3d-a4f6-44cfa4f14ee7",
                     "leftValue": "={{ $json.type }}",
                     "rightValue": "invoice.payment_failed",
                     "operator": {
@@ -151,7 +164,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "dfc60f0f-1ef6-480b-a8e8-e46bd95c990e",
+                    "id": "38593c7b-7f8d-44bf-a08b-f368eaad846d",
                     "leftValue": "={{ $json.type }}",
                     "rightValue": "invoice.paid",
                     "operator": {
@@ -160,7 +173,7 @@
                     }
                   },
                   {
-                    "id": "b93f8724-7e5f-495d-a874-9d7411254b78",
+                    "id": "deb7dd46-bc10-45d7-a7db-88f8b293813e",
                     "leftValue": "={{ $json.type }}",
                     "rightValue": "invoice.voided",
                     "operator": {
@@ -169,7 +182,7 @@
                     }
                   },
                   {
-                    "id": "6a381fd2-7ea8-4cc6-a3aa-7f2c1d730adb",
+                    "id": "4473fccc-bf1d-403a-a178-90e914529b05",
                     "leftValue": "={{ $json.type }}",
                     "rightValue": "invoice.marked_uncollectible",
                     "operator": {
@@ -204,7 +217,7 @@
           },
           "conditions": [
             {
-              "id": "06c9bf0a-f95d-4f58-ad83-5b5662046b7a",
+              "id": "349fb9eb-2ca2-465a-a354-3cbc87671712",
               "leftValue": "={{ $('Stripe invoice events').item.json.data.object.billing_reason }}",
               "rightValue": "subscription_cycle",
               "operator": {
@@ -213,7 +226,7 @@
               }
             },
             {
-              "id": "9765e39b-4f86-4c13-ab66-dbdcf63b5121",
+              "id": "b6707c99-be9c-4d29-aee2-0678554879ba",
               "leftValue": "={{ $('Stripe invoice events').item.json.data.object.customer_email }}",
               "rightValue": "",
               "operator": {
@@ -232,6 +245,47 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.4,
       "position": [720, 160]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "0c2dc80e-f16e-4f9c-a7b1-c43a9f3de658",
+              "leftValue": "={{ [$('Settings').item.json.reminderAfterDays, $('Settings').item.json.finalNoticeAfterDays].every(d => d > 0 && d <= 30) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "4f8b5ad7-c73e-4fc7-a0b4-845436c6e93e",
+      "name": "Delays within 30 days?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [960, 160]
+    },
+    {
+      "parameters": {
+        "errorMessage": "Set reminderAfterDays and finalNoticeAfterDays in Settings to 30 or less. Resend schedules emails up to 30 days ahead. No email was sent for this invoice."
+      },
+      "id": "72961f20-52a4-4520-a8c9-901e6e26ddaf",
+      "name": "Stop: delay too long",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [1200, 320]
     },
     {
       "parameters": {
@@ -255,7 +309,7 @@
       "name": "No sequence yet for this invoice",
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1.1,
-      "position": [960, 140]
+      "position": [1200, 140]
     },
     {
       "parameters": {
@@ -284,7 +338,7 @@
       "name": "Send payment failed notice",
       "type": "n8n-nodes-resend.resend",
       "typeVersion": 2.1,
-      "position": [1200, 140],
+      "position": [1440, 140],
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 1000
@@ -317,7 +371,7 @@
       "name": "Schedule reminder",
       "type": "n8n-nodes-resend.resend",
       "typeVersion": 2.1,
-      "position": [1440, 140],
+      "position": [1680, 140],
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 1000
@@ -350,10 +404,41 @@
       "name": "Schedule final notice",
       "type": "n8n-nodes-resend.resend",
       "typeVersion": 2.1,
-      "position": [1680, 140],
+      "position": [1920, 140],
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "c3d4e5f6-0000-4000-a000-000000000001",
+              "name": "emails",
+              "type": "array",
+              "value": "={{ [\n  { step: '1', email_id: $('Send payment failed notice').item.json.id, status: 'sent' },\n  { step: '2', email_id: $('Schedule reminder').item.json.id, status: 'scheduled' },\n  { step: '3', email_id: $('Schedule final notice').item.json.id, status: 'scheduled' },\n] }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "80b25a6e-b9a3-465d-aa03-f69f1eaea639",
+      "name": "List the emails",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [2160, 140]
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "emails",
+        "options": {}
+      },
+      "id": "07f87e34-e083-49e0-ae2f-04e06a5f5133",
+      "name": "Split emails",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1.1,
+      "position": [2400, 140]
     },
     {
       "parameters": {
@@ -366,10 +451,9 @@
           "mappingMode": "defineBelow",
           "value": {
             "invoice_id": "={{ $('Stripe invoice events').item.json.data.object.id }}",
-            "first_email_id": "={{ $('Send payment failed notice').item.json.id }}",
-            "reminder_email_id": "={{ $('Schedule reminder').item.json.id }}",
-            "final_email_id": "={{ $('Schedule final notice').item.json.id }}",
-            "status": "open"
+            "step": "={{ $json.step }}",
+            "email_id": "={{ $json.email_id }}",
+            "status": "={{ $json.status }}"
           },
           "matchingColumns": [],
           "schema": [
@@ -384,8 +468,8 @@
               "removed": false
             },
             {
-              "id": "first_email_id",
-              "displayName": "first_email_id",
+              "id": "step",
+              "displayName": "step",
               "required": false,
               "defaultMatch": false,
               "display": true,
@@ -394,18 +478,8 @@
               "removed": false
             },
             {
-              "id": "reminder_email_id",
-              "displayName": "reminder_email_id",
-              "required": false,
-              "defaultMatch": false,
-              "display": true,
-              "type": "string",
-              "readOnly": false,
-              "removed": false
-            },
-            {
-              "id": "final_email_id",
-              "displayName": "final_email_id",
+              "id": "email_id",
+              "displayName": "email_id",
               "required": false,
               "defaultMatch": false,
               "display": true,
@@ -433,7 +507,106 @@
       "name": "Save email IDs",
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1.1,
-      "position": [1920, 140]
+      "position": [2640, 140]
+    },
+    {
+      "parameters": {
+        "operation": "rowExists",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "dunning_emails"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "invoice_id",
+              "condition": "eq",
+              "keyValue": "={{ $json.invoice_id }}"
+            },
+            {
+              "keyName": "status",
+              "condition": "eq",
+              "keyValue": "closed"
+            }
+          ]
+        }
+      },
+      "id": "9eacaae4-6eeb-4e34-ab3b-7672d5d1c85e",
+      "name": "Invoice closed meanwhile?",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [2880, 140]
+    },
+    {
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "dunning_emails"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "invoice_id": "={{ $('Stripe invoice events').item.json.data.object.id }}",
+            "step": "",
+            "email_id": "",
+            "status": "closed"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "invoice_id",
+              "displayName": "invoice_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "step",
+              "displayName": "step",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "email_id",
+              "displayName": "email_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "913c9828-e8ae-411a-af6a-b93ac4ba185e",
+      "name": "Save the closed invoice",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [720, 720]
     },
     {
       "parameters": {
@@ -454,16 +627,47 @@
             {
               "keyName": "status",
               "condition": "eq",
-              "keyValue": "open"
+              "keyValue": "scheduled"
             }
           ]
-        }
+        },
+        "returnAll": true
       },
-      "id": "707d2105-c9c2-4326-af20-be988c9339b6",
-      "name": "Find open sequence",
+      "id": "8524bf80-56c0-47e5-aaec-af6ea59869e0",
+      "name": "Find scheduled emails",
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1.1,
-      "position": [720, 540]
+      "position": [960, 720]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "5ce980ec-e4d7-4665-a02d-f3249dcae204",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "scheduled",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a8e2153d-4bd5-455d-ae7a-253ff204f3be",
+      "name": "Only scheduled emails",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.4,
+      "position": [1200, 720]
     },
     {
       "parameters": {
@@ -472,35 +676,112 @@
         "emailId": {
           "__rl": true,
           "mode": "id",
-          "value": "={{ $('Find open sequence').item.json.reminder_email_id }}"
+          "value": "={{ $json.email_id }}"
         }
       },
-      "id": "2213385b-e611-4191-ac68-c861b2573618",
-      "name": "Cancel reminder",
+      "id": "4ab6021b-b58d-4916-a891-2100ca6774eb",
+      "name": "Cancel scheduled email",
       "type": "n8n-nodes-resend.resend",
       "typeVersion": 2.1,
-      "position": [960, 540],
+      "position": [1440, 720],
       "onError": "continueRegularOutput",
+      "retryOnFail": false
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "6bab41fa-288c-4b0c-a5fe-fb8c6bddef15",
+              "leftValue": "={{ !$json.error }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "0916ba17-15cb-41a0-aebc-2dac2d2d3730",
+      "name": "Canceled?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [1680, 720]
+    },
+    {
+      "parameters": {
+        "resource": "email",
+        "operation": "retrieve",
+        "emailId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Only scheduled emails').item.json.email_id }}"
+        }
+      },
+      "id": "72c98e7f-9df4-462e-af5e-9f266c7bf72e",
+      "name": "Look up the email",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [1920, 920],
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 1000
     },
     {
       "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "ad2c979f-c639-47ae-a9d3-026488c0b1a7",
+              "leftValue": "={{ $json.last_event }}",
+              "rightValue": "scheduled",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "8f961bd8-0399-4be6-acfe-04f73d7da473",
+      "name": "Still scheduled?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [2160, 920]
+    },
+    {
+      "parameters": {
         "resource": "email",
         "operation": "cancel",
         "emailId": {
           "__rl": true,
           "mode": "id",
-          "value": "={{ $('Find open sequence').item.json.final_email_id }}"
+          "value": "={{ $('Only scheduled emails').item.json.email_id }}"
         }
       },
-      "id": "b4204b58-9fc9-4952-ac65-72824f06eb52",
-      "name": "Cancel final notice",
+      "id": "a8616f90-3321-421c-a35f-6e6a420a780d",
+      "name": "Cancel again",
       "type": "n8n-nodes-resend.resend",
       "typeVersion": 2.1,
-      "position": [1200, 540],
-      "onError": "continueRegularOutput",
+      "position": [2400, 980],
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 1000
@@ -516,16 +797,16 @@
         "filters": {
           "conditions": [
             {
-              "keyName": "invoice_id",
+              "keyName": "email_id",
               "condition": "eq",
-              "keyValue": "={{ $('Find open sequence').item.json.invoice_id }}"
+              "keyValue": "={{ $('Only scheduled emails').item.json.email_id }}"
             }
           ]
         },
         "columns": {
           "mappingMode": "defineBelow",
           "value": {
-            "status": "={{ $('Stripe invoice events').item.json.type === 'invoice.paid' ? 'recovered' : 'closed' }}"
+            "status": "={{ $json.last_event && !['scheduled', 'canceled'].includes($json.last_event) ? 'sent' : 'canceled' }}"
           },
           "matchingColumns": [],
           "schema": [
@@ -545,11 +826,11 @@
         },
         "options": {}
       },
-      "id": "00281aaf-37cb-4221-a4cf-0e95958e4767",
-      "name": "Close sequence",
+      "id": "5e413ba9-e3d2-449e-aba2-b4e680de2f59",
+      "name": "Update email status",
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1.1,
-      "position": [1440, 540]
+      "position": [2640, 720]
     },
     {
       "parameters": {
@@ -562,7 +843,7 @@
           },
           "conditions": [
             {
-              "id": "0b7e5525-a0e2-4be0-aa02-765a6792cb3a",
+              "id": "6dc6a08e-12ab-46cb-aeff-db10ac5cbbda",
               "leftValue": "={{ $('Stripe invoice events').item.json.type }}",
               "rightValue": "invoice.paid",
               "operator": {
@@ -579,7 +860,37 @@
       "name": "Was it paid?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.4,
-      "position": [1680, 540]
+      "position": [960, 1400]
+    },
+    {
+      "parameters": {
+        "operation": "rowExists",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "dunning_emails"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "invoice_id",
+              "condition": "eq",
+              "keyValue": "={{ $('Stripe invoice events').item.json.data.object.id }}"
+            },
+            {
+              "keyName": "step",
+              "condition": "eq",
+              "keyValue": "1"
+            }
+          ]
+        }
+      },
+      "id": "9d49d50f-f0d7-4dd3-ae8f-9645938ad02d",
+      "name": "Got the failed payment notice?",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [1200, 1400]
     },
     {
       "parameters": {
@@ -608,7 +919,7 @@
       "name": "Send payment received",
       "type": "n8n-nodes-resend.resend",
       "typeVersion": 2.1,
-      "position": [1920, 540],
+      "position": [1440, 1400],
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 1000
@@ -648,7 +959,7 @@
         ],
         [
           {
-            "node": "Find open sequence",
+            "node": "Save the closed invoice",
             "type": "main",
             "index": 0
           }
@@ -659,7 +970,25 @@
       "main": [
         [
           {
+            "node": "Delays within 30 days?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delays within 30 days?": {
+      "main": [
+        [
+          {
             "node": "No sequence yet for this invoice",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Stop: delay too long",
             "type": "main",
             "index": 0
           }
@@ -703,6 +1032,28 @@
       "main": [
         [
           {
+            "node": "List the emails",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List the emails": {
+      "main": [
+        [
+          {
+            "node": "Split emails",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split emails": {
+      "main": [
+        [
+          {
             "node": "Save email IDs",
             "type": "main",
             "index": 0
@@ -710,42 +1061,36 @@
         ]
       ]
     },
-    "Find open sequence": {
+    "Save email IDs": {
       "main": [
         [
           {
-            "node": "Cancel reminder",
+            "node": "Invoice closed meanwhile?",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Cancel reminder": {
+    "Invoice closed meanwhile?": {
       "main": [
         [
           {
-            "node": "Cancel final notice",
+            "node": "Only scheduled emails",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Cancel final notice": {
+    "Save the closed invoice": {
       "main": [
         [
           {
-            "node": "Close sequence",
+            "node": "Find scheduled emails",
             "type": "main",
             "index": 0
-          }
-        ]
-      ]
-    },
-    "Close sequence": {
-      "main": [
-        [
+          },
           {
             "node": "Was it paid?",
             "type": "main",
@@ -754,7 +1099,109 @@
         ]
       ]
     },
+    "Find scheduled emails": {
+      "main": [
+        [
+          {
+            "node": "Only scheduled emails",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Only scheduled emails": {
+      "main": [
+        [
+          {
+            "node": "Cancel scheduled email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cancel scheduled email": {
+      "main": [
+        [
+          {
+            "node": "Canceled?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Canceled?": {
+      "main": [
+        [
+          {
+            "node": "Update email status",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Look up the email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Look up the email": {
+      "main": [
+        [
+          {
+            "node": "Still scheduled?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Still scheduled?": {
+      "main": [
+        [
+          {
+            "node": "Cancel again",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Update email status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cancel again": {
+      "main": [
+        [
+          {
+            "node": "Update email status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
     "Was it paid?": {
+      "main": [
+        [
+          {
+            "node": "Got the failed payment notice?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Got the failed payment notice?": {
       "main": [
         [
           {

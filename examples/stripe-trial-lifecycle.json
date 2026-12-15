@@ -3,8 +3,8 @@
   "nodes": [
     {
       "parameters": {
-        "content": "## Turn Stripe trials into paying customers with Resend\n\nStripe knows when a trial starts, ends or converts. This workflow sends that to Resend: it keeps each trial user as a Resend contact, moves them between Segments, and emails them when the trial is about to end, converts or expires. It's for SaaS teams that run free trials on Stripe subscriptions.\n\n### How it works\n1. **Subscription events** receives subscription events. Updates that aren't a trial starting, ending, converting or expiring are skipped.\n2. The customer's email comes from Stripe. The Resend contact is created or updated with the `plan`, `subscription_status` and `trial_ends_at` properties.\n3. The contact moves from the Trialing Segment to Customers, or to an optional Canceled Segment.\n4. Three days before the trial ends, the customer gets a reminder. Converted customers get a thank-you, and expired trials get a short email asking why, with replies going to the founder.\n\nYou can send Broadcasts to these Segments, such as tips for trial users or product news for customers.\n\n### Setup\n1. Install the Resend community node (`n8n-nodes-resend`, tested with 3.7.0).\n2. In Resend, create the Segments and the text Contact Properties `plan`, `subscription_status` and `trial_ends_at`.\n3. Add your **Stripe** and **Resend** credentials.\n4. Fill in **Settings**, including the Segment IDs and the timezone for dates in emails. The sender's domain must be verified in Resend.\n5. Activate the workflow and start a trial with a test customer in Stripe's test mode.\n\n### Customization\nEdit the copy in the three email nodes. Add steps to the **Route by stage** outputs, such as a Slack message when a trial converts.",
-        "height": 862,
+        "content": "## Turn Stripe trials into paying customers with Resend\n\nStripe knows when a trial starts, ends or converts. This workflow sends that to Resend: it keeps each trial user as a Resend contact, moves them between Segments, and emails them when the trial is about to end, converts or expires. It's for SaaS teams that run free trials on Stripe subscriptions.\n\n### How it works\n1. **Subscription events** receives subscription events. Updates that aren't a trial starting, ending, converting or expiring are skipped.\n2. The customer's email comes from Stripe. The Resend contact is created or updated with the `plan`, `subscription_status` and `trial_ends_at` properties.\n3. The contact moves from the Trialing Segment to Customers, or to an optional Canceled Segment. A new trial moves them back to Trialing.\n4. Three days before the trial ends, the customer gets a reminder. Converted customers get a thank-you, and expired trials get a short email asking why, with replies going to the founder.\n\nYou can send Broadcasts to these Segments, such as tips for trial users or product news for customers.\n\n### Setup\n1. Install the Resend community node (`n8n-nodes-resend`, tested with 3.7.0).\n2. In Resend, create the Segments and the text Contact Properties `plan`, `subscription_status` and `trial_ends_at`.\n3. Add your **Stripe** and **Resend** credentials.\n4. Fill in **Settings**, including the Segment IDs and the timezone for dates in emails. The sender's domain must be verified in Resend.\n5. Activate the workflow and start a trial with a test customer in Stripe's test mode.\n\n### Customization\nEdit the copy in the three email nodes. Add steps to the **Route by stage** outputs, such as a Slack message when a trial converts.",
+        "height": 883,
         "width": 480
       },
       "id": "1b0f9377-0c37-4a9e-a916-66924d2b214d",
@@ -41,7 +41,7 @@
     },
     {
       "parameters": {
-        "content": "## Move between Segments and send\nEach stage moves the contact to the right Segment. Idempotency keys stop Stripe's retried events from sending an email twice.",
+        "content": "## Move between Segments and send\nEach stage moves the contact into its Segment and out of the others. Idempotency keys stop Stripe's retried events from sending an email twice.",
         "height": 952,
         "width": 912,
         "color": 7
@@ -186,7 +186,7 @@
           },
           "conditions": [
             {
-              "id": "d5c58267-aa00-4587-a803-ff1a0c1bcaaf",
+              "id": "0710765e-b945-4b4d-a5eb-f17012d7ad86",
               "leftValue": "={{ $json.stage }}",
               "rightValue": "ignore",
               "operator": {
@@ -227,7 +227,7 @@
           },
           "conditions": [
             {
-              "id": "ad987f64-75a0-451e-ae8a-49d17a2c1790",
+              "id": "dcd0e2ec-2eb9-40f6-ad93-3348f145f843",
               "leftValue": "={{ $json.email }}",
               "rightValue": "",
               "operator": {
@@ -276,7 +276,7 @@
           },
           "conditions": [
             {
-              "id": "2f1bbf21-ecc0-4479-aef2-3b8df4ac4ae1",
+              "id": "fac51815-444a-48d8-a068-a7bf1a8c5e90",
               "leftValue": "={{ $json.id }}",
               "rightValue": "",
               "operator": {
@@ -388,7 +388,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "1dee39f0-c865-4865-af7c-ef36ecb3ba55",
+                    "id": "e2eaba6a-ac50-499e-a055-a1f4c8ba2700",
                     "leftValue": "={{ $('Work out the stage').item.json.stage }}",
                     "rightValue": "trial_started",
                     "operator": {
@@ -412,7 +412,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "4f86c20d-590a-4d82-a179-19efb76b0aa3",
+                    "id": "e216ce38-f611-4b55-a66b-fe7f862d3e96",
                     "leftValue": "={{ $('Work out the stage').item.json.stage }}",
                     "rightValue": "trial_ending",
                     "operator": {
@@ -436,7 +436,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "d9675b1d-3164-4db6-a249-0558b493435d",
+                    "id": "787ccbec-4b93-4e2c-a600-f717ca23c2a1",
                     "leftValue": "={{ $('Work out the stage').item.json.stage }}",
                     "rightValue": "converted",
                     "operator": {
@@ -460,7 +460,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "b6d083e2-ea63-4da0-aa3f-9fe72784cc66",
+                    "id": "26a32343-d08b-4ea5-a122-cf58baf8019a",
                     "leftValue": "={{ $('Work out the stage').item.json.stage }}",
                     "rightValue": "trial_expired",
                     "operator": {
@@ -487,6 +487,52 @@
     {
       "parameters": {
         "resource": "contacts",
+        "operation": "removeFromSegment",
+        "contactIdRemoveSegment": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Route by stage').item.json.id }}"
+        },
+        "segmentIdRemove": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Settings').item.json.customersSegmentId }}"
+        }
+      },
+      "id": "5f9149bf-c9d1-4f5a-aa18-e8a1eead23d7",
+      "name": "Remove from Customers",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [2440, 0],
+      "onError": "continueRegularOutput",
+      "retryOnFail": false
+    },
+    {
+      "parameters": {
+        "resource": "contacts",
+        "operation": "removeFromSegment",
+        "contactIdRemoveSegment": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Route by stage').item.json.id }}"
+        },
+        "segmentIdRemove": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Settings').item.json.canceledSegmentId }}"
+        }
+      },
+      "id": "90292ca3-f055-4205-ab71-09202cbcf7a9",
+      "name": "Remove from Canceled",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [2680, 0],
+      "onError": "continueRegularOutput",
+      "retryOnFail": false
+    },
+    {
+      "parameters": {
+        "resource": "contacts",
         "operation": "addToSegment",
         "contactIdAddSegment": {
           "__rl": true,
@@ -503,7 +549,7 @@
       "name": "Add to Trialing",
       "type": "n8n-nodes-resend.resend",
       "typeVersion": 2.1,
-      "position": [2440, 0],
+      "position": [2920, 0],
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 1000
@@ -566,6 +612,29 @@
     {
       "parameters": {
         "resource": "contacts",
+        "operation": "removeFromSegment",
+        "contactIdRemoveSegment": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Route by stage').item.json.id }}"
+        },
+        "segmentIdRemove": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Settings').item.json.canceledSegmentId }}"
+        }
+      },
+      "id": "da13f1c1-71b1-44de-aa06-c817544aa1a7",
+      "name": "Remove from Canceled after converting",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [2680, 400],
+      "onError": "continueRegularOutput",
+      "retryOnFail": false
+    },
+    {
+      "parameters": {
+        "resource": "contacts",
         "operation": "addToSegment",
         "contactIdAddSegment": {
           "__rl": true,
@@ -582,7 +651,7 @@
       "name": "Add to Customers",
       "type": "n8n-nodes-resend.resend",
       "typeVersion": 2.1,
-      "position": [2680, 400],
+      "position": [2920, 400],
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 1000
@@ -614,7 +683,7 @@
       "name": "Send thank-you",
       "type": "n8n-nodes-resend.resend",
       "typeVersion": 2.1,
-      "position": [2920, 400],
+      "position": [3160, 400],
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 1000
@@ -653,7 +722,7 @@
           },
           "conditions": [
             {
-              "id": "e61562d2-e3ac-4552-a29e-517670429e7e",
+              "id": "34af18d0-e6c3-4193-ae59-5e6d27fb4a8c",
               "leftValue": "={{ $('Settings').item.json.canceledSegmentId }}",
               "rightValue": "",
               "operator": {
@@ -852,7 +921,7 @@
       "main": [
         [
           {
-            "node": "Add to Trialing",
+            "node": "Remove from Customers",
             "type": "main",
             "index": 0
           }
@@ -880,7 +949,40 @@
         ]
       ]
     },
+    "Remove from Customers": {
+      "main": [
+        [
+          {
+            "node": "Remove from Canceled",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Remove from Canceled": {
+      "main": [
+        [
+          {
+            "node": "Add to Trialing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
     "Remove from Trialing": {
+      "main": [
+        [
+          {
+            "node": "Remove from Canceled after converting",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Remove from Canceled after converting": {
       "main": [
         [
           {

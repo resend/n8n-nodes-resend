@@ -41,9 +41,9 @@
     },
     {
       "parameters": {
-        "content": "## Cancel reminders\nFor a reschedule, this looks up the old booking's `rescheduleUid`. A cancel fails if the reminder already went out, and the workflow carries on.",
-        "height": 312,
-        "width": 912,
+        "content": "## Cancel reminders\nA reschedule uses the old booking's `rescheduleUid`. When a cancel fails, Resend is asked for the email's status: a reminder that went out is marked `sent`, one still scheduled is canceled again.",
+        "height": 512,
+        "width": 1872,
         "color": 7
       },
       "id": "d634201c-5cf9-42a1-abf7-93a44e8a498b",
@@ -63,7 +63,7 @@
       "name": "Sticky Note4",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
-      "position": [740, 630]
+      "position": [740, 870]
     },
     {
       "parameters": {
@@ -153,7 +153,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "787744c8-0c85-48a2-a529-8315e8a63f33",
+                    "id": "35a2127d-4b33-4293-a9d0-92aac693da2a",
                     "leftValue": "={{ $json.triggerEvent }}",
                     "rightValue": "BOOKING_CREATED",
                     "operator": {
@@ -177,7 +177,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "5432096f-2e54-422c-a8b5-cf50ac2eaee4",
+                    "id": "1ac3dc6c-7b53-4f29-a10b-5522f5420b45",
                     "leftValue": "={{ $json.triggerEvent }}",
                     "rightValue": "BOOKING_RESCHEDULED",
                     "operator": {
@@ -201,7 +201,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "58eb9d63-5909-4d1d-a343-2701b9c9c975",
+                    "id": "94a7f45d-b462-4a42-a028-f46625cec173",
                     "leftValue": "={{ $json.triggerEvent }}",
                     "rightValue": "BOOKING_CANCELLED",
                     "operator": {
@@ -225,7 +225,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "7f0d54c9-a2ed-4f71-a8b1-d94b8d1be9de",
+                    "id": "ce586fea-d527-4d57-a6ef-fe6646b9cdc7",
                     "leftValue": "={{ $json.triggerEvent }}",
                     "rightValue": "MEETING_ENDED",
                     "operator": {
@@ -404,7 +404,7 @@
           },
           "conditions": [
             {
-              "id": "ec848406-a39f-4b49-a8cb-6a1eb42f6d36",
+              "id": "1f0f7b11-e05c-4089-a1aa-21464849d4aa",
               "leftValue": "={{ $json.triggerEvent !== 'BOOKING_RESCHEDULED' || !!$json.rescheduleUid }}",
               "rightValue": "",
               "operator": {
@@ -475,6 +475,105 @@
     },
     {
       "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "63050533-521a-4039-a332-ed7dee08ce91",
+              "leftValue": "={{ !$json.error }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "35c10aab-aa07-4cd0-ad18-2917a6bc6d97",
+      "name": "Canceled?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [1500, 440]
+    },
+    {
+      "parameters": {
+        "resource": "email",
+        "operation": "retrieve",
+        "emailId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Find scheduled reminders').item.json.email_id }}"
+        }
+      },
+      "id": "d60ece10-151a-443b-ab3a-1c8d1cfeaac5",
+      "name": "Look up the reminder",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [1740, 600],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "ce34cbb8-e0c8-420b-a299-46f128695ca1",
+              "leftValue": "={{ $json.last_event }}",
+              "rightValue": "scheduled",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "e2493667-1051-4f16-ad4d-ac8bf1de195d",
+      "name": "Still scheduled?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [1980, 600]
+    },
+    {
+      "parameters": {
+        "resource": "email",
+        "operation": "cancel",
+        "emailId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Find scheduled reminders').item.json.email_id }}"
+        }
+      },
+      "id": "a4ad22d0-e51f-4670-ae0c-60cefb8ea215",
+      "name": "Cancel again",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [2220, 640],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
         "operation": "update",
         "dataTableId": {
           "__rl": true,
@@ -493,7 +592,7 @@
         "columns": {
           "mappingMode": "defineBelow",
           "value": {
-            "status": "canceled"
+            "status": "={{ $json.last_event && !['scheduled', 'canceled'].includes($json.last_event) ? 'sent' : 'canceled' }}"
           },
           "matchingColumns": [],
           "schema": [
@@ -513,11 +612,11 @@
         },
         "options": {}
       },
-      "id": "72d955ca-b652-498d-ae80-345b2ebe0701",
-      "name": "Mark reminder canceled",
+      "id": "55e8fb0c-738e-49f3-adfa-4d3d05616a21",
+      "name": "Update reminder status",
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1.1,
-      "position": [1500, 440]
+      "position": [2460, 440]
     },
     {
       "parameters": {
@@ -528,7 +627,7 @@
       "name": "One item per attendee",
       "type": "n8n-nodes-base.splitOut",
       "typeVersion": 1.1,
-      "position": [780, 780]
+      "position": [780, 1020]
     },
     {
       "parameters": {
@@ -541,7 +640,7 @@
           },
           "conditions": [
             {
-              "id": "4e0812f6-0e57-4c6b-a432-a113cc7b5c08",
+              "id": "65355f5d-ce82-4260-a39a-e24429fd9054",
               "leftValue": "={{ !!$json.email }}",
               "rightValue": "",
               "operator": {
@@ -559,7 +658,7 @@
       "name": "Attendees with an email",
       "type": "n8n-nodes-base.filter",
       "typeVersion": 2.4,
-      "position": [1020, 780]
+      "position": [1020, 1020]
     },
     {
       "parameters": {
@@ -584,7 +683,7 @@
       "name": "Send follow-up",
       "type": "n8n-nodes-resend.resend",
       "typeVersion": 2.1,
-      "position": [1260, 780],
+      "position": [1260, 1020],
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 1000
@@ -709,7 +808,65 @@
       "main": [
         [
           {
-            "node": "Mark reminder canceled",
+            "node": "Canceled?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Canceled?": {
+      "main": [
+        [
+          {
+            "node": "Update reminder status",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Look up the reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Look up the reminder": {
+      "main": [
+        [
+          {
+            "node": "Still scheduled?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Still scheduled?": {
+      "main": [
+        [
+          {
+            "node": "Cancel again",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Update reminder status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cancel again": {
+      "main": [
+        [
+          {
+            "node": "Update reminder status",
             "type": "main",
             "index": 0
           }

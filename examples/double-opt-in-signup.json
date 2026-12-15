@@ -3,8 +3,8 @@
   "nodes": [
     {
       "parameters": {
-        "content": "## Collect newsletter signups with double opt-in\n\nA double opt-in list only holds people who confirmed their address. That keeps typos and signups made with someone else's address off your list. This workflow runs the whole flow with n8n forms and Resend, with no database.\n\n### How it works\n1. **Signup form** collects a first name and email. A new contact is created in Resend as unsubscribed. An existing contact stays as it is until they confirm, and someone already on the list gets no email.\n2. Resend sends a confirmation email and schedules one reminder. Each link carries an HMAC signature of the email address and the reminder ID.\n3. The link opens **Confirm page**, a one-button form. Opening the page changes nothing, so email security scanners that open links can't confirm on someone's behalf.\n4. On confirm, the signature is checked. The contact is subscribed and added to your Segment and optional Topic, the reminder is canceled and a welcome email goes out. A changed link gets an error page.\n\nThe reminder's ID travels in the link, so nothing needs to be stored.\n\n### Setup\n1. Install the Resend community node (`n8n-nodes-resend`, tested with 3.7.0).\n2. Add your **Resend** credential to the Resend nodes.\n3. Create a Segment in Resend, and a Topic if you use them.\n4. Fill in **Settings**. `confirmUrl` is the production URL of **Confirm page**. Replace `signingSecret` with a long random string before you activate, and keep it private.\n5. Activate the workflow, open the production URL of **Signup form** and sign up with your own address.",
-        "height": 844,
+        "content": "## Collect newsletter signups with double opt-in\n\nA double opt-in list only holds people who confirmed their address. That keeps typos and signups made with someone else's address off your list. This workflow runs the whole flow with n8n forms and Resend, with no database.\n\n### How it works\n1. **Signup form** collects a first name and email. A new contact is created in Resend as unsubscribed. An existing contact stays as it is until they confirm, and someone already on the list gets no email.\n2. Resend sends a confirmation email and schedules one reminder. Each link carries an HMAC signature of the email address and the reminder ID.\n3. The link opens **Confirm page**, a one-button form. Opening the page changes nothing, so email security scanners that open links can't confirm on someone's behalf.\n4. On confirm, the signature is checked. The contact is subscribed and added to your Segment and optional Topic, the reminder is canceled and a welcome email goes out. A changed link gets an error page.\n\nThe reminder's ID travels in the link, so nothing needs to be stored.\n\n### Setup\n1. Install the Resend community node (`n8n-nodes-resend`, tested with 3.7.0).\n2. Add your **Resend** credential to the Resend nodes.\n3. Create a Segment in Resend, and a Topic if you use them.\n4. Fill in **Settings**. `confirmUrl` is the production URL of **Confirm page**. Replace `signingSecret` with a random string of at least 32 characters, and keep it private. The workflow stops until you do.\n5. Activate the workflow, open the production URL of **Signup form** and sign up with your own address.",
+        "height": 862,
         "width": 480
       },
       "id": "ac9c1231-4f09-4771-aa0c-cf353c9cf5fa",
@@ -15,8 +15,8 @@
     },
     {
       "parameters": {
-        "content": "## Start\nOne Settings node for both forms. The switch sends signups and confirmations their own way.",
-        "height": 672,
+        "content": "## Start\nOne Settings node for both forms. The switch sends signups and confirmations their own way, and stops while signingSecret is the template's value.",
+        "height": 712,
         "width": 672,
         "color": 7
       },
@@ -54,7 +54,7 @@
     },
     {
       "parameters": {
-        "content": "### Replace signingSecret\nThe value in this template is public. Anyone who knows it can make valid confirmation links. Set your own long random string before you activate.",
+        "content": "### Replace signingSecret\nThe value in this template is public. Anyone who knows it can make valid confirmation links. Set your own random string of at least 32 characters. Until then, the workflow stops with an error.",
         "height": 300,
         "width": 240,
         "color": 3
@@ -202,7 +202,32 @@
                 },
                 "conditions": [
                   {
-                    "id": "773198e4-516d-4c6e-a22e-568c612252c6",
+                    "id": "806abda4-975b-44b4-abcb-a3d3d7ce8707",
+                    "leftValue": "={{ $('Settings').item.json.signingSecret === 'replace-with-a-long-random-string' || String($('Settings').item.json.signingSecret ?? '').length < 32 }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "No signing secret"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "2176f83a-608e-45fa-a871-f57a8f8dab2c",
                     "leftValue": "={{ $('Signup form').isExecuted }}",
                     "rightValue": "",
                     "operator": {
@@ -227,7 +252,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "14f964b9-3429-46e9-a586-c3c7f5977360",
+                    "id": "a2953add-d59e-441c-aa0f-82c3ddbdb7f1",
                     "leftValue": "={{ $('Confirm page').isExecuted }}",
                     "rightValue": "",
                     "operator": {
@@ -307,7 +332,7 @@
           },
           "conditions": [
             {
-              "id": "50ab7626-8629-4643-ad13-e23657cc3604",
+              "id": "e87a2402-f988-4906-a5c4-34b973e96e13",
               "leftValue": "={{ $json.id }}",
               "rightValue": "",
               "operator": {
@@ -359,7 +384,7 @@
           },
           "conditions": [
             {
-              "id": "30163f26-207e-4a19-a7e4-b2448108ac77",
+              "id": "f61671a4-688f-4e74-a3b4-4ece8fec1041",
               "leftValue": "={{ $('Find contact').item.json.unsubscribed }}",
               "rightValue": "",
               "operator": {
@@ -369,7 +394,7 @@
               }
             },
             {
-              "id": "d6efe4e3-c498-4973-a31e-406a1c3dfe70",
+              "id": "1eb7c847-c1d5-48ce-a88e-dcaf1424f899",
               "leftValue": "={{ $(\"Get the contact's Segments\").all().some((s) => s.json.id === $('Settings').item.json.segmentId) }}",
               "rightValue": "",
               "operator": {
@@ -430,6 +455,7 @@
         "subject": "=Reminder: confirm your subscription to {{ $('Settings').item.json.companyName }}",
         "html": "=<div style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;\">\n<p style=\"margin:0 0 16px;font-size:16px;line-height:24px;color:#1f2937;\">Hi{{ $('Clean up signup').item.json.firstName ? ' ' + $('Clean up signup').item.json.firstName : '' }},</p>\n<p style=\"margin:0 0 16px;font-size:16px;line-height:24px;color:#1f2937;\">You signed up for the {{ $('Settings').item.json.companyName }} newsletter but haven't confirmed your email yet. Confirm it to start getting our emails:</p>\n<p style=\"margin:24px 0;\"><a href=\"{{ $('Settings').item.json.confirmUrl }}?email={{ encodeURIComponent($('Clean up signup').item.json.email) }}&token={{ $('Sign the reminder link').item.json.reminderToken }}\" style=\"display:inline-block;background:#111827;color:#ffffff;text-decoration:none;font-size:15px;font-weight:600;padding:12px 20px;border-radius:6px;\">Confirm subscription</a></p>\n\n<p style=\"margin:32px 0 0;font-size:13px;line-height:20px;color:#6b7280;\">You got this email because someone entered this address on the {{ $('Settings').item.json.companyName }} signup form. If that wasn't you, ignore it and we won't add you to the list.</p>\n</div>",
         "additionalOptions": {
+          "idempotencyKey": "=double-opt-in-reminder-{{ $execution.id }}",
           "scheduledAt": "={{ $now.plus({ days: $('Settings').item.json.reminderAfterDays }).toISO() }}",
           "tags": {
             "tags": [
@@ -471,6 +497,7 @@
         "subject": "=Confirm your subscription to {{ $('Settings').item.json.companyName }}",
         "html": "=<div style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;\">\n<p style=\"margin:0 0 16px;font-size:16px;line-height:24px;color:#1f2937;\">Hi{{ $('Clean up signup').item.json.firstName ? ' ' + $('Clean up signup').item.json.firstName : '' }},</p>\n<p style=\"margin:0 0 16px;font-size:16px;line-height:24px;color:#1f2937;\">Thanks for signing up for the {{ $('Settings').item.json.companyName }} newsletter. Confirm your email to start getting it:</p>\n<p style=\"margin:24px 0;\"><a href=\"{{ $('Settings').item.json.confirmUrl }}?email={{ encodeURIComponent($('Clean up signup').item.json.email) }}&token={{ $('Sign the confirmation link').item.json.token }}&r={{ $('Schedule reminder').item.json.id }}\" style=\"display:inline-block;background:#111827;color:#ffffff;text-decoration:none;font-size:15px;font-weight:600;padding:12px 20px;border-radius:6px;\">Confirm subscription</a></p>\n\n<p style=\"margin:32px 0 0;font-size:13px;line-height:20px;color:#6b7280;\">You got this email because someone entered this address on the {{ $('Settings').item.json.companyName }} signup form. If that wasn't you, ignore it and we won't add you to the list.</p>\n</div>",
         "additionalOptions": {
+          "idempotencyKey": "=double-opt-in-confirmation-{{ $execution.id }}",
           "tags": {
             "tags": [
               {
@@ -515,7 +542,7 @@
           },
           "conditions": [
             {
-              "id": "a32f905e-5e92-40d3-af83-7b8b90dc9a71",
+              "id": "1e30f173-f6c3-4856-a0aa-c6382849ea3c",
               "leftValue": "={{ $('Confirm page').item.json.email }}",
               "rightValue": "",
               "operator": {
@@ -525,7 +552,7 @@
               }
             },
             {
-              "id": "9a66a4c6-5766-4dd9-aebf-9c1d0bd27f14",
+              "id": "654b4432-f52a-46f7-af07-e28ce4813fd0",
               "leftValue": "={{ $('Confirm page').item.json.token }}",
               "rightValue": "={{ $json.expectedToken }}",
               "operator": {
@@ -595,7 +622,7 @@
           },
           "conditions": [
             {
-              "id": "1d8d0516-9bdb-4ea2-a07b-8538a2da7204",
+              "id": "7ce97a9b-4393-4224-a940-ce9bc02568f9",
               "leftValue": "={{ $('Find contact to confirm').item.json.unsubscribed }}",
               "rightValue": "",
               "operator": {
@@ -605,7 +632,7 @@
               }
             },
             {
-              "id": "115865fc-2464-4b7d-a9ab-939c02dfcfb7",
+              "id": "bdaa2877-cd66-48ec-aadc-34af5d71fe79",
               "leftValue": "={{ $('Get the Segments to confirm').all().some((s) => s.json.id === $('Settings').item.json.segmentId) }}",
               "rightValue": "",
               "operator": {
@@ -680,7 +707,7 @@
           },
           "conditions": [
             {
-              "id": "eba6ae90-706c-4ab0-ad31-840501542016",
+              "id": "e77c86a0-8a75-4014-aba1-3a6fa39c641f",
               "leftValue": "={{ $('Settings').item.json.topicId }}",
               "rightValue": "",
               "operator": {
@@ -738,7 +765,7 @@
           },
           "conditions": [
             {
-              "id": "b416baa2-1b25-4ffc-a26b-a79aaa9e6827",
+              "id": "2d4303bd-f13a-42be-a0e7-b33d7e96bbbc",
               "leftValue": "={{ $('Confirm page').item.json.r }}",
               "rightValue": "",
               "operator": {
@@ -802,6 +829,16 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "errorMessage": "Set signingSecret in Settings to your own random string of at least 32 characters."
+      },
+      "id": "0f2de32b-65f5-42ef-a1f9-1c5b3225424a",
+      "name": "Stop until signingSecret is set",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [480, 560]
     },
     {
       "parameters": {
@@ -892,6 +929,13 @@
     },
     "Signup or confirmation?": {
       "main": [
+        [
+          {
+            "node": "Stop until signingSecret is set",
+            "type": "main",
+            "index": 0
+          }
+        ],
         [
           {
             "node": "Clean up signup",

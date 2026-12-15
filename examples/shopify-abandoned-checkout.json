@@ -3,8 +3,8 @@
   "nodes": [
     {
       "parameters": {
-        "content": "## Recover abandoned Shopify checkouts with Resend\n\nThis workflow schedules three Resend emails for each checkout a shopper leaves after entering their email, with their cart and a link back to checkout. When they complete the checkout or place the order, the emails still pending are canceled. It's for Shopify stores that want to send these emails from their own domain.\n\n### How it works\n1. **Shopify checkout updated** fires while a shopper fills in checkout. Checkouts with an email, a cart and marketing consent go on.\n2. Resend schedules emails 1, 24 and 72 hours after the checkout started. A time that's already past is skipped. The email IDs go into an n8n Data Table, so later updates don't schedule more.\n3. A completed checkout, or **Shopify order created**, cancels the emails that haven't gone out.\n\n### Setup\n1. Install the Resend community node (`n8n-nodes-resend`, tested with 3.7.0).\n2. Create a Data Table named `abandoned_checkouts` with the text columns `checkout_token`, `email`, `step`, `email_id` and `status`.\n3. Add a **Shopify Access Token** credential to both triggers, and a **Resend** credential to the email nodes.\n4. Fill in **Settings**. The sender's domain must be verified in Resend.\n5. Turn off Shopify's own abandoned checkout automation in **Marketing > Automations**, so shoppers don't get both.\n6. Activate the workflow, start a checkout with your own email and wait for the first reminder.\n\n### Consent\nThese are marketing emails. With `requireMarketingConsent` on, only shoppers who ticked the marketing box get them; keep it on for the EU and UK. `unsubscribeUrl` adds an unsubscribe link and a `List-Unsubscribe` header. Turn on `oneClickUnsubscribe` only if that URL unsubscribes on a POST request.",
-        "height": 880,
+        "content": "## Recover abandoned Shopify checkouts with Resend\n\nThis workflow schedules three Resend emails for each checkout a shopper leaves after entering their email, with their cart and a link back to checkout. When they complete the checkout or place the order, the emails still pending are canceled. It's for Shopify stores that want to send these emails from their own domain.\n\n### How it works\n1. **Shopify checkout updated** fires while a shopper fills in checkout. Checkouts with an email, a cart and marketing consent go on.\n2. Resend schedules emails 1, 24 and 72 hours after the checkout started. A time that's already past is skipped. Each email ID goes into an n8n Data Table, so later updates only schedule the steps that are missing.\n3. A completed checkout, or **Shopify order created**, is saved to the same table and cancels the emails that haven't gone out.\n\n### Setup\n1. Install the Resend community node (`n8n-nodes-resend`, tested with 3.7.0).\n2. Create a Data Table named `abandoned_checkouts` with the text columns `checkout_token`, `email`, `step`, `email_id` and `status`.\n3. Add a **Shopify Access Token** credential to both triggers, and a **Resend** credential to the email nodes.\n4. Fill in **Settings**. The sender's domain must be verified in Resend.\n5. Turn off Shopify's own abandoned checkout automation in **Marketing > Automations**, so shoppers don't get both.\n6. Activate the workflow, start a checkout with your own email and wait for the first reminder.\n\n### Consent\nThese are marketing emails. With `requireMarketingConsent` on, only shoppers who ticked the marketing box get them; keep it on for the EU and UK. `unsubscribeUrl` adds an unsubscribe link and a `List-Unsubscribe` header. Turn on `oneClickUnsubscribe` only if that URL unsubscribes on a POST request.",
+        "height": 909,
         "width": 480
       },
       "id": "36f7f5d6-c5ad-4e66-a997-e81030078295",
@@ -28,9 +28,9 @@
     },
     {
       "parameters": {
-        "content": "## Schedule the reminders\nOnce per checkout token. Send times count from the checkout's `created_at`, so two updates at once ask Resend for the same emails, and the idempotency keys stop duplicates.",
+        "content": "## Schedule the reminders\nEach step once per checkout token. Send times count from `created_at`, so the idempotency keys stop duplicates. If the order was saved meanwhile, the new emails are canceled.",
         "height": 332,
-        "width": 1392,
+        "width": 1872,
         "color": 7
       },
       "id": "c6cbfb0c-9dc5-4bbe-a171-b66767318797",
@@ -41,16 +41,16 @@
     },
     {
       "parameters": {
-        "content": "## Cancel on purchase\nMatches the checkout token, or the order's email. A cancel fails for an email that already went out, and the workflow carries on.",
-        "height": 312,
-        "width": 1152,
+        "content": "## Cancel on purchase\nMatches the checkout token, or the order's email. When a cancel fails, Resend is asked for the email's status: an email that went out is marked `sent`, one still scheduled is canceled again.",
+        "height": 572,
+        "width": 2352,
         "color": 7
       },
       "id": "62177344-d5b8-4afc-a36c-0ff61ce3b5b7",
       "name": "Sticky Note3",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
-      "position": [920, 350]
+      "position": [680, 350]
     },
     {
       "parameters": {
@@ -159,7 +159,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "87c89c74-fd68-4cb1-a9ad-deba07cecfeb",
+                    "id": "50836c2c-1bc2-490c-a360-7f287579a256",
                     "leftValue": "={{ $json.order_number === undefined && !!$json.completed_at }}",
                     "rightValue": "",
                     "operator": {
@@ -184,7 +184,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "e0e0cda7-ec34-418e-a334-dc1b64c30b64",
+                    "id": "9bef3076-1a87-4d87-a3b0-2e49595f7ece",
                     "leftValue": "={{ $json.order_number === undefined }}",
                     "rightValue": "",
                     "operator": {
@@ -209,7 +209,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "4cb37842-5e96-4f73-ac5f-476da5cc3d22",
+                    "id": "48a8fbb8-c87e-42a7-a683-fbec9ba08cf3",
                     "leftValue": "={{ $json.order_number !== undefined }}",
                     "rightValue": "",
                     "operator": {
@@ -245,7 +245,7 @@
           },
           "conditions": [
             {
-              "id": "3d16d1e9-69f6-4a3c-a915-c9136f89c224",
+              "id": "816b49a9-13cf-4eed-a235-72880909d11e",
               "leftValue": "={{ !!$json.email }}",
               "rightValue": "",
               "operator": {
@@ -255,7 +255,7 @@
               }
             },
             {
-              "id": "f383e43d-92da-47a3-aa52-73e3c9dba692",
+              "id": "8e6bc0c8-c05c-4693-acb6-d31836098693",
               "leftValue": "={{ !!$json.abandoned_checkout_url }}",
               "rightValue": "",
               "operator": {
@@ -265,7 +265,7 @@
               }
             },
             {
-              "id": "ccecb8da-f3d8-48f2-a522-1bfaca38a645",
+              "id": "a51cad10-b9ea-4e2d-aab9-29028e3c2a64",
               "leftValue": "={{ ($json.line_items || []).length > 0 }}",
               "rightValue": "",
               "operator": {
@@ -275,7 +275,7 @@
               }
             },
             {
-              "id": "7839d3ee-8d02-43af-a421-6d4da7e3f267",
+              "id": "4aba3a04-acbd-4e6e-ac6e-4c9408ed4ec1",
               "leftValue": "={{ DateTime.fromISO($json.created_at || \"\").isValid }}",
               "rightValue": "",
               "operator": {
@@ -285,7 +285,7 @@
               }
             },
             {
-              "id": "60bba0bb-9c47-4ea1-a6ef-b172b82d45b8",
+              "id": "60c2e924-7efd-4476-a007-cec557aaaa91",
               "leftValue": "={{ !$('Settings').item.json.requireMarketingConsent || $json.buyer_accepts_marketing === true }}",
               "rightValue": "",
               "operator": {
@@ -313,18 +313,24 @@
           "mode": "name",
           "value": "abandoned_checkouts"
         },
+        "matchType": "allConditions",
         "filters": {
           "conditions": [
             {
               "keyName": "checkout_token",
               "condition": "eq",
               "keyValue": "={{ $json.token }}"
+            },
+            {
+              "keyName": "status",
+              "condition": "eq",
+              "keyValue": "purchased"
             }
           ]
         }
       },
-      "id": "7ad679c4-5fdf-4c15-ab8b-3bfcf28bc464",
-      "name": "Not scheduled yet",
+      "id": "6a856dd5-5b6c-4cf6-a7c9-12b7ec6451fd",
+      "name": "Not purchased yet",
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1.1,
       "position": [960, 80]
@@ -359,6 +365,36 @@
       "type": "n8n-nodes-base.splitOut",
       "typeVersion": 1.1,
       "position": [1440, 80]
+    },
+    {
+      "parameters": {
+        "operation": "rowNotExists",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "abandoned_checkouts"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "checkout_token",
+              "condition": "eq",
+              "keyValue": "={{ $('Settings').item.json.token }}"
+            },
+            {
+              "keyName": "step",
+              "condition": "eq",
+              "keyValue": "={{ String($json.step) }}"
+            }
+          ]
+        }
+      },
+      "id": "66e2207c-e771-4b6e-a44d-cb4309d9f97c",
+      "name": "Step not scheduled yet",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [1680, 80]
     },
     {
       "parameters": {
@@ -400,7 +436,7 @@
       "name": "Schedule reminder",
       "type": "n8n-nodes-resend.resend",
       "typeVersion": 2.1,
-      "position": [1680, 80],
+      "position": [1920, 80],
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 1000
@@ -417,7 +453,7 @@
           "value": {
             "checkout_token": "={{ $('Settings').item.json.token }}",
             "email": "={{ $('Settings').item.json.email.toLowerCase() }}",
-            "step": "={{ String($('Split reminders').item.json.step) }}",
+            "step": "={{ String($('Step not scheduled yet').item.json.step) }}",
             "email_id": "={{ $json.id }}",
             "status": "scheduled"
           },
@@ -483,7 +519,117 @@
       "name": "Save reminder",
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1.1,
-      "position": [1920, 80]
+      "position": [2160, 80]
+    },
+    {
+      "parameters": {
+        "operation": "rowExists",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "abandoned_checkouts"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "checkout_token",
+              "condition": "eq",
+              "keyValue": "={{ $json.checkout_token }}"
+            },
+            {
+              "keyName": "status",
+              "condition": "eq",
+              "keyValue": "purchased"
+            }
+          ]
+        }
+      },
+      "id": "e9c41d1c-d847-4672-aa42-d55e6971db2a",
+      "name": "Purchased meanwhile?",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [2400, 80]
+    },
+    {
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "abandoned_checkouts"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "checkout_token": "={{ ($json.order_number === undefined ? $json.token : $json.checkout_token) || '' }}",
+            "email": "={{ ($json.email || '').toLowerCase() }}",
+            "step": "",
+            "email_id": "",
+            "status": "purchased"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "checkout_token",
+              "displayName": "checkout_token",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "step",
+              "displayName": "step",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "email_id",
+              "displayName": "email_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "a25fd364-a59b-410f-a643-4b337edf3703",
+      "name": "Save the purchase",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [720, 500]
     },
     {
       "parameters": {
@@ -499,12 +645,12 @@
             {
               "keyName": "checkout_token",
               "condition": "eq",
-              "keyValue": "={{ ($json.order_number === undefined ? $json.token : $json.checkout_token) || 'none' }}"
+              "keyValue": "={{ ($('Settings').item.json.order_number === undefined ? $('Settings').item.json.token : $('Settings').item.json.checkout_token) || 'none' }}"
             },
             {
               "keyName": "email",
               "condition": "eq",
-              "keyValue": "={{ $json.order_number !== undefined && $json.email ? $json.email.toLowerCase() : 'none' }}"
+              "keyValue": "={{ $('Settings').item.json.order_number !== undefined && $('Settings').item.json.email ? $('Settings').item.json.email.toLowerCase() : 'none' }}"
             }
           ]
         },
@@ -527,7 +673,7 @@
           },
           "conditions": [
             {
-              "id": "1cf6d7b6-66e9-4209-a46e-e55ae6cc5d69",
+              "id": "9f87f28f-e9d6-4018-a531-d42f6a2d2d6b",
               "leftValue": "={{ $json.status }}",
               "rightValue": "scheduled",
               "operator": {
@@ -578,6 +724,105 @@
     },
     {
       "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "5351af50-26fc-4421-a1ed-724841095bd5",
+              "leftValue": "={{ !$json.error }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "d8cece75-4477-4dc8-a031-0035370efb84",
+      "name": "Canceled?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [1920, 500]
+    },
+    {
+      "parameters": {
+        "resource": "email",
+        "operation": "retrieve",
+        "emailId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('One per email ID').item.json.email_id }}"
+        }
+      },
+      "id": "484b0f05-c450-4f79-ad0d-1e2f35909b84",
+      "name": "Look up the reminder",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [2160, 700],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "73efcca9-7462-487b-ac39-1ca31a592d24",
+              "leftValue": "={{ $json.last_event }}",
+              "rightValue": "scheduled",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "6c33c092-dabc-4b2c-a31b-4dc93e4e30c5",
+      "name": "Still scheduled?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [2400, 700]
+    },
+    {
+      "parameters": {
+        "resource": "email",
+        "operation": "cancel",
+        "emailId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('One per email ID').item.json.email_id }}"
+        }
+      },
+      "id": "53a52bb6-dde9-4c4e-af5d-883c8467c105",
+      "name": "Cancel again",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [2640, 760],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
         "operation": "update",
         "dataTableId": {
           "__rl": true,
@@ -596,7 +841,7 @@
         "columns": {
           "mappingMode": "defineBelow",
           "value": {
-            "status": "recovered"
+            "status": "={{ $json.last_event && !['scheduled', 'canceled'].includes($json.last_event) ? 'sent' : 'recovered' }}"
           },
           "matchingColumns": [],
           "schema": [
@@ -616,11 +861,11 @@
         },
         "options": {}
       },
-      "id": "45a64588-5953-4354-afdf-d97ac73f5073",
-      "name": "Mark as recovered",
+      "id": "859e3105-0c66-4a51-ac51-99d80c61e005",
+      "name": "Update reminder status",
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1.1,
-      "position": [1920, 500]
+      "position": [2880, 500]
     }
   ],
   "connections": {
@@ -661,7 +906,7 @@
       "main": [
         [
           {
-            "node": "Find reminders to cancel",
+            "node": "Save the purchase",
             "type": "main",
             "index": 0
           }
@@ -675,7 +920,7 @@
         ],
         [
           {
-            "node": "Find reminders to cancel",
+            "node": "Save the purchase",
             "type": "main",
             "index": 0
           }
@@ -686,14 +931,14 @@
       "main": [
         [
           {
-            "node": "Not scheduled yet",
+            "node": "Not purchased yet",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Not scheduled yet": {
+    "Not purchased yet": {
       "main": [
         [
           {
@@ -719,6 +964,17 @@
       "main": [
         [
           {
+            "node": "Step not scheduled yet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Step not scheduled yet": {
+      "main": [
+        [
+          {
             "node": "Schedule reminder",
             "type": "main",
             "index": 0
@@ -731,6 +987,39 @@
         [
           {
             "node": "Save reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save reminder": {
+      "main": [
+        [
+          {
+            "node": "Purchased meanwhile?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Purchased meanwhile?": {
+      "main": [
+        [
+          {
+            "node": "Only scheduled reminders",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save the purchase": {
+      "main": [
+        [
+          {
+            "node": "Find reminders to cancel",
             "type": "main",
             "index": 0
           }
@@ -774,7 +1063,65 @@
       "main": [
         [
           {
-            "node": "Mark as recovered",
+            "node": "Canceled?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Canceled?": {
+      "main": [
+        [
+          {
+            "node": "Update reminder status",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Look up the reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Look up the reminder": {
+      "main": [
+        [
+          {
+            "node": "Still scheduled?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Still scheduled?": {
+      "main": [
+        [
+          {
+            "node": "Cancel again",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Update reminder status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cancel again": {
+      "main": [
+        [
+          {
+            "node": "Update reminder status",
             "type": "main",
             "index": 0
           }
