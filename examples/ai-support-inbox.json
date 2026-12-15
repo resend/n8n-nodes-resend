@@ -1,0 +1,759 @@
+{
+  "name": "Answer support emails in Resend Inbox with OpenAI and human review",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Answer support emails in Resend Inbox with AI\n\nWhen a customer writes to your Resend Inbox, OpenAI drafts a reply from your own knowledge base. Low-risk questions, such as how-to questions, get answered right away. Everything else waits as a draft in the thread, so a person can edit and send it from Resend. It's for small support teams.\n\n### How it works\n1. **New Inbox email** runs on `inbox.email.received`. Auto-replies and no-reply senders are skipped.\n2. The last 10 messages of the thread, up to 3,000 characters each, go to OpenAI with your knowledge base. It returns a category, a confidence score and a reply.\n3. Resend sends the reply in the thread only if the category is on your auto-reply list, the model is confident, nobody needs to take action, and the thread has no reply from you yet.\n4. Otherwise the reply is saved as a draft and the thread gets your review label. Spam is moved to the Spam folder.\n\n### Setup\n1. Install the Resend community node (`n8n-nodes-resend`, tested with 3.7.0).\n2. Create an Inbox in Resend. Add a label for each category and one named `Needs review`.\n3. Add an **OpenAI** credential and a **Resend** API key credential for **New Inbox email**, which creates the webhook. The other Resend nodes can use OAuth2 or the same API key.\n4. Fill in **Settings**. Set `inboxId` if you have more than one Inbox, because webhooks cover the whole account.\n5. Activate the workflow and send a test email to your Inbox address.\n\n### Customization\nResend's Inbox agent can draft replies on its own (the `draft_reply` action). Use this workflow when you want your own model, prompt and rules, or want to give the model tools, such as an order lookup.",
+        "height": 927,
+        "width": 480
+      },
+      "id": "ff1ea7e3-f2e1-4187-a973-d9c114ed7421",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-600, -50]
+    },
+    {
+      "parameters": {
+        "content": "## Skip automated mail\nOnly new emails from people reach the model.",
+        "height": 312,
+        "width": 672,
+        "color": 7
+      },
+      "id": "0f1557e0-62b6-4826-add2-0fac0cb9b70d",
+      "name": "Sticky Note1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-40, 150]
+    },
+    {
+      "parameters": {
+        "content": "## Draft the reply\nThe model sees the last 10 messages and your knowledge base. Requests that need an action are flagged for a person.",
+        "height": 500,
+        "width": 780,
+        "color": 7
+      },
+      "id": "dadbe565-77b5-47c6-a392-0730f7dcf1e7",
+      "name": "Sticky Note2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [680, 150]
+    },
+    {
+      "parameters": {
+        "content": "## Pick labels and route\nLabels are matched by name. A missing label is skipped, not an error.",
+        "height": 312,
+        "width": 912,
+        "color": 7
+      },
+      "id": "6e3f6785-a995-4241-a0d0-da4cd0761cee",
+      "name": "Sticky Note3",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [1480, 150]
+    },
+    {
+      "parameters": {
+        "content": "## Send, draft or move to spam\nAt most one automatic reply per thread. Spam is only moved when the model is confident.",
+        "height": 732,
+        "width": 432,
+        "color": 7
+      },
+      "id": "03c1dd66-d25d-4526-ad5d-7a0b2daf8cd0",
+      "name": "Sticky Note4",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [2480, -50]
+    },
+    {
+      "parameters": {
+        "webhookSetup": "automatic",
+        "path": "resend-ai-support-inbox",
+        "events": ["inbox.email.received"]
+      },
+      "id": "b2bd3f19-ae65-497e-ab89-17921c165365",
+      "name": "New Inbox email",
+      "type": "n8n-nodes-resend.resendTrigger",
+      "typeVersion": 1.1,
+      "position": [0, 300],
+      "webhookId": "4c8c2457-3b26-4306-ab75-cce805a67f8d"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "04739602-eab5-48d6-a926-575be91c8ec3",
+              "name": "companyName",
+              "value": "Example Inc.",
+              "type": "string"
+            },
+            {
+              "id": "abd97195-60cc-43df-a269-1a2f9dbd32e1",
+              "name": "signature",
+              "value": "The Example Inc. team",
+              "type": "string"
+            },
+            {
+              "id": "086bd23c-fa1e-4493-a629-e96ee72b4a57",
+              "name": "inboxId",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "4debfb3d-7f85-465a-a21e-edec335b0e4e",
+              "name": "categories",
+              "value": "how-to, billing, account, technical, sales, feedback, spam",
+              "type": "string"
+            },
+            {
+              "id": "78af8a95-5bb2-4e8b-ab30-3fef185ba877",
+              "name": "autoReplyCategories",
+              "value": "how-to",
+              "type": "string"
+            },
+            {
+              "id": "1e06fe51-27ba-4e39-ae89-3dd7d361dd3f",
+              "name": "minConfidence",
+              "value": 0.8,
+              "type": "number"
+            },
+            {
+              "id": "e50bad76-764c-4647-ad5c-468316adf9e9",
+              "name": "reviewLabel",
+              "value": "Needs review",
+              "type": "string"
+            },
+            {
+              "id": "7011fe37-c929-47f7-a644-da23f2e9e032",
+              "name": "knowledgeBase",
+              "value": "Plans: Starter is $19/month, Pro is $49/month. Both can be paid monthly or yearly (2 months free).\nInvoices: every invoice is in Settings > Billing. Customers can download them as PDF there.\nRefunds: we refund the last payment if the customer asks within 14 days of being charged. Anything else goes to a person.\nCancel: customers cancel in Settings > Billing > Cancel plan. They keep access until the end of the paid period.\nPassword reset: use \"Forgot password\" on the login page. The link is valid for 1 hour.\nSupport hours: Monday to Friday, 9:00 to 17:00 CET.",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "3941641e-04b8-4931-ab52-9b5ad5cb9489",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "65eaf41d-36bd-4c26-a620-00abaa74a64e",
+              "leftValue": "={{ !$('Settings').first().json.inboxId || $json.data.inbox_id === $('Settings').first().json.inboxId }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "0eedfcaf-9bae-404a-aa74-c237ed508938",
+              "leftValue": "={{ $json.data.email.direction }}",
+              "rightValue": "inbound",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "68a09741-0fe1-43d7-a880-5c5dfad0080a",
+              "leftValue": "={{ $json.data.email.from.toLowerCase() }}",
+              "rightValue": "no-?reply|do-?not-?reply|mailer-daemon|postmaster",
+              "operator": {
+                "type": "string",
+                "operation": "notRegex"
+              }
+            },
+            {
+              "id": "ca43b020-6ab9-4da4-a2d0-9996f6062ef3",
+              "leftValue": "={{ ($json.data.email.subject ?? '').toLowerCase() }}",
+              "rightValue": "^(auto(matic)?[ -]?reply|out of office|undeliverable|delivery status notification)",
+              "operator": {
+                "type": "string",
+                "operation": "notRegex"
+              }
+            },
+            {
+              "id": "df238e91-0d0a-4c78-a519-26e21106ead2",
+              "leftValue": "={{ $json.data.email.to.map(t => (t.match(/<([^>]+)>/)?.[1] ?? t).trim().toLowerCase()).includes(($json.data.email.from.match(/<([^>]+)>/)?.[1] ?? $json.data.email.from).trim().toLowerCase()) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "false",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "cb529bda-6d7c-4f09-aa91-c932be6da7de",
+      "name": "Only emails from people",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.4,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "resource": "inboxThreads",
+        "operation": "listEmails",
+        "inboxId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('New Inbox email').first().json.data.inbox_id }}"
+        },
+        "inboxThreadId": "={{ $('New Inbox email').first().json.data.thread_id }}",
+        "returnAll": true
+      },
+      "id": "19d6687f-a3e5-4c8c-a6f2-d9611f50eafd",
+      "name": "Get the thread",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [720, 300],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "aggregate": "aggregateAllItemData",
+        "destinationFieldName": "messages",
+        "options": {}
+      },
+      "id": "9c60fe86-b4c3-4e71-a04c-88147ae24c31",
+      "name": "Combine the thread",
+      "type": "n8n-nodes-base.aggregate",
+      "typeVersion": 1,
+      "position": [960, 300]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Thread so far, oldest first:\n\n{{ $json.messages.slice(-10).map(m => (m.direction === 'inbound' ? 'Customer' : 'Us') + ' (' + m.from + '):\\n' + (m.text ?? (m.html ?? '').replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ')).slice(0, 3000)).join('\\n\\n---\\n\\n') }}\n\nReply to the last message from the customer. Its subject is: {{ $('New Inbox email').first().json.data.email.subject }}",
+        "hasOutputParser": true,
+        "messages": {
+          "messageValues": [
+            {
+              "message": "=You answer customer emails for {{ $('Settings').first().json.companyName }}.\n\nUse only the facts in the knowledge base below. Set needs_human to true when the answer isn't there, when the customer is upset, or when they report a bug. Also set it to true for any request that needs someone to do something, such as a refund, a cancellation, or a change to their account or billing. Never promise that something will be done.\n\nPick exactly one category from this list: {{ $('Settings').first().json.categories }}. Use \"spam\" for cold sales pitches, phishing and newsletters.\n\nWrite reply_html as a short email body in plain HTML (<p>, <ul>, <li>, <a> only). Greet the customer by first name if you know it. Don't add a subject line. Sign off with \"{{ $('Settings').first().json.signature }}\".\n\nSet confidence between 0 and 1: how sure you are the reply is correct and complete.\n\nKnowledge base:\n{{ $('Settings').first().json.knowledgeBase }}"
+            }
+          ]
+        }
+      },
+      "id": "a055f236-2648-4aa8-ad1a-c25e1fc05881",
+      "name": "Draft a reply",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [1200, 300]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-5-mini"
+        },
+        "options": {}
+      },
+      "id": "2f3813bb-47ac-462e-afc5-baef0b17e103",
+      "name": "OpenAI model for replies",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [1180, 520]
+    },
+    {
+      "parameters": {
+        "jsonSchemaExample": "{\n  \"category\": \"billing\",\n  \"confidence\": 0.92,\n  \"needs_human\": false,\n  \"reason\": \"Asks where to download invoices. The knowledge base covers it.\",\n  \"reply_html\": \"<p>Hi Ada,</p><p>You can download every invoice as a PDF in Settings &gt; Billing.</p><p>The Example Inc. team</p>\"\n}"
+      },
+      "id": "c1404d51-9d24-4ea7-af25-12fceca98c61",
+      "name": "Reply format",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [1340, 520]
+    },
+    {
+      "parameters": {
+        "resource": "inboxes",
+        "operation": "listLabels",
+        "inboxId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('New Inbox email').first().json.data.inbox_id }}"
+        }
+      },
+      "id": "8ee3b188-f0d8-412a-ac36-928b188cb444",
+      "name": "Get Inbox labels",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [1520, 300],
+      "alwaysOutputData": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "aggregate": "aggregateAllItemData",
+        "destinationFieldName": "labels",
+        "options": {}
+      },
+      "id": "41338d95-2687-48eb-aa56-4fcefd4e30a4",
+      "name": "Combine labels",
+      "type": "n8n-nodes-base.aggregate",
+      "typeVersion": 1,
+      "position": [1760, 300]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d0-category",
+              "name": "category",
+              "value": "={{ String($('Draft a reply').first().json.output.category).trim().toLowerCase() }}",
+              "type": "string"
+            },
+            {
+              "id": "d1-confident",
+              "name": "confident",
+              "value": "={{ $('Draft a reply').first().json.output.confidence >= $('Settings').first().json.minConfidence }}",
+              "type": "boolean"
+            },
+            {
+              "id": "d2-autoSend",
+              "name": "autoSend",
+              "value": "={{ !$('Combine the thread').first().json.messages.some(m => m.direction === 'outbound') && !$('Draft a reply').first().json.output.needs_human && $('Draft a reply').first().json.output.confidence >= $('Settings').first().json.minConfidence && $('Settings').first().json.autoReplyCategories.split(',').map(c => c.trim().toLowerCase()).includes(String($('Draft a reply').first().json.output.category).trim().toLowerCase()) }}",
+              "type": "boolean"
+            },
+            {
+              "id": "d3-replyHtml",
+              "name": "replyHtml",
+              "value": "={{ $('Draft a reply').first().json.output.reply_html }}",
+              "type": "string"
+            },
+            {
+              "id": "d4-categoryLabelId",
+              "name": "categoryLabelId",
+              "value": "={{ $json.labels.find(l => (l.name ?? '').toLowerCase() === String($('Draft a reply').first().json.output.category).trim().toLowerCase())?.id ?? '' }}",
+              "type": "string"
+            },
+            {
+              "id": "d5-reviewLabelId",
+              "name": "reviewLabelId",
+              "value": "={{ $json.labels.find(l => (l.name ?? '').toLowerCase() === $('Settings').first().json.reviewLabel.toLowerCase())?.id ?? '' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "028f22e9-04a2-436f-a81d-5fb45b365ff1",
+      "name": "Decide what to do",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [2000, 300]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "f48ccf0a-cac8-449b-ae24-93244919ddd1",
+                    "leftValue": "={{ $json.category }}",
+                    "rightValue": "spam",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  },
+                  {
+                    "id": "68d9610d-9d8e-40c3-a0df-2c7267a43d5b",
+                    "leftValue": "={{ $json.confident }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Spam"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "e73203c0-bd52-4f31-a16b-69eeb66e9f71",
+                    "leftValue": "={{ $json.autoSend }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Send now"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "347a374a-596d-4892-aed9-f00a79e0741b",
+                    "leftValue": "={{ $json.autoSend }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "false",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Needs review"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "d4db3bcb-932b-4cf6-aab1-1f07e00f115b",
+      "name": "Route the reply",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.5,
+      "position": [2240, 300]
+    },
+    {
+      "parameters": {
+        "resource": "inboxThreads",
+        "operation": "update",
+        "inboxId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('New Inbox email').first().json.data.inbox_id }}"
+        },
+        "inboxThreadId": "={{ $('New Inbox email').first().json.data.thread_id }}",
+        "inboxThreadUpdateFields": {
+          "folder": "spam"
+        }
+      },
+      "id": "f81b7898-48d1-4690-a5d4-80394d0556c1",
+      "name": "Move to spam",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [2520, 100],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "resource": "inboxThreads",
+        "operation": "reply",
+        "inboxId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('New Inbox email').first().json.data.inbox_id }}"
+        },
+        "inboxThreadId": "={{ $('New Inbox email').first().json.data.thread_id }}",
+        "inboxEmailId": "={{ $('New Inbox email').first().json.data.email_id }}",
+        "html": "={{ $json.replyHtml }}",
+        "inboxReplyOptions": {
+          "idempotencyKey": "=ai-reply-{{ $('New Inbox email').first().json.data.email_id }}"
+        }
+      },
+      "id": "fc03ce99-7230-4b4d-a442-94be60fec108",
+      "name": "Reply in the thread",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [2520, 300],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "resource": "inboxThreads",
+        "operation": "addLabels",
+        "inboxId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('New Inbox email').first().json.data.inbox_id }}"
+        },
+        "inboxThreadId": "={{ $('New Inbox email').first().json.data.thread_id }}",
+        "inboxThreadLabelIds": "={{ [$('Decide what to do').first().json.categoryLabelId].filter(Boolean) }}"
+      },
+      "id": "2385f487-b14b-4236-aaf1-54dd5833451c",
+      "name": "Add category label",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [2760, 300],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "resource": "inboxDrafts",
+        "operation": "create",
+        "inboxId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('New Inbox email').first().json.data.inbox_id }}"
+        },
+        "inboxDraftFields": {
+          "threadId": "={{ $('New Inbox email').first().json.data.thread_id }}",
+          "replyToEmailId": "={{ $('New Inbox email').first().json.data.email_id }}",
+          "html": "={{ $json.replyHtml }}",
+          "idempotencyKey": "=ai-draft-{{ $('New Inbox email').first().json.data.email_id }}"
+        }
+      },
+      "id": "2aa875ff-0df3-445a-a39b-5b6252925a28",
+      "name": "Save reply as draft",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [2520, 520],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "resource": "inboxThreads",
+        "operation": "addLabels",
+        "inboxId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('New Inbox email').first().json.data.inbox_id }}"
+        },
+        "inboxThreadId": "={{ $('New Inbox email').first().json.data.thread_id }}",
+        "inboxThreadLabelIds": "={{ [$('Decide what to do').first().json.categoryLabelId, $('Decide what to do').first().json.reviewLabelId].filter(Boolean) }}"
+      },
+      "id": "bb036bb6-e9b4-42b0-a10d-61027ac07425",
+      "name": "Add review labels",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [2760, 520],
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "New Inbox email": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Only emails from people",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Only emails from people": {
+      "main": [
+        [
+          {
+            "node": "Get the thread",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get the thread": {
+      "main": [
+        [
+          {
+            "node": "Combine the thread",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Combine the thread": {
+      "main": [
+        [
+          {
+            "node": "Draft a reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Draft a reply": {
+      "main": [
+        [
+          {
+            "node": "Get Inbox labels",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Inbox labels": {
+      "main": [
+        [
+          {
+            "node": "Combine labels",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Combine labels": {
+      "main": [
+        [
+          {
+            "node": "Decide what to do",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decide what to do": {
+      "main": [
+        [
+          {
+            "node": "Route the reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI model for replies": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Draft a reply",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reply format": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Draft a reply",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route the reply": {
+      "main": [
+        [
+          {
+            "node": "Move to spam",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reply in the thread",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Save reply as draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reply in the thread": {
+      "main": [
+        [
+          {
+            "node": "Add category label",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save reply as draft": {
+      "main": [
+        [
+          {
+            "node": "Add review labels",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

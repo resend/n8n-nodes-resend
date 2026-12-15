@@ -1,0 +1,1204 @@
+{
+  "name": "Collect newsletter signups with double opt-in using Resend",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Collect newsletter signups with double opt-in\n\nA double opt-in list only holds people who confirmed their address. That keeps typos and signups made with someone else's address off your list. This workflow runs the whole flow with n8n forms and Resend, with no database.\n\n### How it works\n1. **Signup form** collects a first name and email. A new contact is created in Resend as unsubscribed. An existing contact stays as it is until they confirm, and someone already on the list gets no email.\n2. Resend sends a confirmation email and schedules one reminder. Each link carries an HMAC signature of the email address and the reminder ID.\n3. The link opens **Confirm page**, a one-button form. Opening the page changes nothing, so email security scanners that open links can't confirm on someone's behalf.\n4. On confirm, the signature is checked. The contact is subscribed and added to your Segment and optional Topic, the reminder is canceled and a welcome email goes out. A changed link gets an error page.\n\nThe reminder's ID travels in the link, so nothing needs to be stored.\n\n### Setup\n1. Install the Resend community node (`n8n-nodes-resend`, tested with 3.7.0).\n2. Add your **Resend** credential to the Resend nodes.\n3. Create a Segment in Resend, and a Topic if you use them.\n4. Fill in **Settings**. `confirmUrl` is the production URL of **Confirm page**. Replace `signingSecret` with a long random string before you activate, and keep it private.\n5. Activate the workflow, open the production URL of **Signup form** and sign up with your own address.",
+        "height": 844,
+        "width": 480
+      },
+      "id": "ac9c1231-4f09-4771-aa0c-cf353c9cf5fa",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-600, -210]
+    },
+    {
+      "parameters": {
+        "content": "## Start\nOne Settings node for both forms. The switch sends signups and confirmations their own way.",
+        "height": 672,
+        "width": 672,
+        "color": 7
+      },
+      "id": "6e85c6c5-b878-41ae-a36f-9fd9622a26c1",
+      "name": "Sticky Note1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-40, 10]
+    },
+    {
+      "parameters": {
+        "content": "## Sign up\nCreates an unsubscribed contact, sends the confirmation and schedules one reminder. People already on the list get no email.",
+        "height": 632,
+        "width": 2352,
+        "color": 7
+      },
+      "id": "2d9ba812-ff5a-4bad-ae93-8ad4394155fc",
+      "name": "Sticky Note2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [680, -210]
+    },
+    {
+      "parameters": {
+        "content": "## Confirm\nOnly a matching signature subscribes the contact. Confirming twice is safe.",
+        "height": 592,
+        "width": 3072,
+        "color": 7
+      },
+      "id": "fdb58096-f991-402a-a7b3-37dcda46ed40",
+      "name": "Sticky Note3",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [680, 530]
+    },
+    {
+      "parameters": {
+        "content": "### Replace signingSecret\nThe value in this template is public. Anyone who knows it can make valid confirmation links. Set your own long random string before you activate.",
+        "height": 300,
+        "width": 240,
+        "color": 3
+      },
+      "id": "f3a1c0de-5e7a-4b2c-a9d8-0e1f2a3b4c5d",
+      "name": "Sticky Note4",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [180, 170]
+    },
+    {
+      "parameters": {
+        "formTitle": "Subscribe to our newsletter",
+        "formDescription": "We'll send you a link to confirm your email.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "First name",
+              "fieldName": "firstName",
+              "placeholder": "Ada"
+            },
+            {
+              "fieldLabel": "Email",
+              "fieldName": "email",
+              "fieldType": "email",
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {
+          "path": "newsletter-signup",
+          "buttonLabel": "Subscribe"
+        }
+      },
+      "id": "f71c6bf3-a735-431e-af4a-466becb99ab4",
+      "name": "Signup form",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.7,
+      "position": [0, 160],
+      "webhookId": "11c71fee-3145-4cf0-a5de-18358c04e9ca"
+    },
+    {
+      "parameters": {
+        "formTitle": "Confirm your subscription",
+        "formDescription": "Click the button to confirm your email and start getting the newsletter.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "email",
+              "fieldName": "email",
+              "fieldType": "hiddenField"
+            },
+            {
+              "fieldLabel": "token",
+              "fieldName": "token",
+              "fieldType": "hiddenField"
+            },
+            {
+              "fieldLabel": "r",
+              "fieldName": "r",
+              "fieldType": "hiddenField"
+            }
+          ]
+        },
+        "options": {
+          "path": "confirm-subscription",
+          "buttonLabel": "Confirm subscription"
+        }
+      },
+      "id": "6f101c2a-f3c4-4a5a-a0c7-2e29e5791a0c",
+      "name": "Confirm page",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.7,
+      "position": [0, 520],
+      "webhookId": "9c27a330-b60d-4c1f-a8e1-ed7fb2e834bd"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "1d6d4fa3-ac1e-4cd2-a6b0-c87fae0ce385",
+              "name": "senderEmail",
+              "value": "Example <newsletter@example.com>",
+              "type": "string"
+            },
+            {
+              "id": "623121be-70e5-487f-ae1b-053c28c735a2",
+              "name": "companyName",
+              "value": "Example",
+              "type": "string"
+            },
+            {
+              "id": "029efaf9-b314-4e21-a556-9f7fd45645fb",
+              "name": "segmentId",
+              "value": "paste-your-segment-id",
+              "type": "string"
+            },
+            {
+              "id": "6516b643-5e66-4830-a826-fa4dd8e0b073",
+              "name": "topicId",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "df98882f-1096-4c66-a893-79461e617958",
+              "name": "signingSecret",
+              "value": "replace-with-a-long-random-string",
+              "type": "string"
+            },
+            {
+              "id": "0a877648-f625-435c-a799-7515a06774b8",
+              "name": "confirmUrl",
+              "value": "https://your-n8n.example.com/form/confirm-subscription",
+              "type": "string"
+            },
+            {
+              "id": "8815fc7a-a53f-43de-a0c4-68f9cf2ba452",
+              "name": "reminderAfterDays",
+              "value": 2,
+              "type": "number"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "9b2ee816-4909-4adb-a93e-087580fb6b33",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [240, 340]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "773198e4-516d-4c6e-a22e-568c612252c6",
+                    "leftValue": "={{ $('Signup form').isExecuted }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Signup"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "14f964b9-3429-46e9-a586-c3c7f5977360",
+                    "leftValue": "={{ $('Confirm page').isExecuted }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Confirmation"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "e7c890d6-256c-42c7-a75a-dbaceac30d67",
+      "name": "Signup or confirmation?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.5,
+      "position": [480, 340]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d0b1e5a2-3c4d-4e5f-8a9b-0c1d2e3f4a01",
+              "name": "email",
+              "value": "={{ $('Signup form').item.json.email.trim().toLowerCase() }}",
+              "type": "string"
+            },
+            {
+              "id": "d0b1e5a2-3c4d-4e5f-8a9b-0c1d2e3f4a02",
+              "name": "firstName",
+              "value": "={{ ($('Signup form').item.json.firstName ?? '').trim() }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "be0919ec-fe10-40d5-ac35-48303d52b1cb",
+      "name": "Clean up signup",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [720, 140]
+    },
+    {
+      "parameters": {
+        "resource": "contacts",
+        "operation": "get",
+        "contactIdentifier": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Clean up signup').item.json.email }}"
+        }
+      },
+      "id": "66b7da1c-ab82-4111-ac39-303b9d93739f",
+      "name": "Find contact",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [960, 140],
+      "onError": "continueRegularOutput",
+      "retryOnFail": false
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "50ab7626-8629-4643-ad13-e23657cc3604",
+              "leftValue": "={{ $json.id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "exists",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a8ef6bc3-b6de-4b9d-af4c-175bc5ca75a9",
+      "name": "Contact exists?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [1200, 140]
+    },
+    {
+      "parameters": {
+        "resource": "contacts",
+        "operation": "listSegments",
+        "contactIdListSegments": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Find contact').item.json.id }}"
+        },
+        "returnAll": true
+      },
+      "id": "4d332dd0-c07a-4477-aa4d-1e32d88e9827",
+      "name": "Get the contact's Segments",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [1440, 40],
+      "alwaysOutputData": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "30163f26-207e-4a19-a7e4-b2448108ac77",
+              "leftValue": "={{ $('Find contact').item.json.unsubscribed }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "false",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "d6efe4e3-c498-4973-a31e-406a1c3dfe70",
+              "leftValue": "={{ $(\"Get the contact's Segments\").all().some((s) => s.json.id === $('Settings').item.json.segmentId) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "36409c7f-4475-492a-afdd-33e586f61fd1",
+      "name": "Already on the list?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [1680, 40],
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "resource": "contacts",
+        "operation": "create",
+        "email": "={{ $('Clean up signup').item.json.email }}",
+        "contactCreateFields": {
+          "firstName": "={{ $('Clean up signup').item.json.firstName }}",
+          "unsubscribed": true
+        }
+      },
+      "id": "04529a65-1e79-4806-a106-241c944c9b68",
+      "name": "Create unconfirmed contact",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [1440, 260],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "action": "hmac",
+        "type": "SHA256",
+        "value": "={{ $('Clean up signup').item.json.email + '|' }}",
+        "dataPropertyName": "reminderToken",
+        "secret": "={{ $('Settings').item.json.signingSecret }}"
+      },
+      "id": "fd1bb181-327d-40a5-a7d0-b9f379c0f881",
+      "name": "Sign the reminder link",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 1,
+      "position": [1920, 140]
+    },
+    {
+      "parameters": {
+        "from": "={{ $('Settings').item.json.senderEmail }}",
+        "to": "={{ $('Clean up signup').item.json.email }}",
+        "subject": "=Reminder: confirm your subscription to {{ $('Settings').item.json.companyName }}",
+        "html": "=<div style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;\">\n<p style=\"margin:0 0 16px;font-size:16px;line-height:24px;color:#1f2937;\">Hi{{ $('Clean up signup').item.json.firstName ? ' ' + $('Clean up signup').item.json.firstName : '' }},</p>\n<p style=\"margin:0 0 16px;font-size:16px;line-height:24px;color:#1f2937;\">You signed up for the {{ $('Settings').item.json.companyName }} newsletter but haven't confirmed your email yet. Confirm it to start getting our emails:</p>\n<p style=\"margin:24px 0;\"><a href=\"{{ $('Settings').item.json.confirmUrl }}?email={{ encodeURIComponent($('Clean up signup').item.json.email) }}&token={{ $('Sign the reminder link').item.json.reminderToken }}\" style=\"display:inline-block;background:#111827;color:#ffffff;text-decoration:none;font-size:15px;font-weight:600;padding:12px 20px;border-radius:6px;\">Confirm subscription</a></p>\n\n<p style=\"margin:32px 0 0;font-size:13px;line-height:20px;color:#6b7280;\">You got this email because someone entered this address on the {{ $('Settings').item.json.companyName }} signup form. If that wasn't you, ignore it and we won't add you to the list.</p>\n</div>",
+        "additionalOptions": {
+          "scheduledAt": "={{ $now.plus({ days: $('Settings').item.json.reminderAfterDays }).toISO() }}",
+          "tags": {
+            "tags": [
+              {
+                "name": "flow",
+                "value": "double_opt_in"
+              }
+            ]
+          }
+        }
+      },
+      "id": "817430af-487c-4bfc-a562-b188f5bb37e3",
+      "name": "Schedule reminder",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [2160, 140],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "action": "hmac",
+        "type": "SHA256",
+        "value": "={{ $('Clean up signup').item.json.email + '|' + $('Schedule reminder').item.json.id }}",
+        "dataPropertyName": "token",
+        "secret": "={{ $('Settings').item.json.signingSecret }}"
+      },
+      "id": "a37d1956-9228-4a54-abd8-1254e0c4caa7",
+      "name": "Sign the confirmation link",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 1,
+      "position": [2400, 140]
+    },
+    {
+      "parameters": {
+        "from": "={{ $('Settings').item.json.senderEmail }}",
+        "to": "={{ $('Clean up signup').item.json.email }}",
+        "subject": "=Confirm your subscription to {{ $('Settings').item.json.companyName }}",
+        "html": "=<div style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;\">\n<p style=\"margin:0 0 16px;font-size:16px;line-height:24px;color:#1f2937;\">Hi{{ $('Clean up signup').item.json.firstName ? ' ' + $('Clean up signup').item.json.firstName : '' }},</p>\n<p style=\"margin:0 0 16px;font-size:16px;line-height:24px;color:#1f2937;\">Thanks for signing up for the {{ $('Settings').item.json.companyName }} newsletter. Confirm your email to start getting it:</p>\n<p style=\"margin:24px 0;\"><a href=\"{{ $('Settings').item.json.confirmUrl }}?email={{ encodeURIComponent($('Clean up signup').item.json.email) }}&token={{ $('Sign the confirmation link').item.json.token }}&r={{ $('Schedule reminder').item.json.id }}\" style=\"display:inline-block;background:#111827;color:#ffffff;text-decoration:none;font-size:15px;font-weight:600;padding:12px 20px;border-radius:6px;\">Confirm subscription</a></p>\n\n<p style=\"margin:32px 0 0;font-size:13px;line-height:20px;color:#6b7280;\">You got this email because someone entered this address on the {{ $('Settings').item.json.companyName }} signup form. If that wasn't you, ignore it and we won't add you to the list.</p>\n</div>",
+        "additionalOptions": {
+          "tags": {
+            "tags": [
+              {
+                "name": "flow",
+                "value": "double_opt_in"
+              }
+            ]
+          }
+        }
+      },
+      "id": "55717564-a78d-4545-a210-efbac362021a",
+      "name": "Send confirmation email",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [2640, 140],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "action": "hmac",
+        "type": "SHA256",
+        "value": "={{ ($('Confirm page').item.json.email ?? '').trim().toLowerCase() + '|' + ($('Confirm page').item.json.r ?? '') }}",
+        "dataPropertyName": "expectedToken",
+        "secret": "={{ $('Settings').item.json.signingSecret }}"
+      },
+      "id": "3a58c1a6-e52e-44f7-a957-4f5bf5129797",
+      "name": "Sign the link",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 1,
+      "position": [720, 740]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "a32f905e-5e92-40d3-af83-7b8b90dc9a71",
+              "leftValue": "={{ $('Confirm page').item.json.email }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "9a66a4c6-5766-4dd9-aebf-9c1d0bd27f14",
+              "leftValue": "={{ $('Confirm page').item.json.token }}",
+              "rightValue": "={{ $json.expectedToken }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "d8d85023-64d4-4c9e-a427-df4ac9f14ba3",
+      "name": "Valid link?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [960, 740]
+    },
+    {
+      "parameters": {
+        "resource": "contacts",
+        "operation": "get",
+        "contactIdentifier": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Confirm page').item.json.email.trim().toLowerCase() }}"
+        }
+      },
+      "id": "b23b9365-855f-43b6-a0b2-6542a3a65cd7",
+      "name": "Find contact to confirm",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [1200, 660],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "resource": "contacts",
+        "operation": "listSegments",
+        "contactIdListSegments": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Find contact to confirm').item.json.id }}"
+        },
+        "returnAll": true
+      },
+      "id": "708b3838-f319-44f2-ac60-58cee8609598",
+      "name": "Get the Segments to confirm",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [1440, 660],
+      "alwaysOutputData": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "1d8d0516-9bdb-4ea2-a07b-8538a2da7204",
+              "leftValue": "={{ $('Find contact to confirm').item.json.unsubscribed }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "false",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "115865fc-2464-4b7d-a9ab-939c02dfcfb7",
+              "leftValue": "={{ $('Get the Segments to confirm').all().some((s) => s.json.id === $('Settings').item.json.segmentId) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "e01b4373-0a60-42ea-a145-fbb05185e782",
+      "name": "Already subscribed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [1680, 660],
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "resource": "contacts",
+        "operation": "update",
+        "updateBy": "email",
+        "contactEmail": "={{ $('Confirm page').item.json.email.trim().toLowerCase() }}",
+        "contactUpdateFields": {
+          "unsubscribed": false
+        }
+      },
+      "id": "fc7e3fa2-35a9-44ef-aea3-79bda157e929",
+      "name": "Mark as subscribed",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [1920, 760],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "resource": "contacts",
+        "operation": "addToSegment",
+        "contactIdAddSegment": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Mark as subscribed').item.json.id }}"
+        },
+        "segmentIdAdd": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Settings').item.json.segmentId }}"
+        }
+      },
+      "id": "8e465b1c-19b6-47b2-af37-9155d0c64f19",
+      "name": "Add to Segment",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [2160, 760],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "eba6ae90-706c-4ab0-ad31-840501542016",
+              "leftValue": "={{ $('Settings').item.json.topicId }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "77958cf4-c90e-4edb-a67b-ab6354398657",
+      "name": "Topic set?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [2400, 760]
+    },
+    {
+      "parameters": {
+        "resource": "contacts",
+        "operation": "updateTopics",
+        "contactIdUpdateTopics": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Mark as subscribed').item.json.id }}"
+        },
+        "topicsToUpdate": {
+          "topics": [
+            {
+              "id": "={{ $('Settings').item.json.topicId }}",
+              "subscription": "opt_in"
+            }
+          ]
+        }
+      },
+      "id": "090efd65-dcde-4434-a18c-11b4d756fdcc",
+      "name": "Opt in to Topic",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [2640, 680],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "b416baa2-1b25-4ffc-a26b-a79aaa9e6827",
+              "leftValue": "={{ $('Confirm page').item.json.r }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "9526955d-cbab-4007-a9db-5f7ba03a51cb",
+      "name": "Reminder in the link?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [2880, 760]
+    },
+    {
+      "parameters": {
+        "resource": "email",
+        "operation": "cancel",
+        "emailId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Confirm page').item.json.r }}"
+        }
+      },
+      "id": "316915f3-4e94-4b81-a2d6-0ff40b21730d",
+      "name": "Cancel reminder",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [3120, 680],
+      "onError": "continueRegularOutput",
+      "retryOnFail": false
+    },
+    {
+      "parameters": {
+        "from": "={{ $('Settings').item.json.senderEmail }}",
+        "to": "={{ $('Confirm page').item.json.email.trim().toLowerCase() }}",
+        "subject": "=You're subscribed to {{ $('Settings').item.json.companyName }}",
+        "html": "=<div style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;\">\n<p style=\"margin:0 0 16px;font-size:16px;line-height:24px;color:#1f2937;\">Thanks for confirming. You're now on the {{ $('Settings').item.json.companyName }} newsletter.</p>\n<p style=\"margin:0 0 16px;font-size:16px;line-height:24px;color:#1f2937;\">Every email has an unsubscribe link at the bottom if you change your mind.</p>\n\n\n<p style=\"margin:32px 0 0;font-size:13px;line-height:20px;color:#6b7280;\">{{ $('Settings').item.json.companyName }}</p>\n</div>",
+        "additionalOptions": {
+          "idempotencyKey": "=welcome-{{ $('Confirm page').item.json.token }}",
+          "tags": {
+            "tags": [
+              {
+                "name": "flow",
+                "value": "double_opt_in"
+              }
+            ]
+          }
+        }
+      },
+      "id": "663a0dec-b7c5-4f4d-ab2c-3229b7257e1f",
+      "name": "Send welcome email",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [3360, 760],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "operation": "completion",
+        "completionTitle": "You're subscribed",
+        "completionMessage": "=Thanks for confirming your email. You'll get the next {{ $('Settings').item.json.companyName }} newsletter.",
+        "options": {}
+      },
+      "id": "09092460-71cf-49b8-a484-9f345b0c6bb5",
+      "name": "Show subscribed page",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.5,
+      "position": [3600, 660]
+    },
+    {
+      "parameters": {
+        "operation": "completion",
+        "completionTitle": "This link is invalid",
+        "completionMessage": "The confirmation link is incomplete or was changed. Copy the full link from the email, or sign up again.",
+        "options": {}
+      },
+      "id": "2ea9ebf4-559d-4df6-af13-28f6ad7034cd",
+      "name": "Show invalid link page",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.5,
+      "position": [1200, 960]
+    },
+    {
+      "parameters": {
+        "operation": "completion",
+        "completionTitle": "Check your inbox",
+        "completionMessage": "=We sent a confirmation link to {{ $('Clean up signup').item.json.email }}. Click it to finish signing up.",
+        "options": {}
+      },
+      "id": "3290978c-d743-4dc1-a37a-f364a58895b9",
+      "name": "Show check your inbox",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.5,
+      "position": [2880, 140]
+    },
+    {
+      "parameters": {
+        "operation": "completion",
+        "completionTitle": "You're already subscribed",
+        "completionMessage": "={{ $('Clean up signup').item.json.email }} is already on the list. There's nothing else you need to do.",
+        "options": {}
+      },
+      "id": "082943d1-20a7-48d2-a7cc-85883e8d3a42",
+      "name": "Show already subscribed",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.5,
+      "position": [1920, -60]
+    }
+  ],
+  "connections": {
+    "Signup form": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Confirm page": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Signup or confirmation?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Signup or confirmation?": {
+      "main": [
+        [
+          {
+            "node": "Clean up signup",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Sign the link",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clean up signup": {
+      "main": [
+        [
+          {
+            "node": "Find contact",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find contact": {
+      "main": [
+        [
+          {
+            "node": "Contact exists?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Contact exists?": {
+      "main": [
+        [
+          {
+            "node": "Get the contact's Segments",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Create unconfirmed contact",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get the contact's Segments": {
+      "main": [
+        [
+          {
+            "node": "Already on the list?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Already on the list?": {
+      "main": [
+        [
+          {
+            "node": "Show already subscribed",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Sign the reminder link",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create unconfirmed contact": {
+      "main": [
+        [
+          {
+            "node": "Sign the reminder link",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign the reminder link": {
+      "main": [
+        [
+          {
+            "node": "Schedule reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule reminder": {
+      "main": [
+        [
+          {
+            "node": "Sign the confirmation link",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign the confirmation link": {
+      "main": [
+        [
+          {
+            "node": "Send confirmation email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send confirmation email": {
+      "main": [
+        [
+          {
+            "node": "Show check your inbox",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign the link": {
+      "main": [
+        [
+          {
+            "node": "Valid link?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Valid link?": {
+      "main": [
+        [
+          {
+            "node": "Find contact to confirm",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Show invalid link page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find contact to confirm": {
+      "main": [
+        [
+          {
+            "node": "Get the Segments to confirm",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get the Segments to confirm": {
+      "main": [
+        [
+          {
+            "node": "Already subscribed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Already subscribed?": {
+      "main": [
+        [
+          {
+            "node": "Show subscribed page",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark as subscribed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark as subscribed": {
+      "main": [
+        [
+          {
+            "node": "Add to Segment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Add to Segment": {
+      "main": [
+        [
+          {
+            "node": "Topic set?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Topic set?": {
+      "main": [
+        [
+          {
+            "node": "Opt in to Topic",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reminder in the link?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Opt in to Topic": {
+      "main": [
+        [
+          {
+            "node": "Reminder in the link?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reminder in the link?": {
+      "main": [
+        [
+          {
+            "node": "Cancel reminder",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send welcome email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cancel reminder": {
+      "main": [
+        [
+          {
+            "node": "Send welcome email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send welcome email": {
+      "main": [
+        [
+          {
+            "node": "Show subscribed page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

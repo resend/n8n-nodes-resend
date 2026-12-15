@@ -1,0 +1,750 @@
+{
+  "name": "Send Cal.com booking reminders and follow-ups with Resend",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Send Cal.com booking reminders and follow-ups with Resend\n\nThis workflow emails reminders before each Cal.com booking and a follow-up after it, from your own domain. It's for consultants, clinics, studios and teams that take bookings through Cal.com.\n\nCal.com already sends the booking confirmation, so this workflow only adds the reminders and the follow-up.\n\n### How it works\n1. **Cal.com booking events** receives new, rescheduled and canceled bookings, and meetings that ended.\n2. For a new booking, Resend schedules two reminders per attendee, 24 hours and 1 hour before the start, in the attendee's time zone. The email IDs go into an n8n Data Table.\n3. A cancellation cancels the scheduled reminders. A reschedule cancels the old ones and schedules new ones.\n4. When the meeting ends, each attendee gets a follow-up with your link.\n\n### Setup\n1. Install the Resend community node (`n8n-nodes-resend`, tested with 3.7.0).\n2. Create a Data Table named `booking_reminders` with the text columns `booking_uid`, `attendee_email`, `kind`, `email_id` and `status`.\n3. Add a **Cal.com** credential to the trigger and a **Resend** credential to the email nodes.\n4. Fill in **Settings**. The sender's domain must be verified in Resend.\n5. Activate the workflow and book a test slot at least 2 hours out with your own email. A booking less than 24 hours out only gets the 1-hour reminder.\n\n### Limits\nResend schedules emails up to 30 days ahead. A reminder that falls further out than that, or is already past, is skipped.",
+        "height": 800,
+        "width": 480
+      },
+      "id": "37b13840-bd97-4b6a-a7ef-c31d4017f7b5",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-600, -50]
+    },
+    {
+      "parameters": {
+        "content": "## Route the event\nEach Cal.com event goes to its own branch. A reschedule runs both the cancel and the schedule branch.",
+        "height": 312,
+        "width": 672,
+        "color": 7
+      },
+      "id": "c82f386e-e019-4ec7-a013-5582e0e974c4",
+      "name": "Sticky Note1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-40, 190]
+    },
+    {
+      "parameters": {
+        "content": "## Schedule reminders\nOne email per attendee and reminder time. Times outside the next 30 days are left out.",
+        "height": 312,
+        "width": 912,
+        "color": 7
+      },
+      "id": "b28c9123-1de5-4b96-a644-7d3b6713572d",
+      "name": "Sticky Note2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [740, -50]
+    },
+    {
+      "parameters": {
+        "content": "## Cancel reminders\nFor a reschedule, this looks up the old booking's `rescheduleUid`. A cancel fails if the reminder already went out, and the workflow carries on.",
+        "height": 312,
+        "width": 912,
+        "color": 7
+      },
+      "id": "d634201c-5cf9-42a1-abf7-93a44e8a498b",
+      "name": "Sticky Note3",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [740, 290]
+    },
+    {
+      "parameters": {
+        "content": "## Follow up\nOne email per attendee when the meeting ends.",
+        "height": 312,
+        "width": 672,
+        "color": 7
+      },
+      "id": "465d2333-18fb-491e-a4c1-2e876672ad6f",
+      "name": "Sticky Note4",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [740, 630]
+    },
+    {
+      "parameters": {
+        "events": [
+          "BOOKING_CREATED",
+          "BOOKING_RESCHEDULED",
+          "BOOKING_CANCELLED",
+          "MEETING_ENDED"
+        ],
+        "options": {}
+      },
+      "id": "6655e8a4-d77d-4081-a80a-e9e6c5b37ff8",
+      "name": "Cal.com booking events",
+      "type": "n8n-nodes-base.calTrigger",
+      "typeVersion": 3,
+      "position": [0, 340],
+      "webhookId": "9b248552-472f-4284-ae53-766e8f033427"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "e47d0313-c66b-4909-a124-987c528f4429",
+              "name": "senderEmail",
+              "value": "Example Studio <bookings@example.com>",
+              "type": "string"
+            },
+            {
+              "id": "10ce2640-6c24-45b5-aea7-0807c05fe338",
+              "name": "replyToEmail",
+              "value": "hello@example.com",
+              "type": "string"
+            },
+            {
+              "id": "9c8fff94-eedc-4b07-a16d-1751e9b02fa1",
+              "name": "businessName",
+              "value": "Example Studio",
+              "type": "string"
+            },
+            {
+              "id": "9595097e-e041-4d2c-abde-2e058efeb214",
+              "name": "firstReminderHoursBefore",
+              "value": 24,
+              "type": "number"
+            },
+            {
+              "id": "88d79f1f-9556-4260-ae8e-d3155ce0f1ad",
+              "name": "secondReminderHoursBefore",
+              "value": 1,
+              "type": "number"
+            },
+            {
+              "id": "036668f5-4df7-4679-a0b5-aee1a50eb1e4",
+              "name": "followUpUrl",
+              "value": "https://example.com/review",
+              "type": "string"
+            },
+            {
+              "id": "9d69773a-5bd4-4173-af54-e658913bad2b",
+              "name": "followUpLinkText",
+              "value": "Leave a review",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "e86a26a9-128d-4521-a53c-386027e1f603",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [240, 340]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "787744c8-0c85-48a2-a529-8315e8a63f33",
+                    "leftValue": "={{ $json.triggerEvent }}",
+                    "rightValue": "BOOKING_CREATED",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "New booking"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "5432096f-2e54-422c-a8b5-cf50ac2eaee4",
+                    "leftValue": "={{ $json.triggerEvent }}",
+                    "rightValue": "BOOKING_RESCHEDULED",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Rescheduled"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "58eb9d63-5909-4d1d-a343-2701b9c9c975",
+                    "leftValue": "={{ $json.triggerEvent }}",
+                    "rightValue": "BOOKING_CANCELLED",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Canceled"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "7f0d54c9-a2ed-4f71-a8b1-d94b8d1be9de",
+                    "leftValue": "={{ $json.triggerEvent }}",
+                    "rightValue": "MEETING_ENDED",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Meeting ended"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "4d094b84-9c78-4a0d-a7aa-dc826c23b4be",
+      "name": "Route by event",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.5,
+      "position": [480, 340]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "b7c1c0de-0000-4000-a000-000000000001",
+              "name": "reminders",
+              "type": "array",
+              "value": "={{ (($json.attendees || []).filter(a => a.email)).flatMap(a => [\n  { kind: 'first', hoursBefore: $('Settings').item.json.firstReminderHoursBefore },\n  { kind: 'second', hoursBefore: $('Settings').item.json.secondReminderHoursBefore },\n].map(r => ({ ...r, sendAt: DateTime.fromISO($json.startTime).minus({ hours: r.hoursBefore }) }))\n .filter(r => r.sendAt > $now.plus({ minutes: 5 }) && r.sendAt < $now.plus({ days: 30 }))\n .map(r => ({ kind: r.kind, hoursBefore: r.hoursBefore, sendAt: r.sendAt.toUTC().toISO(), email: a.email, name: a.name || '', timeZone: a.timeZone || 'UTC' }))) }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "92896d94-35d6-4e12-abc6-3f80d50a6a2a",
+      "name": "Plan reminders",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [780, 100]
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "reminders",
+        "options": {}
+      },
+      "id": "31b68215-7f5e-4b67-ad2c-93fba89d99c4",
+      "name": "Split reminders",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1.1,
+      "position": [1020, 100]
+    },
+    {
+      "parameters": {
+        "from": "={{ $('Settings').item.json.senderEmail }}",
+        "to": "={{ $json.email }}",
+        "subject": "={{ $json.kind === 'first' ? 'Reminder' : 'Starting soon' }}: {{ $('Settings').item.json.eventTitle || $('Settings').item.json.title }} on {{ DateTime.fromISO($('Settings').item.json.startTime, { zone: $json.timeZone || 'UTC' }).toFormat(\"LLL d 'at' h:mm a\") }}",
+        "html": "=<div style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;\">\n<p style=\"margin:0 0 16px;font-size:16px;line-height:24px;color:#1f2937;\">Hi{{ $json.name ? ' ' + $json.name.split(' ')[0] : '' }},</p>\n<p style=\"margin:0 0 16px;font-size:16px;line-height:24px;color:#1f2937;\">This is a reminder for <strong>{{ $('Settings').item.json.eventTitle || $('Settings').item.json.title }}</strong> with {{ $('Settings').item.json.organizer?.name || $('Settings').item.json.businessName }} on {{ DateTime.fromISO($('Settings').item.json.startTime, { zone: $json.timeZone || 'UTC' }).toFormat(\"cccc, LLLL d 'at' h:mm a ZZZZ\") }}.</p>\n<p style=\"margin:0 0 16px;font-size:16px;line-height:24px;color:#1f2937;\">{{ ($('Settings').item.json.videoCallData?.url || $('Settings').item.json.metadata?.videoCallUrl || '') ? '<a href=\"' + ($('Settings').item.json.videoCallData?.url || $('Settings').item.json.metadata?.videoCallUrl || '') + '\">Join the meeting</a>'\n  : /^https?:\\/\\//.test(($('Settings').item.json.location || '')) ? '<a href=\"' + ($('Settings').item.json.location || '') + '\">Join the meeting</a>'\n  : ($('Settings').item.json.location || '') && !($('Settings').item.json.location || '').startsWith('integrations:') ? 'Location: ' + ($('Settings').item.json.location || '')\n  : 'See your calendar invite for the link.' }}</p>\n\n\n<p style=\"margin:32px 0 0;font-size:13px;line-height:20px;color:#6b7280;\">Need a different time? <a href=\"{{ $('Settings').item.json.bookerUrl || 'https://cal.com' }}/booking/{{ $('Settings').item.json.uid }}\">Reschedule or cancel</a>.<br>{{ $('Settings').item.json.businessName }}</p>\n</div>",
+        "additionalOptions": {
+          "replyTo": "={{ $('Settings').item.json.replyToEmail }}",
+          "idempotencyKey": "=booking-{{ $('Settings').item.json.uid }}-{{ $json.email }}-{{ $json.kind }}",
+          "scheduledAt": "={{ $json.sendAt }}",
+          "tags": {
+            "tags": [
+              {
+                "name": "flow",
+                "value": "booking_reminder"
+              },
+              {
+                "name": "reminder",
+                "value": "={{ $json.kind }}"
+              }
+            ]
+          }
+        }
+      },
+      "id": "3bd9cf00-00b5-414b-a688-012c8c88b37f",
+      "name": "Schedule reminder",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [1260, 100],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "booking_reminders"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "booking_uid": "={{ $('Settings').item.json.uid }}",
+            "attendee_email": "={{ $('Split reminders').item.json.email }}",
+            "kind": "={{ $('Split reminders').item.json.kind }}",
+            "email_id": "={{ $json.id }}",
+            "status": "scheduled"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "booking_uid",
+              "displayName": "booking_uid",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "attendee_email",
+              "displayName": "attendee_email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "kind",
+              "displayName": "kind",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "email_id",
+              "displayName": "email_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "249c1dfc-3cbf-4b9f-a6b6-7d9a93a0bab0",
+      "name": "Save reminder",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [1500, 100]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "ec848406-a39f-4b49-a8cb-6a1eb42f6d36",
+              "leftValue": "={{ $json.triggerEvent !== 'BOOKING_RESCHEDULED' || !!$json.rescheduleUid }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "989fcdb7-57d0-4478-a3fb-ed82831d8bc8",
+      "name": "Has a booking to cancel?",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.4,
+      "position": [780, 440]
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "booking_reminders"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "booking_uid",
+              "condition": "eq",
+              "keyValue": "={{ $json.triggerEvent === 'BOOKING_RESCHEDULED' ? $json.rescheduleUid : $json.uid }}"
+            },
+            {
+              "keyName": "status",
+              "condition": "eq",
+              "keyValue": "scheduled"
+            }
+          ]
+        },
+        "returnAll": true
+      },
+      "id": "f212c7e3-a160-4a34-a6a1-407043431795",
+      "name": "Find scheduled reminders",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [1020, 440]
+    },
+    {
+      "parameters": {
+        "resource": "email",
+        "operation": "cancel",
+        "emailId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $json.email_id }}"
+        }
+      },
+      "id": "66f1befc-5747-45b0-a281-18c29973f82a",
+      "name": "Cancel reminder",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [1260, 440],
+      "onError": "continueRegularOutput",
+      "retryOnFail": false
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "booking_reminders"
+        },
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "id",
+              "condition": "eq",
+              "keyValue": "={{ $('Find scheduled reminders').item.json.id }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "status": "canceled"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "72d955ca-b652-498d-ae80-345b2ebe0701",
+      "name": "Mark reminder canceled",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [1500, 440]
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "attendees",
+        "options": {}
+      },
+      "id": "93d32433-d95b-46e4-a17d-90ee1454b879",
+      "name": "One item per attendee",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1.1,
+      "position": [780, 780]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "4e0812f6-0e57-4c6b-a432-a113cc7b5c08",
+              "leftValue": "={{ !!$json.email }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "231372d8-15ee-496b-a2c6-9c700e1e00c9",
+      "name": "Attendees with an email",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.4,
+      "position": [1020, 780]
+    },
+    {
+      "parameters": {
+        "from": "={{ $('Settings').item.json.senderEmail }}",
+        "to": "={{ $json.email }}",
+        "subject": "=Thanks for meeting with {{ $('Settings').item.json.businessName }}",
+        "html": "=<div style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;\">\n<p style=\"margin:0 0 16px;font-size:16px;line-height:24px;color:#1f2937;\">Hi{{ $json.name ? ' ' + $json.name.split(' ')[0] : '' }},</p>\n<p style=\"margin:0 0 16px;font-size:16px;line-height:24px;color:#1f2937;\">Thanks for your time at <strong>{{ $('Settings').item.json.eventTitle || $('Settings').item.json.title }}</strong>. If you have a minute, we'd like to hear how it went.</p>\n<p style=\"margin:24px 0;\"><a href=\"{{ $('Settings').item.json.followUpUrl }}\" style=\"display:inline-block;background:#111827;color:#ffffff;text-decoration:none;font-size:15px;font-weight:600;padding:12px 20px;border-radius:6px;\">{{ $('Settings').item.json.followUpLinkText }}</a></p>\n\n<p style=\"margin:32px 0 0;font-size:13px;line-height:20px;color:#6b7280;\">Questions? Reply to this email.<br>{{ $('Settings').item.json.businessName }}</p>\n</div>",
+        "additionalOptions": {
+          "replyTo": "={{ $('Settings').item.json.replyToEmail }}",
+          "idempotencyKey": "=booking-{{ $('Settings').item.json.uid }}-{{ $json.email }}-followup",
+          "tags": {
+            "tags": [
+              {
+                "name": "flow",
+                "value": "booking_followup"
+              }
+            ]
+          }
+        }
+      },
+      "id": "bbd4e11c-1345-48a9-a69c-9964f32c14d5",
+      "name": "Send follow-up",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [1260, 780],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    }
+  ],
+  "connections": {
+    "Cal.com booking events": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Route by event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route by event": {
+      "main": [
+        [
+          {
+            "node": "Plan reminders",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Has a booking to cancel?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Plan reminders",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Has a booking to cancel?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "One item per attendee",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plan reminders": {
+      "main": [
+        [
+          {
+            "node": "Split reminders",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split reminders": {
+      "main": [
+        [
+          {
+            "node": "Schedule reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule reminder": {
+      "main": [
+        [
+          {
+            "node": "Save reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has a booking to cancel?": {
+      "main": [
+        [
+          {
+            "node": "Find scheduled reminders",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find scheduled reminders": {
+      "main": [
+        [
+          {
+            "node": "Cancel reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cancel reminder": {
+      "main": [
+        [
+          {
+            "node": "Mark reminder canceled",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One item per attendee": {
+      "main": [
+        [
+          {
+            "node": "Attendees with an email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Attendees with an email": {
+      "main": [
+        [
+          {
+            "node": "Send follow-up",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

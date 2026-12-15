@@ -1,0 +1,777 @@
+{
+  "name": "Recover failed Stripe payments with scheduled Resend emails",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Recover failed Stripe payments with Resend\n\nWhen a subscription renewal fails, the customer has to update their card before Stripe's retries run out. This workflow emails them a link to pay, follows up twice, and stops as soon as the invoice is paid. It's for SaaS and membership businesses that bill through Stripe.\n\n### How it works\n1. **Stripe invoice events** receives invoice events from Stripe.\n2. On the first failed renewal of an invoice, Resend sends a notice now and schedules a reminder and a final notice. Each email links to the Stripe-hosted invoice page.\n3. The email IDs go into an n8n Data Table, so Stripe's payment retries don't start a second sequence.\n4. When the invoice is paid, voided or marked uncollectible, the scheduled emails are canceled. A paid invoice also gets a confirmation.\n\n### Setup\n1. Install the Resend community node (`n8n-nodes-resend`, tested with 3.7.0).\n2. Create a Data Table named `dunning_emails` with the text columns `invoice_id`, `first_email_id`, `reminder_email_id`, `final_email_id` and `status`.\n3. Add your **Stripe** and **Resend** credentials.\n4. Fill in **Settings**. The sender's domain must be verified in Resend.\n5. In Stripe, go to **Billing > Revenue recovery**. Turn off Stripe's own failed payment emails, so customers don't get two, and check what happens when all retries fail. The final notice says the subscription may be canceled.\n6. Activate the workflow. In test mode, subscribe a test customer with the card `4000 0000 0000 0341` and advance a [test clock](https://docs.stripe.com/billing/testing/test-clocks) past the renewal date. The renewal charge fails and the sequence starts.\n\n### Customization\nChange the copy in the email nodes, or set the delays in **Settings**. Resend can schedule emails up to 30 days ahead.",
+        "height": 896,
+        "width": 480
+      },
+      "id": "b8fd1cbc-d32f-47cd-aa60-e4854a2170a5",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-600, -10]
+    },
+    {
+      "parameters": {
+        "content": "## Route the event\nFailed payments start a sequence. Paid or closed invoices stop one.",
+        "height": 312,
+        "width": 672,
+        "color": 7
+      },
+      "id": "57f835ba-0e9c-4827-a598-2da8ae608b5f",
+      "name": "Sticky Note1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-40, 150]
+    },
+    {
+      "parameters": {
+        "content": "## Start the sequence\nOnly renewals with a customer email, and only once per invoice. One email now, two scheduled in Resend.",
+        "height": 332,
+        "width": 1392,
+        "color": 7
+      },
+      "id": "9e25da28-cb46-40b7-a324-145986a81cab",
+      "name": "Sticky Note2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [680, -10]
+    },
+    {
+      "parameters": {
+        "content": "## Stop the sequence\nCancels the scheduled emails that haven't gone out yet. A cancel fails if the email was already sent, and the workflow carries on.",
+        "height": 312,
+        "width": 1392,
+        "color": 7
+      },
+      "id": "19485905-a809-4f12-a6be-cd5e99a0214f",
+      "name": "Sticky Note3",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [680, 390]
+    },
+    {
+      "parameters": {
+        "events": [
+          "invoice.payment_failed",
+          "invoice.paid",
+          "invoice.voided",
+          "invoice.marked_uncollectible"
+        ]
+      },
+      "id": "3eb84c80-c8b6-4c4d-a734-a007459f40b7",
+      "name": "Stripe invoice events",
+      "type": "n8n-nodes-base.stripeTrigger",
+      "typeVersion": 1,
+      "position": [0, 300],
+      "webhookId": "e9df31a8-3f72-44a9-a973-b761cf3cd15a"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "6d91f2db-a54b-486f-a409-9c9fcec24077",
+              "name": "senderEmail",
+              "value": "Billing <billing@example.com>",
+              "type": "string"
+            },
+            {
+              "id": "ae9f47d8-d56c-411c-a7a7-f7d0f04a152f",
+              "name": "replyToEmail",
+              "value": "support@example.com",
+              "type": "string"
+            },
+            {
+              "id": "7ed02596-7a51-42b8-ac8d-65b4ed63e96b",
+              "name": "companyName",
+              "value": "Example Inc.",
+              "type": "string"
+            },
+            {
+              "id": "693bb153-b217-493f-a7f1-c1853e3d7a3a",
+              "name": "reminderAfterDays",
+              "value": 3,
+              "type": "number"
+            },
+            {
+              "id": "e4ba3f7a-a357-4d84-a7f1-6797afe8c7b4",
+              "name": "finalNoticeAfterDays",
+              "value": 7,
+              "type": "number"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "eff79a90-ebb4-493b-a58f-e0259ff69ff6",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "c3d12adf-b453-4414-a98f-6d69d66851b2",
+                    "leftValue": "={{ $json.type }}",
+                    "rightValue": "invoice.payment_failed",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Payment failed"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "dfc60f0f-1ef6-480b-a8e8-e46bd95c990e",
+                    "leftValue": "={{ $json.type }}",
+                    "rightValue": "invoice.paid",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  },
+                  {
+                    "id": "b93f8724-7e5f-495d-a874-9d7411254b78",
+                    "leftValue": "={{ $json.type }}",
+                    "rightValue": "invoice.voided",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  },
+                  {
+                    "id": "6a381fd2-7ea8-4cc6-a3aa-7f2c1d730adb",
+                    "leftValue": "={{ $json.type }}",
+                    "rightValue": "invoice.marked_uncollectible",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "or"
+              },
+              "renameOutput": true,
+              "outputKey": "Invoice closed"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "9ac3ce70-adc5-443c-a9eb-0c4ef6579895",
+      "name": "Route by event",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.5,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "06c9bf0a-f95d-4f58-ad83-5b5662046b7a",
+              "leftValue": "={{ $('Stripe invoice events').item.json.data.object.billing_reason }}",
+              "rightValue": "subscription_cycle",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "9765e39b-4f86-4c13-ab66-dbdcf63b5121",
+              "leftValue": "={{ $('Stripe invoice events').item.json.data.object.customer_email }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "248190e6-7b3b-43c6-ae0d-d5f332182657",
+      "name": "Renewal with an email?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [720, 160]
+    },
+    {
+      "parameters": {
+        "operation": "rowNotExists",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "dunning_emails"
+        },
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "invoice_id",
+              "condition": "eq",
+              "keyValue": "={{ $('Stripe invoice events').item.json.data.object.id }}"
+            }
+          ]
+        }
+      },
+      "id": "da84dd68-c0bf-41eb-a471-510d2ec09663",
+      "name": "No sequence yet for this invoice",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [960, 140]
+    },
+    {
+      "parameters": {
+        "from": "={{ $('Settings').item.json.senderEmail }}",
+        "to": "={{ $('Stripe invoice events').item.json.data.object.customer_email }}",
+        "subject": "=Your payment to {{ $('Settings').item.json.companyName }} didn't go through",
+        "html": "=<div style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;\">\n<p style=\"margin:0 0 16px;font-size:16px;line-height:24px;color:#1f2937;\">Hi{{ $('Stripe invoice events').item.json.data.object.customer_name ? ' ' + $('Stripe invoice events').item.json.data.object.customer_name.split(' ')[0] : '' }},</p>\n<p style=\"margin:0 0 16px;font-size:16px;line-height:24px;color:#1f2937;\">We tried to charge {{ ['BIF','CLP','DJF','GNF','JPY','KMF','KRW','MGA','PYG','RWF','UGX','VND','VUV','XAF','XOF','XPF'].includes($('Stripe invoice events').item.json.data.object.currency.toUpperCase()) ? $('Stripe invoice events').item.json.data.object.amount_due : ($('Stripe invoice events').item.json.data.object.amount_due / 100).toFixed(2) }} {{ $('Stripe invoice events').item.json.data.object.currency.toUpperCase() }} for your {{ $('Settings').item.json.companyName }} subscription, but the payment failed. This usually means the card expired or the bank declined the charge.</p>\n<p style=\"margin:0 0 16px;font-size:16px;line-height:24px;color:#1f2937;\">Update your payment details to keep your account active:</p>\n<p style=\"margin:24px 0;\"><a href=\"{{ $('Stripe invoice events').item.json.data.object.hosted_invoice_url }}\" style=\"display:inline-block;background:#111827;color:#ffffff;text-decoration:none;font-size:15px;font-weight:600;padding:12px 20px;border-radius:6px;\">Update payment details</a></p>\n\n<p style=\"margin:32px 0 0;font-size:13px;line-height:20px;color:#6b7280;\">Questions? Reply to this email and it goes straight to our team.<br>{{ $('Settings').item.json.companyName }}</p>\n</div>",
+        "additionalOptions": {
+          "replyTo": "={{ $('Settings').item.json.replyToEmail }}",
+          "idempotencyKey": "=dunning-{{ $('Stripe invoice events').item.json.data.object.id }}-1",
+          "tags": {
+            "tags": [
+              {
+                "name": "flow",
+                "value": "dunning"
+              },
+              {
+                "name": "step",
+                "value": "1"
+              }
+            ]
+          }
+        }
+      },
+      "id": "077c830d-6d01-4d83-a5eb-142eac63515f",
+      "name": "Send payment failed notice",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [1200, 140],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "from": "={{ $('Settings').item.json.senderEmail }}",
+        "to": "={{ $('Stripe invoice events').item.json.data.object.customer_email }}",
+        "subject": "=Reminder: your {{ $('Settings').item.json.companyName }} invoice is still unpaid",
+        "html": "=<div style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;\">\n<p style=\"margin:0 0 16px;font-size:16px;line-height:24px;color:#1f2937;\">Hi{{ $('Stripe invoice events').item.json.data.object.customer_name ? ' ' + $('Stripe invoice events').item.json.data.object.customer_name.split(' ')[0] : '' }},</p>\n<p style=\"margin:0 0 16px;font-size:16px;line-height:24px;color:#1f2937;\">Your invoice of {{ ['BIF','CLP','DJF','GNF','JPY','KMF','KRW','MGA','PYG','RWF','UGX','VND','VUV','XAF','XOF','XPF'].includes($('Stripe invoice events').item.json.data.object.currency.toUpperCase()) ? $('Stripe invoice events').item.json.data.object.amount_due : ($('Stripe invoice events').item.json.data.object.amount_due / 100).toFixed(2) }} {{ $('Stripe invoice events').item.json.data.object.currency.toUpperCase() }} is still open. Update your card to keep your subscription active.</p>\n<p style=\"margin:24px 0;\"><a href=\"{{ $('Stripe invoice events').item.json.data.object.hosted_invoice_url }}\" style=\"display:inline-block;background:#111827;color:#ffffff;text-decoration:none;font-size:15px;font-weight:600;padding:12px 20px;border-radius:6px;\">Update payment details</a></p>\n\n<p style=\"margin:32px 0 0;font-size:13px;line-height:20px;color:#6b7280;\">Questions? Reply to this email and it goes straight to our team.<br>{{ $('Settings').item.json.companyName }}</p>\n</div>",
+        "additionalOptions": {
+          "replyTo": "={{ $('Settings').item.json.replyToEmail }}",
+          "idempotencyKey": "=dunning-{{ $('Stripe invoice events').item.json.data.object.id }}-2",
+          "scheduledAt": "={{ $now.plus({ days: $('Settings').item.json.reminderAfterDays }).toISO() }}",
+          "tags": {
+            "tags": [
+              {
+                "name": "flow",
+                "value": "dunning"
+              },
+              {
+                "name": "step",
+                "value": "2"
+              }
+            ]
+          }
+        }
+      },
+      "id": "dd7b003a-1a13-4e43-a439-a6eae0f91cc4",
+      "name": "Schedule reminder",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [1440, 140],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "from": "={{ $('Settings').item.json.senderEmail }}",
+        "to": "={{ $('Stripe invoice events').item.json.data.object.customer_email }}",
+        "subject": "=Final notice: update your payment for {{ $('Settings').item.json.companyName }}",
+        "html": "=<div style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;\">\n<p style=\"margin:0 0 16px;font-size:16px;line-height:24px;color:#1f2937;\">Hi{{ $('Stripe invoice events').item.json.data.object.customer_name ? ' ' + $('Stripe invoice events').item.json.data.object.customer_name.split(' ')[0] : '' }},</p>\n<p style=\"margin:0 0 16px;font-size:16px;line-height:24px;color:#1f2937;\">We still couldn't collect {{ ['BIF','CLP','DJF','GNF','JPY','KMF','KRW','MGA','PYG','RWF','UGX','VND','VUV','XAF','XOF','XPF'].includes($('Stripe invoice events').item.json.data.object.currency.toUpperCase()) ? $('Stripe invoice events').item.json.data.object.amount_due : ($('Stripe invoice events').item.json.data.object.amount_due / 100).toFixed(2) }} {{ $('Stripe invoice events').item.json.data.object.currency.toUpperCase() }} for your subscription. If the invoice stays unpaid, your subscription may be canceled.</p>\n<p style=\"margin:24px 0;\"><a href=\"{{ $('Stripe invoice events').item.json.data.object.hosted_invoice_url }}\" style=\"display:inline-block;background:#111827;color:#ffffff;text-decoration:none;font-size:15px;font-weight:600;padding:12px 20px;border-radius:6px;\">Update payment details</a></p>\n\n<p style=\"margin:32px 0 0;font-size:13px;line-height:20px;color:#6b7280;\">Questions? Reply to this email and it goes straight to our team.<br>{{ $('Settings').item.json.companyName }}</p>\n</div>",
+        "additionalOptions": {
+          "replyTo": "={{ $('Settings').item.json.replyToEmail }}",
+          "idempotencyKey": "=dunning-{{ $('Stripe invoice events').item.json.data.object.id }}-3",
+          "scheduledAt": "={{ $now.plus({ days: $('Settings').item.json.finalNoticeAfterDays }).toISO() }}",
+          "tags": {
+            "tags": [
+              {
+                "name": "flow",
+                "value": "dunning"
+              },
+              {
+                "name": "step",
+                "value": "3"
+              }
+            ]
+          }
+        }
+      },
+      "id": "5a1f6388-1208-43e8-a71e-4da01acbdc60",
+      "name": "Schedule final notice",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [1680, 140],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "dunning_emails"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "invoice_id": "={{ $('Stripe invoice events').item.json.data.object.id }}",
+            "first_email_id": "={{ $('Send payment failed notice').item.json.id }}",
+            "reminder_email_id": "={{ $('Schedule reminder').item.json.id }}",
+            "final_email_id": "={{ $('Schedule final notice').item.json.id }}",
+            "status": "open"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "invoice_id",
+              "displayName": "invoice_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "first_email_id",
+              "displayName": "first_email_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "reminder_email_id",
+              "displayName": "reminder_email_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "final_email_id",
+              "displayName": "final_email_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "ad46ff2f-a280-4164-a2ec-c7c7b7163703",
+      "name": "Save email IDs",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [1920, 140]
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "dunning_emails"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "invoice_id",
+              "condition": "eq",
+              "keyValue": "={{ $('Stripe invoice events').item.json.data.object.id }}"
+            },
+            {
+              "keyName": "status",
+              "condition": "eq",
+              "keyValue": "open"
+            }
+          ]
+        }
+      },
+      "id": "707d2105-c9c2-4326-af20-be988c9339b6",
+      "name": "Find open sequence",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [720, 540]
+    },
+    {
+      "parameters": {
+        "resource": "email",
+        "operation": "cancel",
+        "emailId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Find open sequence').item.json.reminder_email_id }}"
+        }
+      },
+      "id": "2213385b-e611-4191-ac68-c861b2573618",
+      "name": "Cancel reminder",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [960, 540],
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "resource": "email",
+        "operation": "cancel",
+        "emailId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Find open sequence').item.json.final_email_id }}"
+        }
+      },
+      "id": "b4204b58-9fc9-4952-ac65-72824f06eb52",
+      "name": "Cancel final notice",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [1200, 540],
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "dunning_emails"
+        },
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "invoice_id",
+              "condition": "eq",
+              "keyValue": "={{ $('Find open sequence').item.json.invoice_id }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "status": "={{ $('Stripe invoice events').item.json.type === 'invoice.paid' ? 'recovered' : 'closed' }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "00281aaf-37cb-4221-a4cf-0e95958e4767",
+      "name": "Close sequence",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [1440, 540]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "0b7e5525-a0e2-4be0-aa02-765a6792cb3a",
+              "leftValue": "={{ $('Stripe invoice events').item.json.type }}",
+              "rightValue": "invoice.paid",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "de6ca095-d68d-45dd-a5aa-3033be1fef2b",
+      "name": "Was it paid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [1680, 540]
+    },
+    {
+      "parameters": {
+        "from": "={{ $('Settings').item.json.senderEmail }}",
+        "to": "={{ $('Stripe invoice events').item.json.data.object.customer_email }}",
+        "subject": "=Payment received, thank you",
+        "html": "=<div style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;\">\n<p style=\"margin:0 0 16px;font-size:16px;line-height:24px;color:#1f2937;\">Hi{{ $('Stripe invoice events').item.json.data.object.customer_name ? ' ' + $('Stripe invoice events').item.json.data.object.customer_name.split(' ')[0] : '' }},</p>\n<p style=\"margin:0 0 16px;font-size:16px;line-height:24px;color:#1f2937;\">We received your payment of {{ ['BIF','CLP','DJF','GNF','JPY','KMF','KRW','MGA','PYG','RWF','UGX','VND','VUV','XAF','XOF','XPF'].includes($('Stripe invoice events').item.json.data.object.currency.toUpperCase()) ? $('Stripe invoice events').item.json.data.object.amount_paid : ($('Stripe invoice events').item.json.data.object.amount_paid / 100).toFixed(2) }} {{ $('Stripe invoice events').item.json.data.object.currency.toUpperCase() }}. Your subscription is active again, and there's nothing else you need to do.</p>\n\n\n<p style=\"margin:32px 0 0;font-size:13px;line-height:20px;color:#6b7280;\">Questions? Reply to this email and it goes straight to our team.<br>{{ $('Settings').item.json.companyName }}</p>\n</div>",
+        "additionalOptions": {
+          "replyTo": "={{ $('Settings').item.json.replyToEmail }}",
+          "idempotencyKey": "=dunning-{{ $('Stripe invoice events').item.json.data.object.id }}-paid",
+          "tags": {
+            "tags": [
+              {
+                "name": "flow",
+                "value": "dunning"
+              },
+              {
+                "name": "step",
+                "value": "paid"
+              }
+            ]
+          }
+        }
+      },
+      "id": "3b65376e-7d95-4959-a635-e016f4d06cde",
+      "name": "Send payment received",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [1920, 540],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    }
+  ],
+  "connections": {
+    "Stripe invoice events": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Route by event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route by event": {
+      "main": [
+        [
+          {
+            "node": "Renewal with an email?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Find open sequence",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Renewal with an email?": {
+      "main": [
+        [
+          {
+            "node": "No sequence yet for this invoice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "No sequence yet for this invoice": {
+      "main": [
+        [
+          {
+            "node": "Send payment failed notice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send payment failed notice": {
+      "main": [
+        [
+          {
+            "node": "Schedule reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule reminder": {
+      "main": [
+        [
+          {
+            "node": "Schedule final notice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule final notice": {
+      "main": [
+        [
+          {
+            "node": "Save email IDs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find open sequence": {
+      "main": [
+        [
+          {
+            "node": "Cancel reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cancel reminder": {
+      "main": [
+        [
+          {
+            "node": "Cancel final notice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cancel final notice": {
+      "main": [
+        [
+          {
+            "node": "Close sequence",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Close sequence": {
+      "main": [
+        [
+          {
+            "node": "Was it paid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Was it paid?": {
+      "main": [
+        [
+          {
+            "node": "Send payment received",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

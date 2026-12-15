@@ -1,0 +1,979 @@
+{
+  "name": "Extract invoices emailed to Resend into Google Sheets with OpenAI",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Extract invoices emailed to Resend into Google Sheets\n\nGive suppliers one address for invoices, such as `invoices@yourdomain.com`. Resend receives the email, OpenAI reads each PDF, and the invoice lands as a row in Google Sheets. It's for small finance teams that copy invoices into a sheet by hand.\n\n### How it works\n1. **Email received** runs on `email.received` for the invoices address in **Settings**.\n2. Each PDF attachment is downloaded and its text is read.\n3. OpenAI extracts the vendor, invoice number, dates, currency and amounts.\n4. The row is added to your sheet, or updated when the same vendor and invoice number arrive again.\n5. Your accounts team gets one email per message. Rows that miss a vendor, number or total are marked `needs review`.\n\nThe workflow never replies to senders. For an email without a PDF, your team gets a note.\n\n### Setup\n1. Install the Resend community node (`n8n-nodes-resend`, tested with 3.7.0).\n2. [Enable receiving](https://resend.com/docs/dashboard/receiving/introduction) on your domain in Resend.\n3. Create a sheet whose tab name matches `sheetName` in **Settings**, with these headers in row 1: `key`, `status`, `vendor`, `invoice_number`, `invoice_date`, `due_date`, `currency`, `subtotal`, `tax`, `total`, `from`, `subject`, `file`, `received_at`, `email_id`.\n4. Add a **Resend** API key credential for **Email received**, which creates the webhook. The other Resend nodes can use OAuth2 or the same key. Add **OpenAI** and **Google Sheets** credentials too.\n5. Fill in **Settings**. Anyone can email the address, so list your vendors in `allowedSenders` to mark rows from other senders `needs review`. Then activate the workflow and email a test invoice.\n\nPDFs without a text layer, such as scans, skip the model and are marked `needs review`.",
+        "height": 878,
+        "width": 520
+      },
+      "id": "a183e0e2-3f8d-4013-a86f-ba955ef3cc98",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-640, -50]
+    },
+    {
+      "parameters": {
+        "content": "## Filter the email\nOnly mail for the invoices address. Our own summaries are ignored, so there are no loops.",
+        "height": 312,
+        "width": 912,
+        "color": 7
+      },
+      "id": "3112bd4e-1d7f-4801-a9a5-cfb537fef789",
+      "name": "Sticky Note1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-40, 150]
+    },
+    {
+      "parameters": {
+        "content": "## Read each PDF\nResend gives a short-lived download link for each attachment.",
+        "height": 312,
+        "width": 1152,
+        "color": 7
+      },
+      "id": "cf948a4d-a2db-4770-a0ad-41fa24332ff0",
+      "name": "Sticky Note2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [920, 50]
+    },
+    {
+      "parameters": {
+        "content": "## Extract and save\nPDFs without text skip the model. Rows are keyed on vendor and invoice number, so a resent invoice updates its row.",
+        "height": 480,
+        "width": 1232,
+        "color": 7
+      },
+      "id": "2bcb7709-d19d-4eb8-a7b4-ed136140dfc1",
+      "name": "Sticky Note3",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [2120, -50]
+    },
+    {
+      "parameters": {
+        "content": "## Tell the team\nOne email per received message, with the rows to check.",
+        "height": 312,
+        "width": 432,
+        "color": 7
+      },
+      "id": "e2402847-0b64-416f-aaf3-a60f9b3c3bd6",
+      "name": "Sticky Note4",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [3400, 50]
+    },
+    {
+      "parameters": {
+        "content": "## No PDF attached\nA person decides what to do.",
+        "height": 312,
+        "width": 192,
+        "color": 7
+      },
+      "id": "db09a030-99da-4a57-ab45-9f792a593c2c",
+      "name": "Sticky Note5",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [920, 410]
+    },
+    {
+      "parameters": {
+        "webhookSetup": "automatic",
+        "path": "resend-invoices-inbox-to-sheets",
+        "events": ["email.received"]
+      },
+      "id": "571e9eb3-4fa2-41a3-a0e3-128ceec62f3e",
+      "name": "Email received",
+      "type": "n8n-nodes-resend.resendTrigger",
+      "typeVersion": 1.1,
+      "position": [0, 300],
+      "webhookId": "e04ffa9f-8c5a-40c8-ad8f-a04c5660a40b"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d5e2a665-5447-4363-a415-343b42d9ba8d",
+              "name": "invoicesAddress",
+              "value": "invoices@example.com",
+              "type": "string"
+            },
+            {
+              "id": "5a3dad24-658b-4dda-a2e0-380756039f7c",
+              "name": "accountsEmail",
+              "value": "accounts@example.com",
+              "type": "string"
+            },
+            {
+              "id": "d8233b4d-ee61-424e-a1aa-6c3f9d0cfd74",
+              "name": "allowedSenders",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "025cf6c2-ac27-4f8f-abe0-fe6ca75bfc38",
+              "name": "senderEmail",
+              "value": "Invoices <invoices@example.com>",
+              "type": "string"
+            },
+            {
+              "id": "fb779187-26f0-40c1-a604-314db54a7e01",
+              "name": "spreadsheetUrl",
+              "value": "https://docs.google.com/spreadsheets/d/YOUR_SPREADSHEET_ID/edit",
+              "type": "string"
+            },
+            {
+              "id": "90a03179-b950-4058-add7-3477b7536b1f",
+              "name": "sheetName",
+              "value": "Invoices",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "65b8784a-1049-4619-a6d5-6847c463c24d",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "5c188966-9074-411a-aad8-a993c29d50b5",
+              "leftValue": "={{ [...($json.data.to ?? []), ...($json.data.cc ?? []), ...($json.data.received_for ?? [])].map(a => (a.match(/<([^>]+)>/)?.[1] ?? a).trim().toLowerCase()).includes(($('Settings').first().json.invoicesAddress.match(/<([^>]+)>/)?.[1] ?? $('Settings').first().json.invoicesAddress).trim().toLowerCase()) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "9d5de035-009a-4c70-a607-f44aa0156457",
+              "leftValue": "={{ ($json.data.from.match(/<([^>]+)>/)?.[1] ?? $json.data.from).trim().toLowerCase() === ($('Settings').first().json.senderEmail.match(/<([^>]+)>/)?.[1] ?? $('Settings').first().json.senderEmail).trim().toLowerCase() }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "false",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "71897800-eab1-4854-ab1b-d799239a2e9d",
+      "name": "Only mail for the invoices address",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.4,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "b4f9eb85-072d-4ba5-a3f4-1e0a13a059cf",
+              "leftValue": "={{ ($json.data.attachments ?? []).some(a => (a.content_type === 'application/pdf' || /\\.pdf$/i.test(a.filename ?? ''))) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "3da5fd27-93c9-4779-af15-2433a5e0b713",
+      "name": "Has a PDF?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [720, 300]
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "data.attachments",
+        "options": {}
+      },
+      "id": "eba33b88-a782-403b-aab1-8074d27cb1fb",
+      "name": "One item per attachment",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [960, 200]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "24dd54c1-2065-49ab-a12e-39808bfbd3b0",
+              "leftValue": "={{ ($json.content_type === 'application/pdf' || /\\.pdf$/i.test($json.filename ?? '')) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "2f38784e-96fd-48a4-a497-0e34d42c0fbd",
+      "name": "Keep PDFs",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.4,
+      "position": [1200, 200]
+    },
+    {
+      "parameters": {
+        "resource": "receivingEmails",
+        "operation": "getAttachment",
+        "receivedEmailId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Email received').first().json.data.email_id }}"
+        },
+        "receivedAttachmentId": "={{ $json.id }}"
+      },
+      "id": "1b12af3b-8d77-4f4f-a711-56b69f3f8962",
+      "name": "Get download link",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [1440, 200],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.download_url }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "id": "1f69460d-d418-454b-a9c2-98d61c65e42c",
+      "name": "Download PDF",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [1680, 200]
+    },
+    {
+      "parameters": {
+        "operation": "pdf",
+        "options": {}
+      },
+      "id": "24811d25-fda8-45ee-a471-050bfa80dc73",
+      "name": "Read PDF text",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.2,
+      "position": [1920, 200],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "96d2c86f-985d-4fa8-a9d0-484e31a1feed",
+              "leftValue": "={{ ($json.text ?? '').trim() }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "daf17109-2ca9-413e-ae81-407f260d4eed",
+      "name": "Has text?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [2160, 200]
+    },
+    {
+      "parameters": {
+        "text": "={{ ($json.text ?? '').slice(0, 20000) }}",
+        "attributes": {
+          "attributes": [
+            {
+              "name": "vendor",
+              "type": "string",
+              "description": "Name of the company that issued the invoice",
+              "required": true
+            },
+            {
+              "name": "invoice_number",
+              "type": "string",
+              "description": "The invoice number as printed",
+              "required": false
+            },
+            {
+              "name": "invoice_date",
+              "type": "date",
+              "description": "Date the invoice was issued",
+              "required": false
+            },
+            {
+              "name": "due_date",
+              "type": "date",
+              "description": "Date the payment is due",
+              "required": false
+            },
+            {
+              "name": "currency",
+              "type": "string",
+              "description": "ISO 4217 currency code, for example EUR or USD",
+              "required": false
+            },
+            {
+              "name": "subtotal",
+              "type": "number",
+              "description": "Amount before tax",
+              "required": false
+            },
+            {
+              "name": "tax",
+              "type": "number",
+              "description": "Total tax amount",
+              "required": false
+            },
+            {
+              "name": "total",
+              "type": "number",
+              "description": "Total amount to pay, including tax",
+              "required": false
+            }
+          ]
+        },
+        "options": {
+          "systemPromptTemplate": "You read supplier invoices. Only extract values printed on the invoice. Leave a value empty when it is not on the invoice. Never guess amounts."
+        }
+      },
+      "id": "05a37c51-47b5-4f1e-ac5e-e141d4d100be",
+      "name": "Extract invoice fields",
+      "type": "@n8n/n8n-nodes-langchain.informationExtractor",
+      "typeVersion": 1.2,
+      "position": [2400, 100],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-5-mini"
+        },
+        "options": {}
+      },
+      "id": "79703370-f8ce-4d27-a7c4-3b7525e5aaec",
+      "name": "OpenAI model for invoices",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [2460, 300]
+    },
+    {
+      "parameters": {},
+      "id": "40c52214-4f3a-4ccb-a802-9fe22cebd5c6",
+      "name": "Collect results",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [2720, 200]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "r0-key",
+              "name": "key",
+              "value": "={{ $json.output?.vendor && $json.output?.invoice_number ? ($json.output?.vendor + '|' + $json.output?.invoice_number).toLowerCase().replace(/\\s+/g, ' ').trim() : $('Email received').first().json.data.email_id + '|' + $('Keep PDFs').item.json.filename }}",
+              "type": "string"
+            },
+            {
+              "id": "r1-status",
+              "name": "status",
+              "value": "={{ $json.output?.vendor && $json.output?.invoice_number && typeof $json.output?.total === 'number' && ($('Settings').first().json.allowedSenders.split(',').map(a => a.trim().toLowerCase().replace(/^@/, '')).filter(Boolean).length === 0 || $('Settings').first().json.allowedSenders.split(',').map(a => a.trim().toLowerCase().replace(/^@/, '')).filter(Boolean).some(a => a.includes('@') ? ($('Email received').first().json.data.from.match(/<([^>]+)>/)?.[1] ?? $('Email received').first().json.data.from).trim().toLowerCase() === a : ($('Email received').first().json.data.from.match(/<([^>]+)>/)?.[1] ?? $('Email received').first().json.data.from).trim().toLowerCase().endsWith('@' + a))) ? 'new' : 'needs review' }}",
+              "type": "string"
+            },
+            {
+              "id": "r2-vendor",
+              "name": "vendor",
+              "value": "={{ $json.output?.vendor ?? '' }}",
+              "type": "string"
+            },
+            {
+              "id": "r3-invoice_number",
+              "name": "invoice_number",
+              "value": "={{ $json.output?.invoice_number ?? '' }}",
+              "type": "string"
+            },
+            {
+              "id": "r4-invoice_date",
+              "name": "invoice_date",
+              "value": "={{ $json.output?.invoice_date ?? '' }}",
+              "type": "string"
+            },
+            {
+              "id": "r5-due_date",
+              "name": "due_date",
+              "value": "={{ $json.output?.due_date ?? '' }}",
+              "type": "string"
+            },
+            {
+              "id": "r6-currency",
+              "name": "currency",
+              "value": "={{ ($json.output?.currency ?? '').toUpperCase() }}",
+              "type": "string"
+            },
+            {
+              "id": "r7-subtotal",
+              "name": "subtotal",
+              "value": "={{ $json.output?.subtotal ?? '' }}",
+              "type": "string"
+            },
+            {
+              "id": "r8-tax",
+              "name": "tax",
+              "value": "={{ $json.output?.tax ?? '' }}",
+              "type": "string"
+            },
+            {
+              "id": "r9-total",
+              "name": "total",
+              "value": "={{ $json.output?.total ?? '' }}",
+              "type": "string"
+            },
+            {
+              "id": "r10-from",
+              "name": "from",
+              "value": "={{ $('Email received').first().json.data.from }}",
+              "type": "string"
+            },
+            {
+              "id": "r11-subject",
+              "name": "subject",
+              "value": "={{ $('Email received').first().json.data.subject }}",
+              "type": "string"
+            },
+            {
+              "id": "r12-file",
+              "name": "file",
+              "value": "={{ $('Keep PDFs').item.json.filename }}",
+              "type": "string"
+            },
+            {
+              "id": "r13-received_at",
+              "name": "received_at",
+              "value": "={{ $('Email received').first().json.data.created_at }}",
+              "type": "string"
+            },
+            {
+              "id": "r14-email_id",
+              "name": "email_id",
+              "value": "={{ $('Email received').first().json.data.email_id }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b5771a3a-5c72-42e5-afc6-cc3b69f0fa1e",
+      "name": "Prepare the row",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [2960, 200]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "url",
+          "value": "={{ $('Settings').first().json.spreadsheetUrl }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "={{ $('Settings').first().json.sheetName }}"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "key": "={{ $json.key }}",
+            "status": "={{ $json.status }}",
+            "vendor": "={{ $json.vendor }}",
+            "invoice_number": "={{ $json.invoice_number }}",
+            "invoice_date": "={{ $json.invoice_date }}",
+            "due_date": "={{ $json.due_date }}",
+            "currency": "={{ $json.currency }}",
+            "subtotal": "={{ $json.subtotal }}",
+            "tax": "={{ $json.tax }}",
+            "total": "={{ $json.total }}",
+            "from": "={{ $json.from }}",
+            "subject": "={{ $json.subject }}",
+            "file": "={{ $json.file }}",
+            "received_at": "={{ $json.received_at }}",
+            "email_id": "={{ $json.email_id }}"
+          },
+          "matchingColumns": ["key"],
+          "schema": [
+            {
+              "id": "key",
+              "displayName": "key",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "vendor",
+              "displayName": "vendor",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "invoice_number",
+              "displayName": "invoice_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "invoice_date",
+              "displayName": "invoice_date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "due_date",
+              "displayName": "due_date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "currency",
+              "displayName": "currency",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "subtotal",
+              "displayName": "subtotal",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "tax",
+              "displayName": "tax",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "total",
+              "displayName": "total",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "from",
+              "displayName": "from",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "subject",
+              "displayName": "subject",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "file",
+              "displayName": "file",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "received_at",
+              "displayName": "received_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "email_id",
+              "displayName": "email_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "6ef87b1e-d521-4dd0-aecd-1f6cd088f329",
+      "name": "Add or update in sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [3200, 200]
+    },
+    {
+      "parameters": {
+        "aggregate": "aggregateAllItemData",
+        "destinationFieldName": "rows",
+        "options": {}
+      },
+      "id": "98e7d26b-ab04-49ea-a79b-24aa3ab539d0",
+      "name": "Combine invoices",
+      "type": "n8n-nodes-base.aggregate",
+      "typeVersion": 1,
+      "position": [3440, 200]
+    },
+    {
+      "parameters": {
+        "from": "={{ $('Settings').first().json.senderEmail }}",
+        "to": "={{ $('Settings').first().json.accountsEmail }}",
+        "subject": "={{ $('Prepare the row').all().map(i => i.json).some(r => r.status === 'needs review') ? 'Check invoice from ' : 'New invoice from ' }}{{ $('Prepare the row').all().map(i => i.json)[0].vendor || $('Email received').first().json.data.from }}",
+        "html": "=<div style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;\">\n<p style=\"margin:0 0 16px;font-size:16px;line-height:24px;color:#1f2937;\">{{ $('Prepare the row').all().map(i => i.json).length }} invoice{{ $('Prepare the row').all().map(i => i.json).length === 1 ? '' : 's' }} from {{ String(($('Email received').first().json.data.from) ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;') }} added to your sheet:</p>\n<p style=\"margin:0 0 16px;font-size:16px;line-height:24px;color:#1f2937;\">{{ $('Prepare the row').all().map(i => i.json).map(r => '<b>' + String((r.vendor || r.file) ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;') + '</b> ' + String((r.invoice_number || 'no number') ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;') + ': ' + (r.total !== '' ? String((r.total + ' ' + r.currency) ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;') : 'no total') + (r.status === 'needs review' ? ' (needs review)' : '')).join('<br>') }}</p>\n\n\n<p style=\"margin:32px 0 0;font-size:13px;line-height:20px;color:#6b7280;\">Rows marked needs review are missing a vendor, number or total, or came from a sender that isn't on your list. Open the PDF and check them.</p>\n</div>",
+        "additionalOptions": {
+          "idempotencyKey": "=invoice-summary-{{ $('Email received').first().json.data.email_id }}"
+        }
+      },
+      "id": "59a7b700-d0dc-4b07-a778-7a2eaf965886",
+      "name": "Send summary to accounts",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [3680, 200],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "from": "={{ $('Settings').first().json.senderEmail }}",
+        "to": "={{ $('Settings').first().json.accountsEmail }}",
+        "subject": "=No PDF in email from {{ $('Email received').first().json.data.from }}",
+        "html": "=<div style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;\">\n<p style=\"margin:0 0 16px;font-size:16px;line-height:24px;color:#1f2937;\">An email reached {{ String(($('Settings').first().json.invoicesAddress) ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;') }} without a PDF attachment, so nothing was added to the sheet.</p>\n<p style=\"margin:0 0 16px;font-size:16px;line-height:24px;color:#1f2937;\"><b>From:</b> {{ String(($('Email received').first().json.data.from) ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;') }}<br><b>Subject:</b> {{ String(($('Email received').first().json.data.subject) ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;') }}</p>\n<p style=\"margin:0 0 16px;font-size:16px;line-height:24px;color:#1f2937;\">Some vendors send a link to the invoice instead. Open the email in Resend under Receiving to check it.</p>\n\n\n\n</div>",
+        "additionalOptions": {
+          "idempotencyKey": "=invoice-missing-{{ $('Email received').first().json.data.email_id }}"
+        }
+      },
+      "id": "6d6aa805-2545-491d-a43a-31b037aec02d",
+      "name": "Tell accounts no PDF arrived",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [960, 560],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    }
+  ],
+  "connections": {
+    "Email received": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Only mail for the invoices address",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Only mail for the invoices address": {
+      "main": [
+        [
+          {
+            "node": "Has a PDF?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has a PDF?": {
+      "main": [
+        [
+          {
+            "node": "One item per attachment",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Tell accounts no PDF arrived",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One item per attachment": {
+      "main": [
+        [
+          {
+            "node": "Keep PDFs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Keep PDFs": {
+      "main": [
+        [
+          {
+            "node": "Get download link",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get download link": {
+      "main": [
+        [
+          {
+            "node": "Download PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download PDF": {
+      "main": [
+        [
+          {
+            "node": "Read PDF text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read PDF text": {
+      "main": [
+        [
+          {
+            "node": "Has text?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has text?": {
+      "main": [
+        [
+          {
+            "node": "Extract invoice fields",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Collect results",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Extract invoice fields": {
+      "main": [
+        [
+          {
+            "node": "Collect results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Collect results": {
+      "main": [
+        [
+          {
+            "node": "Prepare the row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare the row": {
+      "main": [
+        [
+          {
+            "node": "Add or update in sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Add or update in sheet": {
+      "main": [
+        [
+          {
+            "node": "Combine invoices",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Combine invoices": {
+      "main": [
+        [
+          {
+            "node": "Send summary to accounts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI model for invoices": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Extract invoice fields",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

@@ -1,0 +1,657 @@
+{
+  "name": "Write a weekly newsletter from RSS feeds and send it as a Resend Broadcast after approval",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Write a weekly newsletter from RSS feeds with Resend Broadcasts\n\nTurns your blog, changelog or any RSS feeds into a weekly email, and sends it only after an editor approves it. It's for teams that publish regularly and want a newsletter without writing one from scratch each week.\n\n### How it works\n1. **Every Monday at 09:00** starts the run.\n2. The workflow reads each feed and keeps the newest articles from the last 7 days. With no new articles, it stops.\n3. An OpenAI model writes the subject, preview text, intro and a summary per article. Titles and links come from the feeds, not the model.\n4. Resend creates a draft Broadcast for your Segment, and Topic if you set one.\n5. The editor gets an email with a link to the draft and two buttons. **Send now** sends the Broadcast. **Keep as draft** leaves it in Resend to edit and send by hand.\n\n### Setup\n1. Install the Resend community node (`n8n-nodes-resend`, tested with 3.7.0).\n2. Add a **Resend** credential and an **OpenAI** credential.\n3. Copy your Segment ID from the Resend Dashboard into **Settings**, and the Topic ID if you use Topics.\n4. Fill in the rest of **Settings**: feed URLs, sender, editor and wait time. The sender's domain must be verified in Resend.\n5. Run the workflow once and check the draft in Resend before you activate it.\n\n### Customization\nChange the system message in **Write the newsletter** for a different tone, or edit the layout in **Build email HTML**.",
+        "height": 823,
+        "width": 480
+      },
+      "id": "59116ffe-78bb-46ee-a31e-e0aa77c378fc",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-600, 150]
+    },
+    {
+      "parameters": {
+        "content": "## Collect this week's articles\nOne request per feed. A feed that fails is skipped, and with no new articles nothing else runs.",
+        "height": 312,
+        "width": 2112,
+        "color": 7
+      },
+      "id": "964119ed-0b7a-4a1e-a5c0-18d1a653998d",
+      "name": "Sticky Note1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-40, 150]
+    },
+    {
+      "parameters": {
+        "content": "## Write and draft\nThe model writes the copy. The email links to the original articles and includes Resend's unsubscribe link.",
+        "height": 500,
+        "width": 832,
+        "color": 7
+      },
+      "id": "8b2fea2d-a358-4c1e-a3ff-22fe673cff7b",
+      "name": "Sticky Note2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-40, 610]
+    },
+    {
+      "parameters": {
+        "content": "## Approve before sending\nNothing goes out until the editor clicks **Send now**. A draft that isn't approved stays in the Resend Dashboard.",
+        "height": 512,
+        "width": 672,
+        "color": 7
+      },
+      "id": "45de31e5-2d1c-441d-a41e-dfe51aaa0c97",
+      "name": "Sticky Note3",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [840, 510]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "triggerAtDay": [1],
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      },
+      "id": "392ea569-7253-4284-a8fd-9d550d65abce",
+      "name": "Every Monday at 09:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 300]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d7ad3483-1e26-490b-ab14-ce2d532585b7",
+              "name": "newsletterName",
+              "value": "Example Weekly",
+              "type": "string"
+            },
+            {
+              "id": "d55481d9-a97a-4c87-adff-1942d9b0e336",
+              "name": "feedUrls",
+              "value": "[\"https://example.com/blog/rss.xml\", \"https://example.com/changelog/rss.xml\"]",
+              "type": "array"
+            },
+            {
+              "id": "d542036d-9374-40a0-a379-c30912842f4d",
+              "name": "lookbackDays",
+              "value": 7,
+              "type": "number"
+            },
+            {
+              "id": "cdb750e4-74d4-445d-a040-38375ec905ff",
+              "name": "maxItems",
+              "value": 8,
+              "type": "number"
+            },
+            {
+              "id": "ba78a958-56f0-456e-aac9-2109586cf3d7",
+              "name": "segmentId",
+              "value": "00000000-0000-0000-0000-000000000000",
+              "type": "string"
+            },
+            {
+              "id": "85009195-7ec0-47d3-aa23-de430523f12b",
+              "name": "topicId",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "924972dd-17aa-46b4-a932-eb1cb9a72663",
+              "name": "senderEmail",
+              "value": "Example Weekly <newsletter@example.com>",
+              "type": "string"
+            },
+            {
+              "id": "293ae251-cf53-4b26-a449-8016e4f2b4fa",
+              "name": "replyToEmail",
+              "value": "editor@example.com",
+              "type": "string"
+            },
+            {
+              "id": "33fc079b-e255-4ff7-aa19-ac3841b31670",
+              "name": "editorEmail",
+              "value": "editor@example.com",
+              "type": "string"
+            },
+            {
+              "id": "ac2e01c6-d83b-455a-acb9-94fbf4dce279",
+              "name": "approvalWaitHours",
+              "value": 48,
+              "type": "number"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "f6f845de-2db1-4dce-a542-488d039fbc9e",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "feedUrls",
+        "options": {
+          "destinationFieldName": "feedUrl"
+        }
+      },
+      "id": "0ed6c2c2-2688-4220-a92e-2ff525c3e087",
+      "name": "One item per feed",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1.1,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.feedUrl }}",
+        "options": {}
+      },
+      "id": "4a37a824-f47a-47a0-a756-db16363687e6",
+      "name": "Read feeds",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.2,
+      "position": [720, 300],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "3072b68a-f974-4863-a848-17bcc995cec0",
+              "leftValue": "={{ !!$json.isoDate && DateTime.fromISO($json.isoDate) >= $now.minus({ days: $('Settings').first().json.lookbackDays }) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "38e7ce14-7850-4fbb-ab9b-bebe211b1458",
+      "name": "Published in the lookback window",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.4,
+      "position": [960, 300]
+    },
+    {
+      "parameters": {
+        "sortFieldsUi": {
+          "sortField": [
+            {
+              "fieldName": "isoDate",
+              "order": "descending"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "efe906f2-9800-435d-a74a-4ff080fe0596",
+      "name": "Newest first",
+      "type": "n8n-nodes-base.sort",
+      "typeVersion": 1,
+      "position": [1200, 300]
+    },
+    {
+      "parameters": {
+        "maxItems": "={{ $('Settings').first().json.maxItems }}"
+      },
+      "id": "6e5c97b2-95e5-4881-a9b3-b87c8a85e99c",
+      "name": "Keep the top articles",
+      "type": "n8n-nodes-base.limit",
+      "typeVersion": 1,
+      "position": [1440, 300]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "pick-article-fields-title",
+              "name": "title",
+              "value": "={{ $json.title }}",
+              "type": "string"
+            },
+            {
+              "id": "pick-article-fields-link",
+              "name": "link",
+              "value": "={{ $json.link }}",
+              "type": "string"
+            },
+            {
+              "id": "pick-article-fields-snippet",
+              "name": "snippet",
+              "value": "={{ ($json.contentSnippet ?? '').slice(0, 600) }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "e85ada8e-b500-4a0a-a37f-896e170c35c3",
+      "name": "Pick article fields",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [1680, 300]
+    },
+    {
+      "parameters": {
+        "aggregate": "aggregateAllItemData",
+        "destinationFieldName": "articles"
+      },
+      "id": "feff4a27-a474-41e9-a026-8929a8d6c1fb",
+      "name": "Collect articles",
+      "type": "n8n-nodes-base.aggregate",
+      "typeVersion": 1,
+      "position": [1920, 300]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Write this week's issue of {{ $('Settings').first().json.newsletterName }}. Here are the articles, as a JSON list. The index of each article is its position in the list, starting at 0.\n\n{{ JSON.stringify($json.articles.map((a, index) => ({ index, title: a.title, snippet: a.snippet }))) }}",
+        "hasOutputParser": true,
+        "messages": {
+          "messageValues": [
+            {
+              "message": "You write a short weekly email newsletter. Write like a developer explaining things to a colleague: plain words, short sentences, concrete facts from the articles. Don't invent facts, numbers or quotes. Don't use hype words, emoji or exclamation marks. Write one summary for every article."
+            }
+          ]
+        }
+      },
+      "id": "b432ab15-473c-4196-ad3b-9af393e343de",
+      "name": "Write the newsletter",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [0, 760]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-5-mini"
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "id": "9c987efa-cb77-4654-a98a-f14e7888e8d0",
+      "name": "Newsletter writer (OpenAI)",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [0, 980]
+    },
+    {
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"subject\": {\n      \"type\": \"string\",\n      \"description\": \"Email subject, under 60 characters, no emoji\"\n    },\n    \"previewText\": {\n      \"type\": \"string\",\n      \"description\": \"Preview text shown after the subject in the inbox, under 100 characters\"\n    },\n    \"intro\": {\n      \"type\": \"string\",\n      \"description\": \"Two or three sentences that open the newsletter\"\n    },\n    \"summaries\": {\n      \"type\": \"array\",\n      \"description\": \"One entry per article, in the order given\",\n      \"items\": {\n        \"type\": \"object\",\n        \"properties\": {\n          \"index\": {\n            \"type\": \"integer\",\n            \"description\": \"The index of the article in the input list\"\n          },\n          \"summary\": {\n            \"type\": \"string\",\n            \"description\": \"Two sentences on what the article says and why it matters to the reader\"\n          }\n        },\n        \"required\": [\n          \"index\",\n          \"summary\"\n        ]\n      }\n    }\n  },\n  \"required\": [\n    \"subject\",\n    \"previewText\",\n    \"intro\",\n    \"summaries\"\n  ]\n}"
+      },
+      "id": "c10a11b5-f1de-43fb-a9eb-d77cad8139d4",
+      "name": "Newsletter format",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [200, 980]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "build-email-html-html",
+              "name": "html",
+              "value": "={{ (() => {\n  const out = $('Write the newsletter').item.json.output;\n  const articles = $('Collect articles').item.json.articles;\n  const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;');\n  const p = 'margin:0 0 16px;font-size:16px;line-height:24px;color:#1f2937;';\n  const blocks = out.summaries\n    .filter((s) => articles[s.index])\n    .map((s) => {\n      const a = articles[s.index];\n      return '<h2 style=\"margin:32px 0 8px;font-size:18px;line-height:26px;color:#111827;\">' + esc(a.title) + '</h2>'\n        + '<p style=\"' + p + '\">' + esc(s.summary) + '</p>'\n        + '<p style=\"' + p + '\"><a href=\"' + esc(a.link) + '\" style=\"color:#111827;font-weight:600;\">Read the article</a></p>';\n    })\n    .join('');\n  const unsubscribe = '{'.repeat(3) + 'RESEND_UNSUBSCRIBE_URL' + '}'.repeat(3);\n  return '<div style=\"font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;\">'\n    + '<p style=\"' + p + '\">' + esc(out.intro) + '</p>'\n    + blocks\n    + '<p style=\"margin:40px 0 0;font-size:13px;line-height:20px;color:#6b7280;\">You get this email because you subscribed to ' + esc($('Settings').first().json.newsletterName) + '. <a href=\"' + unsubscribe + '\" style=\"color:#6b7280;\">Unsubscribe</a></p>'\n    + '</div>';\n})() }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "e6682923-cd28-4f1c-aac6-20aaa643bf2c",
+      "name": "Build email HTML",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [400, 760]
+    },
+    {
+      "parameters": {
+        "resource": "broadcasts",
+        "operation": "create",
+        "segmentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Settings').first().json.segmentId }}"
+        },
+        "broadcastFrom": "={{ $('Settings').first().json.senderEmail }}",
+        "broadcastSubject": "={{ $('Write the newsletter').item.json.output.subject }}",
+        "broadcastHtml": "={{ $json.html }}",
+        "broadcastCreateOptions": {
+          "name": "={{ $('Settings').first().json.newsletterName }} {{ $now.toFormat('yyyy-MM-dd') }}",
+          "previewText": "={{ $('Write the newsletter').item.json.output.previewText }}",
+          "replyTo": "={{ $('Settings').first().json.replyToEmail }}",
+          "topicId": "={{ $('Settings').first().json.topicId }}"
+        }
+      },
+      "id": "7dcf0a69-8e26-44b7-a975-6045dbd2f623",
+      "name": "Create Broadcast draft",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [640, 760],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "resource": "email",
+        "operation": "sendAndWait",
+        "sendFrom": "={{ $('Settings').first().json.senderEmail }}",
+        "sendTo": "={{ $('Settings').first().json.editorEmail }}",
+        "subject": "=Approve the next {{ $('Settings').first().json.newsletterName }} issue: {{ $('Write the newsletter').item.json.output.subject }}",
+        "message": "=This week's issue of {{ $('Settings').first().json.newsletterName }} is ready as a draft Broadcast in Resend.\n\nSubject: {{ $('Write the newsletter').item.json.output.subject }}\nArticles: {{ $('Write the newsletter').item.json.output.summaries.length }}\n\nPreview and edit it in Resend:\nhttps://resend.com/broadcasts/{{ $('Create Broadcast draft').item.json.id }}\n\nSend it now, or keep it as a draft and send it from the Resend Dashboard when it's ready. Without an answer within {{ $('Settings').first().json.approvalWaitHours }} hours, it stays a draft.",
+        "approvalOptions": {
+          "values": {
+            "approvalType": "double",
+            "approveLabel": "Send now",
+            "disapproveLabel": "Keep as draft"
+          }
+        },
+        "options": {
+          "limitWaitTime": {
+            "values": {
+              "limitType": "afterTimeInterval",
+              "resumeAmount": "={{ $('Settings').first().json.approvalWaitHours }}",
+              "resumeUnit": "hours"
+            }
+          },
+          "appendAttribution": false
+        }
+      },
+      "id": "2b646437-2407-4fa4-af25-c21b3e18b6d0",
+      "name": "Ask the editor to approve",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [880, 760],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "191459f8-c521-4c3d-a2ff-ae98667f9434",
+              "leftValue": "={{ $json.data?.approved ?? false }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "ae7204ab-d09c-4f43-a840-dd5c562b19e8",
+      "name": "Approved?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [1120, 760]
+    },
+    {
+      "parameters": {
+        "resource": "broadcasts",
+        "operation": "send",
+        "broadcastId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Create Broadcast draft').item.json.id }}"
+        },
+        "broadcastSendOptions": {}
+      },
+      "id": "7015cdd7-95d1-49ae-a2ab-b9c0cbf8dbe3",
+      "name": "Send the Broadcast",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [1360, 660],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {},
+      "id": "64cff86c-29db-4fd5-ab87-0f3c96f9df52",
+      "name": "Keep the draft",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [1360, 860]
+    }
+  ],
+  "connections": {
+    "Every Monday at 09:00": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "One item per feed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One item per feed": {
+      "main": [
+        [
+          {
+            "node": "Read feeds",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read feeds": {
+      "main": [
+        [
+          {
+            "node": "Published in the lookback window",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Published in the lookback window": {
+      "main": [
+        [
+          {
+            "node": "Newest first",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Newest first": {
+      "main": [
+        [
+          {
+            "node": "Keep the top articles",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Keep the top articles": {
+      "main": [
+        [
+          {
+            "node": "Pick article fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick article fields": {
+      "main": [
+        [
+          {
+            "node": "Collect articles",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Collect articles": {
+      "main": [
+        [
+          {
+            "node": "Write the newsletter",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write the newsletter": {
+      "main": [
+        [
+          {
+            "node": "Build email HTML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build email HTML": {
+      "main": [
+        [
+          {
+            "node": "Create Broadcast draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Broadcast draft": {
+      "main": [
+        [
+          {
+            "node": "Ask the editor to approve",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask the editor to approve": {
+      "main": [
+        [
+          {
+            "node": "Approved?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Newsletter writer (OpenAI)": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Write the newsletter",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Newsletter format": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Write the newsletter",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approved?": {
+      "main": [
+        [
+          {
+            "node": "Send the Broadcast",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Keep the draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

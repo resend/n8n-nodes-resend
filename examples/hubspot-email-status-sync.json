@@ -1,0 +1,419 @@
+{
+  "name": "Sync Resend bounces, complaints and unsubscribes to HubSpot contacts",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Sync Resend bounces, complaints and unsubscribes to HubSpot\n\nWhen an address bounces, reports spam or unsubscribes, Resend stops sending to it. Your sales team doesn't see that in HubSpot and may keep emailing the person from their inbox. This workflow writes the email status to the HubSpot contact, so reps can see it and filter on it.\n\n### How it works\n1. **Resend email events** receives `suppression.added` and `contact.updated` events. Contact updates count only when the contact is unsubscribed.\n2. Each event becomes an email, a status and a reason. Statuses rank `complained`, then `bounced`, `suppressed` and `unsubscribed`.\n3. The workflow looks up the HubSpot contact by email and writes the status only when it ranks higher than the one HubSpot has. Unknown addresses are skipped.\n4. Every complaint also emails your team, whether or not the address is in HubSpot.\n\n### Setup\n1. Install the Resend community node (`n8n-nodes-resend`, tested with 3.7.0).\n2. In HubSpot, create three contact properties: `resend_email_status` and `resend_status_reason` (single-line text) and `resend_status_updated_at` (date and time picker).\n3. Create a HubSpot private app with the `crm.objects.contacts.read` and `crm.objects.contacts.write` scopes. Add its token as a **HubSpot App Token** credential in both HubSpot nodes.\n4. Add a **Resend** credential, and fill in **Settings**.\n5. Activate the workflow. It creates the webhook in Resend.\n6. Add the address of a HubSpot test contact to **Suppressions** in the Resend Dashboard, and check that the contact's `resend_email_status` becomes `suppressed`.\n\n### Limits\nHubSpot doesn't let the CRM API change a contact's marketing opt-out (`hs_email_optout`). To unsubscribe contacts from HubSpot marketing email too, call HubSpot's Communication Preferences API with an **HTTP Request** node.",
+        "height": 865,
+        "width": 480
+      },
+      "id": "697934f9-6e73-4c0b-a426-df9e85adcbab",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-600, 30]
+    },
+    {
+      "parameters": {
+        "content": "## Keep the events that matter\nSuppressions from bounces, complaints or manual blocks, and contacts that unsubscribed.",
+        "height": 312,
+        "width": 912,
+        "color": 7
+      },
+      "id": "b029def6-6bcb-406a-ae77-b4144812e0ae",
+      "name": "Sticky Note1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-40, 150]
+    },
+    {
+      "parameters": {
+        "content": "## Update HubSpot\nOnly contacts that exist in HubSpot, and only when the new status ranks higher. An unsubscribe never replaces a complaint.",
+        "height": 332,
+        "width": 672,
+        "color": 7
+      },
+      "id": "c5d1c861-c819-4fe8-aba6-e2f27f8d3548",
+      "name": "Sticky Note2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [920, 30]
+    },
+    {
+      "parameters": {
+        "content": "## Flag complaints\nA spam report is a signal to stop all email to that person, including from sales.",
+        "height": 332,
+        "width": 432,
+        "color": 7
+      },
+      "id": "8b45a525-9e51-4133-aae6-2114c57bdf89",
+      "name": "Sticky Note3",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [920, 390]
+    },
+    {
+      "parameters": {
+        "webhookSetup": "automatic",
+        "path": "resend-hubspot-email-status-sync",
+        "events": ["suppression.added", "contact.updated"]
+      },
+      "id": "da98a0c9-93f9-441a-a86c-a63f00848c5f",
+      "name": "Resend email events",
+      "type": "n8n-nodes-resend.resendTrigger",
+      "typeVersion": 1.1,
+      "position": [0, 300],
+      "webhookId": "91c666cb-e9cf-440d-ad4e-c72aae94eacf"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "f3db599d-2e89-46cd-a9f5-1534d7ea5361",
+              "name": "statusProperty",
+              "value": "resend_email_status",
+              "type": "string"
+            },
+            {
+              "id": "c481fe66-4bae-4172-ada3-8cd2c0a786bc",
+              "name": "reasonProperty",
+              "value": "resend_status_reason",
+              "type": "string"
+            },
+            {
+              "id": "b1264733-96ed-4387-ae9b-09c5c447c8c3",
+              "name": "updatedAtProperty",
+              "value": "resend_status_updated_at",
+              "type": "string"
+            },
+            {
+              "id": "20a60be3-ff1d-47a8-ad8f-631fd67eb416",
+              "name": "senderEmail",
+              "value": "Resend alerts <alerts@example.com>",
+              "type": "string"
+            },
+            {
+              "id": "76c0c7c4-9050-4d74-aef9-8f7a6031911c",
+              "name": "complaintAlertEmail",
+              "value": "sales@example.com",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "3f91e020-2eca-4e90-aa65-92728820e21a",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "98c3a1bc-181d-4457-a9cd-25a72a1e83dd",
+              "leftValue": "={{ $json.type === 'suppression.added' || ($json.type === 'contact.updated' && $json.data.unsubscribed === true) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "9111d2d7-63e8-46a2-a917-a042468dff46",
+      "name": "Bounce, complaint or unsubscribe?",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.4,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "normalize-event-email",
+              "name": "email",
+              "value": "={{ $json.data.email.trim().toLowerCase() }}",
+              "type": "string"
+            },
+            {
+              "id": "normalize-event-status",
+              "name": "status",
+              "value": "={{ $json.type === 'contact.updated' ? 'unsubscribed' : ({ bounce: 'bounced', complaint: 'complained' })[$json.data.origin] ?? 'suppressed' }}",
+              "type": "string"
+            },
+            {
+              "id": "normalize-event-rank",
+              "name": "rank",
+              "value": "={{ ({ complained: 4, bounced: 3, suppressed: 2, unsubscribed: 1 })[$json.type === 'contact.updated' ? 'unsubscribed' : ({ bounce: 'bounced', complaint: 'complained' })[$json.data.origin] ?? 'suppressed'] }}",
+              "type": "number"
+            },
+            {
+              "id": "normalize-event-reason",
+              "name": "reason",
+              "value": "={{ $json.type === 'contact.updated' ? 'Unsubscribed from email sent with Resend' : 'Added to Resend suppressions after a ' + ($json.data.origin === 'manual' ? 'manual block' : $json.data.origin) }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "fd5949ee-c9b4-418e-a7e2-e82280b65229",
+      "name": "Normalize event",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [720, 300]
+    },
+    {
+      "parameters": {
+        "authentication": "appToken",
+        "operation": "search",
+        "limit": 1,
+        "filterGroupsUi": {
+          "filterGroupsValues": [
+            {
+              "filtersUi": {
+                "filterValues": [
+                  {
+                    "propertyName": "email|string",
+                    "value": "={{ $json.email }}"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "additionalFields": {
+          "properties": "={{ ['email', $('Settings').item.json.statusProperty] }}"
+        }
+      },
+      "id": "4277d73b-6e2b-4f9e-a945-7dd6573ed2a3",
+      "name": "Find HubSpot contact",
+      "type": "n8n-nodes-base.hubspot",
+      "typeVersion": 2.3,
+      "position": [960, 200],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "e872ec05-4a1b-4470-a101-88c2b97ca1a7",
+              "leftValue": "={{ $json.id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "exists",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "f6cd0b5a-8e52-4b0e-abd6-4880b248148d",
+              "leftValue": "={{ $('Normalize event').item.json.rank }}",
+              "rightValue": "={{ ({ complained: 4, bounced: 3, suppressed: 2, unsubscribed: 1 })[$json.properties?.[$('Settings').item.json.statusProperty]] ?? 0 }}",
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "87873113-3ae2-4d15-ad66-e40a42d47a07",
+      "name": "In HubSpot, status ranks higher?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [1200, 200]
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "=https://api.hubapi.com/crm/v3/objects/contacts/{{ $json.id }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "hubspotAppToken",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ properties: { [$('Settings').item.json.statusProperty]: $('Normalize event').item.json.status, [$('Settings').item.json.reasonProperty]: $('Normalize event').item.json.reason, [$('Settings').item.json.updatedAtProperty]: $now.toMillis() } }) }}",
+        "options": {}
+      },
+      "id": "1d019342-0d3c-432f-ae47-d287aefa4c23",
+      "name": "Update HubSpot contact",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1440, 180]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "fad1f6aa-34a1-467e-a999-9146d24436da",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "complained",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a65ef15f-a420-48be-a353-cd7317df5514",
+      "name": "Was it a complaint?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [960, 560]
+    },
+    {
+      "parameters": {
+        "from": "={{ $('Settings').item.json.senderEmail }}",
+        "to": "={{ $('Settings').item.json.complaintAlertEmail }}",
+        "subject": "={{ $('Normalize event').item.json.email }} marked your email as spam",
+        "html": "=<div style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;\">\n<p style=\"margin:0 0 16px;font-size:16px;line-height:24px;color:#1f2937;\"><strong>{{ $('Normalize event').item.json.email }}</strong> reported an email from you as spam. Resend has added the address to your Suppressions list, so Resend won't send to it again.{{ $('Resend email events').item.json.data.source_id ? ' <a href=\"https://resend.com/emails/' + $('Resend email events').item.json.data.source_id + '\">See the email in Resend</a>.' : '' }}</p>\n<p style=\"margin:0 0 16px;font-size:16px;line-height:24px;color:#1f2937;\">If the address is a HubSpot contact, its <code>{{ $('Settings').item.json.statusProperty }}</code> property is now <code>complained</code>. Don't email this person from HubSpot or your inbox.</p>\n\n\n<p style=\"margin:32px 0 0;font-size:13px;line-height:20px;color:#6b7280;\">Sent by your n8n Resend to HubSpot sync.</p>\n</div>",
+        "additionalOptions": {
+          "idempotencyKey": "=hubspot-sync-complaint-{{ $('Resend email events').item.json.data.id }}",
+          "tags": {
+            "tags": [
+              {
+                "name": "flow",
+                "value": "hubspot-status-sync"
+              }
+            ]
+          }
+        }
+      },
+      "id": "f80065f4-3233-4229-ac78-aa9a955b7a19",
+      "name": "Alert the team",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [1200, 540],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    }
+  ],
+  "connections": {
+    "Resend email events": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Bounce, complaint or unsubscribe?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Bounce, complaint or unsubscribe?": {
+      "main": [
+        [
+          {
+            "node": "Normalize event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize event": {
+      "main": [
+        [
+          {
+            "node": "Find HubSpot contact",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Was it a complaint?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find HubSpot contact": {
+      "main": [
+        [
+          {
+            "node": "In HubSpot, status ranks higher?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "In HubSpot, status ranks higher?": {
+      "main": [
+        [
+          {
+            "node": "Update HubSpot contact",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Was it a complaint?": {
+      "main": [
+        [
+          {
+            "node": "Alert the team",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

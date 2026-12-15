@@ -1,0 +1,954 @@
+{
+  "name": "Turn Stripe trials into paying customers with Resend Segments and emails",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Turn Stripe trials into paying customers with Resend\n\nStripe knows when a trial starts, ends or converts. This workflow sends that to Resend: it keeps each trial user as a Resend contact, moves them between Segments, and emails them when the trial is about to end, converts or expires. It's for SaaS teams that run free trials on Stripe subscriptions.\n\n### How it works\n1. **Subscription events** receives subscription events. Updates that aren't a trial starting, ending, converting or expiring are skipped.\n2. The customer's email comes from Stripe. The Resend contact is created or updated with the `plan`, `subscription_status` and `trial_ends_at` properties.\n3. The contact moves from the Trialing Segment to Customers, or to an optional Canceled Segment.\n4. Three days before the trial ends, the customer gets a reminder. Converted customers get a thank-you, and expired trials get a short email asking why, with replies going to the founder.\n\nYou can send Broadcasts to these Segments, such as tips for trial users or product news for customers.\n\n### Setup\n1. Install the Resend community node (`n8n-nodes-resend`, tested with 3.7.0).\n2. In Resend, create the Segments and the text Contact Properties `plan`, `subscription_status` and `trial_ends_at`.\n3. Add your **Stripe** and **Resend** credentials.\n4. Fill in **Settings**, including the Segment IDs and the timezone for dates in emails. The sender's domain must be verified in Resend.\n5. Activate the workflow and start a trial with a test customer in Stripe's test mode.\n\n### Customization\nEdit the copy in the three email nodes. Add steps to the **Route by stage** outputs, such as a Slack message when a trial converts.",
+        "height": 862,
+        "width": 480
+      },
+      "id": "1b0f9377-0c37-4a9e-a916-66924d2b214d",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-600, -150]
+    },
+    {
+      "parameters": {
+        "content": "## Work out the stage\nTurns the Stripe event into one trial stage. A failed first charge (past_due) is skipped: that's a payment problem, not an expired trial.",
+        "height": 312,
+        "width": 1392,
+        "color": 7
+      },
+      "id": "589a08c0-2f13-448a-aed7-41750d408e70",
+      "name": "Sticky Note1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-40, 150]
+    },
+    {
+      "parameters": {
+        "content": "## Sync the contact\nFinds the contact by email. Updates it if it exists, creates it if not.",
+        "height": 512,
+        "width": 912,
+        "color": 7
+      },
+      "id": "2724d1e5-18c9-4cf7-af37-be2b8544b41f",
+      "name": "Sticky Note2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [1400, 50]
+    },
+    {
+      "parameters": {
+        "content": "## Move between Segments and send\nEach stage moves the contact to the right Segment. Idempotency keys stop Stripe's retried events from sending an email twice.",
+        "height": 952,
+        "width": 912,
+        "color": 7
+      },
+      "id": "b0b20c2c-abcd-4456-a26e-0493cb47f8f1",
+      "name": "Sticky Note3",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [2400, -150]
+    },
+    {
+      "parameters": {
+        "events": [
+          "customer.subscription.created",
+          "customer.subscription.trial_will_end",
+          "customer.subscription.updated",
+          "customer.subscription.deleted"
+        ]
+      },
+      "id": "c2a503d4-5f9c-47d5-a5a2-6e25be793711",
+      "name": "Subscription events",
+      "type": "n8n-nodes-base.stripeTrigger",
+      "typeVersion": 1,
+      "position": [0, 300],
+      "webhookId": "96ab1660-dd2a-4796-a515-a2bc0020f850"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "4285a78e-155c-468d-a0fe-30fd4e6c1a2e",
+              "name": "senderEmail",
+              "value": "Example <hello@example.com>",
+              "type": "string"
+            },
+            {
+              "id": "ba9cdfe5-8d93-4868-ae20-394db881f9b4",
+              "name": "founderName",
+              "value": "Sam",
+              "type": "string"
+            },
+            {
+              "id": "ac57b25b-ffd6-46bc-aaad-ecd8ba8e0574",
+              "name": "founderEmail",
+              "value": "sam@example.com",
+              "type": "string"
+            },
+            {
+              "id": "db3493fc-6d8e-4a10-addb-025e9fb5bf84",
+              "name": "companyName",
+              "value": "Example",
+              "type": "string"
+            },
+            {
+              "id": "cab7ddfc-e913-4c38-ae55-236806bc963d",
+              "name": "billingUrl",
+              "value": "https://app.example.com/settings/billing",
+              "type": "string"
+            },
+            {
+              "id": "4e37d5a2-c682-4fba-a54d-87c9dcb23b9a",
+              "name": "trialingSegmentId",
+              "value": "paste-your-trialing-segment-id",
+              "type": "string"
+            },
+            {
+              "id": "c91b96c7-cb6d-485e-afd5-8ec48de82a7f",
+              "name": "customersSegmentId",
+              "value": "paste-your-customers-segment-id",
+              "type": "string"
+            },
+            {
+              "id": "4819b8a8-7b02-410d-a7c4-d0c1f20bca59",
+              "name": "canceledSegmentId",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "faf39a32-144d-4149-a788-47c960573b9c",
+              "name": "timezone",
+              "value": "UTC",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "70864cc2-4c02-465c-a551-529f91266a50",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a1f0c2e4-0b6e-4b8a-9d51-7c2e1f3a5b01",
+              "name": "stage",
+              "value": "={{ (() => {\n  const type = $json.type;\n  const sub = $json.data.object;\n  const before = $json.data.previous_attributes ?? {};\n  // Canceled during the trial, or ended by Stripe at the trial end (Stripe\n  // sets ended_at when it processes the cancellation, usually within minutes).\n  const endedInTrial = sub.trial_end && ((sub.canceled_at && sub.canceled_at <= sub.trial_end) || (sub.ended_at && sub.ended_at <= sub.trial_end + 3600));\n  if (type === 'customer.subscription.created' && sub.status === 'trialing') return 'trial_started';\n  if (type === 'customer.subscription.trial_will_end' && sub.status === 'trialing') return 'trial_ending';\n  if (type === 'customer.subscription.updated' && before.status === 'trialing' && sub.status === 'active') return 'converted';\n  if (type === 'customer.subscription.updated' && before.status === 'trialing' && ['canceled', 'incomplete_expired', 'paused'].includes(sub.status)) return 'trial_expired';\n  if (type === 'customer.subscription.deleted' && endedInTrial) return 'trial_expired';\n  return 'ignore';\n})() }}",
+              "type": "string"
+            },
+            {
+              "id": "a1f0c2e4-0b6e-4b8a-9d51-7c2e1f3a5b02",
+              "name": "plan",
+              "value": "={{ $('Subscription events').item.json.data.object.items.data[0].price.nickname ?? $('Subscription events').item.json.data.object.items.data[0].price.lookup_key ?? $('Subscription events').item.json.data.object.items.data[0].price.id ?? '' }}",
+              "type": "string"
+            },
+            {
+              "id": "a1f0c2e4-0b6e-4b8a-9d51-7c2e1f3a5b04",
+              "name": "planName",
+              "value": "={{ $('Subscription events').item.json.data.object.items.data[0].price.nickname ?? '' }}",
+              "type": "string"
+            },
+            {
+              "id": "a1f0c2e4-0b6e-4b8a-9d51-7c2e1f3a5b03",
+              "name": "trialEndsAt",
+              "value": "={{ $('Subscription events').item.json.data.object.trial_end ? DateTime.fromSeconds($('Subscription events').item.json.data.object.trial_end).toUTC().toISO() : '' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "113a8166-1ce9-4adf-a91c-c542bae0d208",
+      "name": "Work out the stage",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "d5c58267-aa00-4587-a803-ff1a0c1bcaaf",
+              "leftValue": "={{ $json.stage }}",
+              "rightValue": "ignore",
+              "operator": {
+                "type": "string",
+                "operation": "notEquals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "93a712fd-0759-4337-a8f6-dba7b83fbe1a",
+      "name": "Trial events only",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.4,
+      "position": [720, 300]
+    },
+    {
+      "parameters": {
+        "resource": "customer",
+        "customerId": "={{ $('Subscription events').item.json.data.object.customer }}"
+      },
+      "id": "49bafb03-26eb-4b5e-afb5-d786af2d0c4a",
+      "name": "Get Stripe customer",
+      "type": "n8n-nodes-base.stripe",
+      "typeVersion": 1,
+      "position": [960, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "ad987f64-75a0-451e-ae8a-49d17a2c1790",
+              "leftValue": "={{ $json.email }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "d9fb0e3c-3212-418a-a491-2367ca9ae13a",
+      "name": "Has an email?",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.4,
+      "position": [1200, 300]
+    },
+    {
+      "parameters": {
+        "resource": "contacts",
+        "operation": "get",
+        "contactIdentifier": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Get Stripe customer').item.json.email }}"
+        }
+      },
+      "id": "878316bb-f5d2-4f52-a825-708a71a71ffb",
+      "name": "Find contact",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [1440, 300],
+      "onError": "continueRegularOutput",
+      "retryOnFail": false
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "2f1bbf21-ecc0-4479-aef2-3b8df4ac4ae1",
+              "leftValue": "={{ $json.id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "exists",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a29b98f5-68b2-4df0-af71-172a4bb6b90c",
+      "name": "Contact exists?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [1680, 300]
+    },
+    {
+      "parameters": {
+        "resource": "contacts",
+        "operation": "update",
+        "contactId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $json.id }}"
+        },
+        "contactUpdateFields": {
+          "properties": {
+            "properties": [
+              {
+                "key": "plan",
+                "type": "string",
+                "value": "={{ $('Work out the stage').item.json.plan }}"
+              },
+              {
+                "key": "subscription_status",
+                "type": "string",
+                "value": "={{ $('Subscription events').item.json.data.object.status }}"
+              },
+              {
+                "key": "trial_ends_at",
+                "type": "string",
+                "value": "={{ $('Work out the stage').item.json.trialEndsAt }}"
+              }
+            ]
+          }
+        }
+      },
+      "id": "ff2b10a3-9804-4251-ad0b-28df481315ad",
+      "name": "Update contact",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [1920, 200],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "resource": "contacts",
+        "operation": "create",
+        "email": "={{ $('Get Stripe customer').item.json.email }}",
+        "contactCreateFields": {
+          "firstName": "={{ ($('Get Stripe customer').item.json.name ?? '').split(' ')[0] }}",
+          "lastName": "={{ ($('Get Stripe customer').item.json.name ?? '').split(' ').slice(1).join(' ') }}",
+          "properties": {
+            "properties": [
+              {
+                "key": "plan",
+                "type": "string",
+                "value": "={{ $('Work out the stage').item.json.plan }}"
+              },
+              {
+                "key": "subscription_status",
+                "type": "string",
+                "value": "={{ $('Subscription events').item.json.data.object.status }}"
+              },
+              {
+                "key": "trial_ends_at",
+                "type": "string",
+                "value": "={{ $('Work out the stage').item.json.trialEndsAt }}"
+              }
+            ]
+          }
+        }
+      },
+      "id": "41793eba-e739-40e4-aa39-ad33fdd42460",
+      "name": "Create contact",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [1920, 400],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "1dee39f0-c865-4865-af7c-ef36ecb3ba55",
+                    "leftValue": "={{ $('Work out the stage').item.json.stage }}",
+                    "rightValue": "trial_started",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Trial started"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "4f86c20d-590a-4d82-a179-19efb76b0aa3",
+                    "leftValue": "={{ $('Work out the stage').item.json.stage }}",
+                    "rightValue": "trial_ending",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Trial ending"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "d9675b1d-3164-4db6-a249-0558b493435d",
+                    "leftValue": "={{ $('Work out the stage').item.json.stage }}",
+                    "rightValue": "converted",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Converted"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "b6d083e2-ea63-4da0-aa3f-9fe72784cc66",
+                    "leftValue": "={{ $('Work out the stage').item.json.stage }}",
+                    "rightValue": "trial_expired",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Trial expired"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "f94737cb-c84b-4796-a44e-e1c8dbf637c1",
+      "name": "Route by stage",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.5,
+      "position": [2160, 300]
+    },
+    {
+      "parameters": {
+        "resource": "contacts",
+        "operation": "addToSegment",
+        "contactIdAddSegment": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Route by stage').item.json.id }}"
+        },
+        "segmentIdAdd": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Settings').item.json.trialingSegmentId }}"
+        }
+      },
+      "id": "d1314e13-2f07-4d70-a12f-18b18f490f2f",
+      "name": "Add to Trialing",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [2440, 0],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "from": "={{ $('Settings').item.json.senderEmail }}",
+        "to": "={{ $('Get Stripe customer').item.json.email }}",
+        "subject": "=Your {{ $('Settings').item.json.companyName }} trial ends on {{ DateTime.fromSeconds($('Subscription events').item.json.data.object.trial_end, { zone: $('Settings').item.json.timezone }).toFormat('LLLL d') }}",
+        "html": "=<div style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;\">\n<p style=\"margin:0 0 16px;font-size:16px;line-height:24px;color:#1f2937;\">Hi{{ $('Get Stripe customer').item.json.name ? ' ' + $('Get Stripe customer').item.json.name.split(' ')[0] : '' }},</p>\n<p style=\"margin:0 0 16px;font-size:16px;line-height:24px;color:#1f2937;\">Your {{ $('Settings').item.json.companyName }} trial ends on {{ DateTime.fromSeconds($('Subscription events').item.json.data.object.trial_end, { zone: $('Settings').item.json.timezone }).toFormat(\"LLLL d 'at' HH:mm ZZZZ\") }}.</p>\n<p style=\"margin:0 0 16px;font-size:16px;line-height:24px;color:#1f2937;\">{{ $('Subscription events').item.json.data.object.cancel_at_period_end ? \"Your subscription is set to end with the trial, so you won't be charged. If you change your mind, you can keep your account from the billing page:\" : ($('Subscription events').item.json.data.object.default_payment_method || $('Get Stripe customer').item.json.invoice_settings.default_payment_method) ? \"We'll charge your saved payment method that day, so there's nothing you need to do. You can change or cancel your plan any time:\" : 'Add a payment method before then to keep your account and everything in it:' }}</p>\n<p style=\"margin:24px 0;\"><a href=\"{{ $('Settings').item.json.billingUrl }}\" style=\"display:inline-block;background:#111827;color:#ffffff;text-decoration:none;font-size:15px;font-weight:600;padding:12px 20px;border-radius:6px;\">Manage billing</a></p>\n\n<p style=\"margin:32px 0 0;font-size:13px;line-height:20px;color:#6b7280;\">Questions? Reply to this email.<br>{{ $('Settings').item.json.companyName }}</p>\n</div>",
+        "additionalOptions": {
+          "replyTo": "={{ $('Settings').item.json.senderEmail }}",
+          "idempotencyKey": "=trial-{{ $('Subscription events').item.json.data.object.id }}-trial_ending",
+          "tags": {
+            "tags": [
+              {
+                "name": "flow",
+                "value": "trial"
+              },
+              {
+                "name": "stage",
+                "value": "trial_ending"
+              }
+            ]
+          }
+        }
+      },
+      "id": "d423190e-044c-43cc-a6d1-bd25f0a41d7e",
+      "name": "Send trial ending reminder",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [2440, 200],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "resource": "contacts",
+        "operation": "removeFromSegment",
+        "contactIdRemoveSegment": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Route by stage').item.json.id }}"
+        },
+        "segmentIdRemove": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Settings').item.json.trialingSegmentId }}"
+        }
+      },
+      "id": "4adbc0ef-6abc-4507-aee4-d93bffc0e4c6",
+      "name": "Remove from Trialing",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [2440, 400],
+      "onError": "continueRegularOutput",
+      "retryOnFail": false
+    },
+    {
+      "parameters": {
+        "resource": "contacts",
+        "operation": "addToSegment",
+        "contactIdAddSegment": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Route by stage').item.json.id }}"
+        },
+        "segmentIdAdd": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Settings').item.json.customersSegmentId }}"
+        }
+      },
+      "id": "7c76e356-d8b0-4a5a-adc2-f1ec70f38c3b",
+      "name": "Add to Customers",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [2680, 400],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "from": "={{ $('Settings').item.json.senderEmail }}",
+        "to": "={{ $('Get Stripe customer').item.json.email }}",
+        "subject": "=Thanks for subscribing to {{ $('Settings').item.json.companyName }}",
+        "html": "=<div style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;\">\n<p style=\"margin:0 0 16px;font-size:16px;line-height:24px;color:#1f2937;\">Hi{{ $('Get Stripe customer').item.json.name ? ' ' + $('Get Stripe customer').item.json.name.split(' ')[0] : '' }},</p>\n<p style=\"margin:0 0 16px;font-size:16px;line-height:24px;color:#1f2937;\">Your trial is over and your {{ $('Work out the stage').item.json.planName ? $('Work out the stage').item.json.planName + ' ' : '' }}subscription is now active. Thanks for choosing {{ $('Settings').item.json.companyName }}.</p>\n<p style=\"margin:0 0 16px;font-size:16px;line-height:24px;color:#1f2937;\">If there's anything we could do better, reply to this email to reach me.</p>\n\n\n<p style=\"margin:32px 0 0;font-size:13px;line-height:20px;color:#6b7280;\">{{ $('Settings').item.json.founderName }}, {{ $('Settings').item.json.companyName }}</p>\n</div>",
+        "additionalOptions": {
+          "replyTo": "={{ $('Settings').item.json.founderEmail }}",
+          "idempotencyKey": "=trial-{{ $('Subscription events').item.json.data.object.id }}-converted",
+          "tags": {
+            "tags": [
+              {
+                "name": "flow",
+                "value": "trial"
+              },
+              {
+                "name": "stage",
+                "value": "converted"
+              }
+            ]
+          }
+        }
+      },
+      "id": "b217e5b5-60f5-4c3c-a93c-50a4281fdb95",
+      "name": "Send thank-you",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [2920, 400],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "resource": "contacts",
+        "operation": "removeFromSegment",
+        "contactIdRemoveSegment": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Route by stage').item.json.id }}"
+        },
+        "segmentIdRemove": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Settings').item.json.trialingSegmentId }}"
+        }
+      },
+      "id": "face4c2f-cc26-4f98-a82a-8cf86df78bcc",
+      "name": "Remove from Trialing after trial",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [2440, 620],
+      "onError": "continueRegularOutput",
+      "retryOnFail": false
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "e61562d2-e3ac-4552-a29e-517670429e7e",
+              "leftValue": "={{ $('Settings').item.json.canceledSegmentId }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b6136eb4-b7d1-441b-a05e-7c908b259661",
+      "name": "Canceled Segment set?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [2680, 620]
+    },
+    {
+      "parameters": {
+        "resource": "contacts",
+        "operation": "addToSegment",
+        "contactIdAddSegment": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Route by stage').item.json.id }}"
+        },
+        "segmentIdAdd": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Settings').item.json.canceledSegmentId }}"
+        }
+      },
+      "id": "e5ecf509-6e03-4400-a292-9b88cf39ee1e",
+      "name": "Add to Canceled",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [2920, 540],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "from": "={{ $('Settings').item.json.senderEmail }}",
+        "to": "={{ $('Get Stripe customer').item.json.email }}",
+        "subject": "=Your {{ $('Settings').item.json.companyName }} trial has ended",
+        "html": "=<div style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;\">\n<p style=\"margin:0 0 16px;font-size:16px;line-height:24px;color:#1f2937;\">Hi{{ $('Get Stripe customer').item.json.name ? ' ' + $('Get Stripe customer').item.json.name.split(' ')[0] : '' }},</p>\n<p style=\"margin:0 0 16px;font-size:16px;line-height:24px;color:#1f2937;\">Your {{ $('Settings').item.json.companyName }} trial ended without a subscription, so your account is no longer active.</p>\n<p style=\"margin:0 0 16px;font-size:16px;line-height:24px;color:#1f2937;\">Could you tell me why? Was something missing, too hard to set up, or just not the right time? Even a one-line reply helps. Reply to this email to reach me.</p>\n\n\n<p style=\"margin:32px 0 0;font-size:13px;line-height:20px;color:#6b7280;\">{{ $('Settings').item.json.founderName }}, {{ $('Settings').item.json.companyName }}</p>\n</div>",
+        "additionalOptions": {
+          "replyTo": "={{ $('Settings').item.json.founderEmail }}",
+          "idempotencyKey": "=trial-{{ $('Subscription events').item.json.data.object.id }}-trial_expired",
+          "tags": {
+            "tags": [
+              {
+                "name": "flow",
+                "value": "trial"
+              },
+              {
+                "name": "stage",
+                "value": "trial_expired"
+              }
+            ]
+          }
+        }
+      },
+      "id": "26fd5365-a4c8-47f6-a0e8-e5d43a667427",
+      "name": "Ask why they left",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [3160, 640],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    }
+  ],
+  "connections": {
+    "Subscription events": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Work out the stage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Work out the stage": {
+      "main": [
+        [
+          {
+            "node": "Trial events only",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Trial events only": {
+      "main": [
+        [
+          {
+            "node": "Get Stripe customer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Stripe customer": {
+      "main": [
+        [
+          {
+            "node": "Has an email?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has an email?": {
+      "main": [
+        [
+          {
+            "node": "Find contact",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find contact": {
+      "main": [
+        [
+          {
+            "node": "Contact exists?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Contact exists?": {
+      "main": [
+        [
+          {
+            "node": "Update contact",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Create contact",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update contact": {
+      "main": [
+        [
+          {
+            "node": "Route by stage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create contact": {
+      "main": [
+        [
+          {
+            "node": "Route by stage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route by stage": {
+      "main": [
+        [
+          {
+            "node": "Add to Trialing",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send trial ending reminder",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Remove from Trialing",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Remove from Trialing after trial",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Remove from Trialing": {
+      "main": [
+        [
+          {
+            "node": "Add to Customers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Add to Customers": {
+      "main": [
+        [
+          {
+            "node": "Send thank-you",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Remove from Trialing after trial": {
+      "main": [
+        [
+          {
+            "node": "Canceled Segment set?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Canceled Segment set?": {
+      "main": [
+        [
+          {
+            "node": "Add to Canceled",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ask why they left",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Add to Canceled": {
+      "main": [
+        [
+          {
+            "node": "Ask why they left",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

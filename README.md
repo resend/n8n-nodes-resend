@@ -18,6 +18,7 @@
   <a href="#credentials">Credentials</a> |
   <a href="#human-in-the-loop">Human in the Loop</a> |
   <a href="#resend-trigger">Resend Trigger</a> |
+  <a href="#example-workflows">Examples</a> |
   <a href="#migrating-to-v300">Migrating to v3</a> |
   <a href="#development">Development</a>
 </p>
@@ -58,6 +59,10 @@ Set **Webhook Setup** to one of these:
 - **Manual**: add the trigger's webhook URL in the [Resend dashboard](https://resend.com/webhooks) yourself. Then copy the webhook's signing secret, which starts with `whsec_`, into a **Resend Webhook Signing Secret** credential.
 
 To switch a trigger from Automatic to Manual, deactivate the workflow first, so n8n deletes the webhook it created. Otherwise that webhook stays in Resend and you need to delete it in the [Resend dashboard](https://resend.com/webhooks).
+
+## Example workflows
+
+[`examples/`](examples) has 10 ready-to-import workflows for common jobs, such as recovering failed Stripe payments, answering support email in Resend Inbox and sending a weekly newsletter after an editor approves it. Each one explains its setup in sticky notes on the canvas.
 
 ## Limitations
 
