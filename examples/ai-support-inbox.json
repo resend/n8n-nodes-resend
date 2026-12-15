@@ -171,7 +171,17 @@
           },
           "conditions": [
             {
-              "id": "65eaf41d-36bd-4c26-a620-00abaa74a64e",
+              "id": "cc51a324-4b08-4749-ace9-e339076b5f68",
+              "leftValue": "={{ !!$json.data?.email?.from }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "43d74d3f-3adc-447b-ac56-bcc488ac4444",
               "leftValue": "={{ !$('Settings').first().json.inboxId || $json.data.inbox_id === $('Settings').first().json.inboxId }}",
               "rightValue": "",
               "operator": {
@@ -181,8 +191,8 @@
               }
             },
             {
-              "id": "0eedfcaf-9bae-404a-aa74-c237ed508938",
-              "leftValue": "={{ $json.data.email.direction }}",
+              "id": "0984c7bf-9a87-414f-a0b9-408522c56286",
+              "leftValue": "={{ $json.data.email?.direction ?? '' }}",
               "rightValue": "inbound",
               "operator": {
                 "type": "string",
@@ -190,8 +200,8 @@
               }
             },
             {
-              "id": "68a09741-0fe1-43d7-a880-5c5dfad0080a",
-              "leftValue": "={{ $json.data.email.from.toLowerCase() }}",
+              "id": "f0b51c2f-4ebe-4398-a965-a40be0003d13",
+              "leftValue": "={{ ($json.data.email?.from ?? '').toLowerCase() }}",
               "rightValue": "no-?reply|do-?not-?reply|mailer-daemon|postmaster",
               "operator": {
                 "type": "string",
@@ -199,8 +209,8 @@
               }
             },
             {
-              "id": "ca43b020-6ab9-4da4-a2d0-9996f6062ef3",
-              "leftValue": "={{ ($json.data.email.subject ?? '').toLowerCase() }}",
+              "id": "ec2a7e04-1016-4d78-a38d-6a35ee2f0781",
+              "leftValue": "={{ ($json.data.email?.subject ?? '').toLowerCase() }}",
               "rightValue": "^(auto(matic)?[ -]?reply|out of office|undeliverable|delivery status notification)",
               "operator": {
                 "type": "string",
@@ -208,8 +218,8 @@
               }
             },
             {
-              "id": "df238e91-0d0a-4c78-a519-26e21106ead2",
-              "leftValue": "={{ $json.data.email.to.map(t => (t.match(/<([^>]+)>/)?.[1] ?? t).trim().toLowerCase()).includes(($json.data.email.from.match(/<([^>]+)>/)?.[1] ?? $json.data.email.from).trim().toLowerCase()) }}",
+              "id": "0a3df588-c62d-4435-a1fd-4e19d6d44ce4",
+              "leftValue": "={{ ($json.data.email?.to ?? []).map(t => (t.match(/<([^>]+)>/)?.[1] ?? t).trim().toLowerCase()).includes((($json.data.email?.from ?? '').match(/<([^>]+)>/)?.[1] ?? ($json.data.email?.from ?? '')).trim().toLowerCase()) }}",
               "rightValue": "",
               "operator": {
                 "type": "boolean",
@@ -401,7 +411,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "f48ccf0a-cac8-449b-ae24-93244919ddd1",
+                    "id": "6d555168-3327-498c-abcd-226689db3e30",
                     "leftValue": "={{ $json.category }}",
                     "rightValue": "spam",
                     "operator": {
@@ -410,7 +420,7 @@
                     }
                   },
                   {
-                    "id": "68d9610d-9d8e-40c3-a0df-2c7267a43d5b",
+                    "id": "41145e3e-b65d-4c68-a43d-7b5f4f42d8b0",
                     "leftValue": "={{ $json.confident }}",
                     "rightValue": "",
                     "operator": {
@@ -435,7 +445,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "e73203c0-bd52-4f31-a16b-69eeb66e9f71",
+                    "id": "8e8a4ada-6a31-4a73-a1a7-8eb3be1bb05d",
                     "leftValue": "={{ $json.autoSend }}",
                     "rightValue": "",
                     "operator": {
@@ -460,7 +470,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "347a374a-596d-4892-aed9-f00a79e0741b",
+                    "id": "7880f32f-639d-484d-a212-56aca8d3706b",
                     "leftValue": "={{ $json.autoSend }}",
                     "rightValue": "",
                     "operator": {
@@ -552,7 +562,7 @@
           },
           "conditions": [
             {
-              "id": "e6238d9c-d84f-4941-a145-40897c3ea45e",
+              "id": "7bdefeff-3e7d-4c11-a4f6-3370f3ed4986",
               "leftValue": "={{ !$json.messages.some(m => m.direction === 'outbound') && $json.messages.filter(m => m.direction !== 'outbound').at(-1)?.id === $('New Inbox email').first().json.data.email_id }}",
               "rightValue": "",
               "operator": {

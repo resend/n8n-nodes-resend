@@ -126,6 +126,12 @@ describe.each(files)('examples/%s', (file) => {
     expect(resendNodes.length).toBeGreaterThan(0);
   });
 
+  // `names` would hide a duplicate, which makes `$('Name')` ambiguous.
+  it('has unique node names', () => {
+    const all = workflow.nodes.map((n) => n.name);
+    expect(all.filter((name, i) => all.indexOf(name) !== i)).toEqual([]);
+  });
+
   it('has no credentials or pinned data', () => {
     expect(nodes.filter((n) => n.credentials).map((n) => n.name)).toEqual([]);
     expect(Object.keys(workflow.pinData ?? {})).toEqual([]);

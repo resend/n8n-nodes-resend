@@ -29,7 +29,7 @@
     {
       "parameters": {
         "content": "## Sync the contact\nFinds the contact by email. Updates it if it exists, creates it if not.",
-        "height": 512,
+        "height": 692,
         "width": 912,
         "color": 7
       },
@@ -186,7 +186,7 @@
           },
           "conditions": [
             {
-              "id": "0710765e-b945-4b4d-a5eb-f17012d7ad86",
+              "id": "cd076cc3-9792-4744-abe9-59f0f6034473",
               "leftValue": "={{ $json.stage }}",
               "rightValue": "ignore",
               "operator": {
@@ -227,7 +227,7 @@
           },
           "conditions": [
             {
-              "id": "dcd0e2ec-2eb9-40f6-ad93-3348f145f843",
+              "id": "4897c664-2839-4622-abec-bd5123e8762c",
               "leftValue": "={{ $json.email }}",
               "rightValue": "",
               "operator": {
@@ -276,12 +276,12 @@
           },
           "conditions": [
             {
-              "id": "fac51815-444a-48d8-a068-a7bf1a8c5e90",
-              "leftValue": "={{ $json.id }}",
+              "id": "dbd717ea-255c-466f-a623-9a2662c42698",
+              "leftValue": "={{ !$json.error && !!$json.id }}",
               "rightValue": "",
               "operator": {
-                "type": "string",
-                "operation": "exists",
+                "type": "boolean",
+                "operation": "true",
                 "singleValue": true
               }
             }
@@ -295,6 +295,47 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.4,
       "position": [1680, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "f063e18a-b4af-4fa4-ab82-ffc390850066",
+              "leftValue": "={{ String($json.statusCode) === '404' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "68a07cce-7333-41ba-a2ea-6c4264647a2d",
+      "name": "Contact not found?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [1920, 440]
+    },
+    {
+      "parameters": {
+        "errorMessage": "={{ 'Resend contact lookup failed: ' + ($json.description || $json.error) }}"
+      },
+      "id": "4ce6c58d-e3c2-4973-a043-3c4653f31a08",
+      "name": "Stop: contact lookup failed",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [2160, 580]
     },
     {
       "parameters": {
@@ -369,7 +410,7 @@
       "name": "Create contact",
       "type": "n8n-nodes-resend.resend",
       "typeVersion": 2.1,
-      "position": [1920, 400],
+      "position": [2160, 420],
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 1000
@@ -388,7 +429,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "e2eaba6a-ac50-499e-a055-a1f4c8ba2700",
+                    "id": "3dd5467c-2d96-4592-a7a6-68a8d1836c22",
                     "leftValue": "={{ $('Work out the stage').item.json.stage }}",
                     "rightValue": "trial_started",
                     "operator": {
@@ -412,7 +453,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "e216ce38-f611-4b55-a66b-fe7f862d3e96",
+                    "id": "1089bc36-d23c-4ac5-a1a6-36ac9c6f78fb",
                     "leftValue": "={{ $('Work out the stage').item.json.stage }}",
                     "rightValue": "trial_ending",
                     "operator": {
@@ -436,7 +477,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "787ccbec-4b93-4e2c-a600-f717ca23c2a1",
+                    "id": "131dd7f1-3724-4142-a50e-dd8a6af98830",
                     "leftValue": "={{ $('Work out the stage').item.json.stage }}",
                     "rightValue": "converted",
                     "operator": {
@@ -460,7 +501,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "26a32343-d08b-4ea5-a122-cf58baf8019a",
+                    "id": "bda6e934-4193-4e45-a899-b3b08479a921",
                     "leftValue": "={{ $('Work out the stage').item.json.stage }}",
                     "rightValue": "trial_expired",
                     "operator": {
@@ -722,7 +763,7 @@
           },
           "conditions": [
             {
-              "id": "34af18d0-e6c3-4193-ae59-5e6d27fb4a8c",
+              "id": "e1ca18de-1586-4c2c-a183-ebc289b90119",
               "leftValue": "={{ $('Settings').item.json.canceledSegmentId }}",
               "rightValue": "",
               "operator": {
@@ -888,7 +929,25 @@
         ],
         [
           {
+            "node": "Contact not found?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Contact not found?": {
+      "main": [
+        [
+          {
             "node": "Create contact",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Stop: contact lookup failed",
             "type": "main",
             "index": 0
           }

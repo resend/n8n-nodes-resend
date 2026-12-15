@@ -153,7 +153,7 @@
           },
           "conditions": [
             {
-              "id": "5c188966-9074-411a-aad8-a993c29d50b5",
+              "id": "135968ee-e163-4de7-aa9d-faaf1e352603",
               "leftValue": "={{ [...($json.data.to ?? []), ...($json.data.cc ?? []), ...($json.data.received_for ?? [])].map(a => (a.match(/<([^>]+)>/)?.[1] ?? a).trim().toLowerCase()).includes(($('Settings').first().json.invoicesAddress.match(/<([^>]+)>/)?.[1] ?? $('Settings').first().json.invoicesAddress).trim().toLowerCase()) }}",
               "rightValue": "",
               "operator": {
@@ -163,7 +163,7 @@
               }
             },
             {
-              "id": "9d5de035-009a-4c70-a607-f44aa0156457",
+              "id": "f8ef1b99-9751-46de-a59e-e4ea29477239",
               "leftValue": "={{ ($json.data.from.match(/<([^>]+)>/)?.[1] ?? $json.data.from).trim().toLowerCase() === ($('Settings').first().json.senderEmail.match(/<([^>]+)>/)?.[1] ?? $('Settings').first().json.senderEmail).trim().toLowerCase() }}",
               "rightValue": "",
               "operator": {
@@ -194,7 +194,7 @@
           },
           "conditions": [
             {
-              "id": "b4f9eb85-072d-4ba5-a3f4-1e0a13a059cf",
+              "id": "ca52d9da-ff50-490d-a0ef-e63b4bc28efa",
               "leftValue": "={{ ($json.data.attachments ?? []).some(a => (a.content_type === 'application/pdf' || /\\.pdf$/i.test(a.filename ?? ''))) }}",
               "rightValue": "",
               "operator": {
@@ -236,7 +236,7 @@
           },
           "conditions": [
             {
-              "id": "24dd54c1-2065-49ab-a12e-39808bfbd3b0",
+              "id": "e4ae4e24-00ac-4af2-a8dd-ec4e8776deec",
               "leftValue": "={{ ($json.content_type === 'application/pdf' || /\\.pdf$/i.test($json.filename ?? '')) }}",
               "rightValue": "",
               "operator": {
@@ -316,7 +316,7 @@
           },
           "conditions": [
             {
-              "id": "96d2c86f-985d-4fa8-a9d0-484e31a1feed",
+              "id": "f574aeae-417e-4d93-a99d-f5be6096a491",
               "leftValue": "={{ ($json.text ?? '').trim() }}",
               "rightValue": "",
               "operator": {
@@ -432,7 +432,7 @@
             {
               "id": "r0-key",
               "name": "key",
-              "value": "={{ $json.output?.vendor && $json.output?.invoice_number ? ($json.output?.vendor + '|' + $json.output?.invoice_number).toLowerCase().replace(/\\s+/g, ' ').trim() : $('Email received').first().json.data.email_id + '|' + $('Keep PDFs').item.json.filename }}",
+              "value": "={{ $json.output?.vendor && $json.output?.invoice_number ? ($json.output?.vendor + '|' + $json.output?.invoice_number).toLowerCase().replace(/\\s+/g, ' ').trim() : $('Email received').first().json.data.email_id + '|' + $('Keep PDFs').item.json.id + '|' + $('Keep PDFs').item.json.filename }}",
               "type": "string"
             },
             {

@@ -30,7 +30,7 @@ Every workflow needs the Resend node (`n8n-nodes-resend`) and a domain [verified
 
 | Workflow | What it does | Also uses |
 | --- | --- | --- |
-| [Collect signups with double opt-in](double-opt-in-signup.json) | A signup form that creates an unconfirmed contact and sends a confirmation link. Confirming adds the contact to your Segment and Topic. | n8n Forms |
+| [Collect signups with double opt-in](double-opt-in-signup.json) | A signup form that creates an unconfirmed contact and sends a confirmation link. Confirming adds the contact to your Segment, and to a Topic if you set one. | n8n Forms |
 | [Send a weekly newsletter from RSS feeds](rss-newsletter-with-approval.json) | Writes a newsletter from this week's articles, creates a Broadcast draft and sends it after an editor approves by email. | RSS, OpenAI |
 | [Sync bounces and unsubscribes to HubSpot](hubspot-email-status-sync.json) | Writes the date of each bounce, complaint and unsubscribe to the HubSpot contact, one property per status. Alerts your team on complaints. | HubSpot |
 | [Monitor bounce and complaint rates](deliverability-monitor.json) | Checks your Resend metrics every morning and emails the team when a rate is over its limit. | |
