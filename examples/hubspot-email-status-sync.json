@@ -3,8 +3,8 @@
   "nodes": [
     {
       "parameters": {
-        "content": "## Sync Resend bounces, complaints and unsubscribes to HubSpot\n\nWhen an address bounces, reports spam or unsubscribes, Resend stops sending to it. Your sales team doesn't see that in HubSpot and may keep emailing the person from their inbox. This workflow writes the email status to the HubSpot contact, so reps can see it and filter on it.\n\n### How it works\n1. **Resend email events** receives `suppression.added` and `contact.updated` events. Contact updates count only when the contact is unsubscribed.\n2. Each event becomes an email, a status and a reason. Statuses rank `complained`, then `bounced`, `suppressed` and `unsubscribed`.\n3. The workflow looks up the HubSpot contact by email and writes the status only when it ranks higher than the one HubSpot has. Unknown addresses are skipped.\n4. Every complaint also emails your team, whether or not the address is in HubSpot.\n\n### Setup\n1. Install the Resend community node (`n8n-nodes-resend`, tested with 3.7.0).\n2. In HubSpot, create three contact properties: `resend_email_status` and `resend_status_reason` (single-line text) and `resend_status_updated_at` (date and time picker).\n3. Create a HubSpot private app with the `crm.objects.contacts.read` and `crm.objects.contacts.write` scopes. Add its token as a **HubSpot App Token** credential in both HubSpot nodes.\n4. Add a **Resend** credential, and fill in **Settings**.\n5. Activate the workflow. It creates the webhook in Resend.\n6. Add the address of a HubSpot test contact to **Suppressions** in the Resend Dashboard, and check that the contact's `resend_email_status` becomes `suppressed`.\n\n### Limits\nHubSpot doesn't let the CRM API change a contact's marketing opt-out (`hs_email_optout`). To unsubscribe contacts from HubSpot marketing email too, call HubSpot's Communication Preferences API with an **HTTP Request** node.",
-        "height": 865,
+        "content": "## Sync Resend bounces, complaints and unsubscribes to HubSpot\n\nWhen an address bounces, reports spam or unsubscribes, Resend stops sending to it. Your sales team doesn't see that in HubSpot and may keep emailing the person from their inbox. This workflow writes the date of each bounce, complaint and unsubscribe to the HubSpot contact, so reps can see it and filter on it.\n\n### How it works\n1. **Resend email events** receives `suppression.added` and `contact.updated` events. Contact updates count only when the contact is unsubscribed.\n2. Each event becomes an email and a status: `complained`, `bounced`, `suppressed` or `unsubscribed`.\n3. The workflow looks up the HubSpot contact by email and sets the date property for that status, such as `resend_bounced_at`. Each status has its own property, so events never overwrite each other. Unknown addresses are skipped.\n4. Every complaint also emails your team, whether or not the address is in HubSpot.\n\n### Setup\n1. Install the Resend community node (`n8n-nodes-resend`, tested with 3.7.0).\n2. In HubSpot, create four date and time picker contact properties: `resend_complained_at`, `resend_bounced_at`, `resend_suppressed_at` and `resend_unsubscribed_at`.\n3. Create a HubSpot private app with the `crm.objects.contacts.read` and `crm.objects.contacts.write` scopes. Add its token as a **HubSpot App Token** credential in both HubSpot nodes.\n4. Add a **Resend** credential, and fill in **Settings**.\n5. Activate the workflow. It creates the webhook in Resend.\n6. Add the address of a HubSpot test contact to **Suppressions** in the Resend Dashboard, and check that the contact's `resend_suppressed_at` gets a date.\n\n### Limits\nHubSpot doesn't let the CRM API change a contact's marketing opt-out (`hs_email_optout`). To unsubscribe contacts from HubSpot marketing email too, call HubSpot's Communication Preferences API with an **HTTP Request** node.",
+        "height": 885,
         "width": 480
       },
       "id": "697934f9-6e73-4c0b-a426-df9e85adcbab",
@@ -28,7 +28,7 @@
     },
     {
       "parameters": {
-        "content": "## Update HubSpot\nOnly contacts that exist in HubSpot, and only when the new status ranks higher. An unsubscribe never replaces a complaint.",
+        "content": "## Update HubSpot\nOnly contacts that exist in HubSpot. Each status sets its own date property, so a later unsubscribe never hides a complaint.",
         "height": 332,
         "width": 672,
         "color": 7
@@ -70,21 +70,9 @@
         "assignments": {
           "assignments": [
             {
-              "id": "f3db599d-2e89-46cd-a9f5-1534d7ea5361",
-              "name": "statusProperty",
-              "value": "resend_email_status",
-              "type": "string"
-            },
-            {
-              "id": "c481fe66-4bae-4172-ada3-8cd2c0a786bc",
-              "name": "reasonProperty",
-              "value": "resend_status_reason",
-              "type": "string"
-            },
-            {
-              "id": "b1264733-96ed-4387-ae9b-09c5c447c8c3",
-              "name": "updatedAtProperty",
-              "value": "resend_status_updated_at",
+              "id": "8c39b500-9fc6-43d9-ae66-d6725e808ba9",
+              "name": "propertyPrefix",
+              "value": "resend_",
               "type": "string"
             },
             {
@@ -121,7 +109,7 @@
           },
           "conditions": [
             {
-              "id": "98c3a1bc-181d-4457-a9cd-25a72a1e83dd",
+              "id": "ac04e4b5-802c-4ddb-a5d1-2c03a8099887",
               "leftValue": "={{ $json.type === 'suppression.added' || ($json.type === 'contact.updated' && $json.data.unsubscribed === true) }}",
               "rightValue": "",
               "operator": {
@@ -156,18 +144,6 @@
               "name": "status",
               "value": "={{ $json.type === 'contact.updated' ? 'unsubscribed' : ({ bounce: 'bounced', complaint: 'complained' })[$json.data.origin] ?? 'suppressed' }}",
               "type": "string"
-            },
-            {
-              "id": "normalize-event-rank",
-              "name": "rank",
-              "value": "={{ ({ complained: 4, bounced: 3, suppressed: 2, unsubscribed: 1 })[$json.type === 'contact.updated' ? 'unsubscribed' : ({ bounce: 'bounced', complaint: 'complained' })[$json.data.origin] ?? 'suppressed'] }}",
-              "type": "number"
-            },
-            {
-              "id": "normalize-event-reason",
-              "name": "reason",
-              "value": "={{ $json.type === 'contact.updated' ? 'Unsubscribed from email sent with Resend' : 'Added to Resend suppressions after a ' + ($json.data.origin === 'manual' ? 'manual block' : $json.data.origin) }}",
-              "type": "string"
             }
           ]
         },
@@ -199,7 +175,7 @@
           ]
         },
         "additionalFields": {
-          "properties": "={{ ['email', $('Settings').item.json.statusProperty] }}"
+          "properties": ["email"]
         }
       },
       "id": "4277d73b-6e2b-4f9e-a945-7dd6573ed2a3",
@@ -220,7 +196,7 @@
           },
           "conditions": [
             {
-              "id": "e872ec05-4a1b-4470-a101-88c2b97ca1a7",
+              "id": "8874781b-a1c5-45ae-a2c0-8061e7c8e66d",
               "leftValue": "={{ $json.id }}",
               "rightValue": "",
               "operator": {
@@ -228,23 +204,14 @@
                 "operation": "exists",
                 "singleValue": true
               }
-            },
-            {
-              "id": "f6cd0b5a-8e52-4b0e-abd6-4880b248148d",
-              "leftValue": "={{ $('Normalize event').item.json.rank }}",
-              "rightValue": "={{ ({ complained: 4, bounced: 3, suppressed: 2, unsubscribed: 1 })[$json.properties?.[$('Settings').item.json.statusProperty]] ?? 0 }}",
-              "operator": {
-                "type": "number",
-                "operation": "gt"
-              }
             }
           ],
           "combinator": "and"
         },
         "options": {}
       },
-      "id": "87873113-3ae2-4d15-ad66-e40a42d47a07",
-      "name": "In HubSpot, status ranks higher?",
+      "id": "119d7cf3-85f1-45ba-acfb-9ccb9bf257a9",
+      "name": "In HubSpot?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.4,
       "position": [1200, 200]
@@ -257,7 +224,7 @@
         "nodeCredentialType": "hubspotAppToken",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ properties: { [$('Settings').item.json.statusProperty]: $('Normalize event').item.json.status, [$('Settings').item.json.reasonProperty]: $('Normalize event').item.json.reason, [$('Settings').item.json.updatedAtProperty]: $now.toMillis() } }) }}",
+        "jsonBody": "={{ JSON.stringify({ properties: { [$('Settings').item.json.propertyPrefix + $('Normalize event').item.json.status + '_at']: $now.toMillis() } }) }}",
         "options": {}
       },
       "id": "1d019342-0d3c-432f-ae47-d287aefa4c23",
@@ -277,7 +244,7 @@
           },
           "conditions": [
             {
-              "id": "fad1f6aa-34a1-467e-a999-9146d24436da",
+              "id": "faded2c1-1608-418b-ae3f-56a4c9e382f7",
               "leftValue": "={{ $json.status }}",
               "rightValue": "complained",
               "operator": {
@@ -301,7 +268,7 @@
         "from": "={{ $('Settings').item.json.senderEmail }}",
         "to": "={{ $('Settings').item.json.complaintAlertEmail }}",
         "subject": "={{ $('Normalize event').item.json.email }} marked your email as spam",
-        "html": "=<div style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;\">\n<p style=\"margin:0 0 16px;font-size:16px;line-height:24px;color:#1f2937;\"><strong>{{ $('Normalize event').item.json.email }}</strong> reported an email from you as spam. Resend has added the address to your Suppressions list, so Resend won't send to it again.{{ $('Resend email events').item.json.data.source_id ? ' <a href=\"https://resend.com/emails/' + $('Resend email events').item.json.data.source_id + '\">See the email in Resend</a>.' : '' }}</p>\n<p style=\"margin:0 0 16px;font-size:16px;line-height:24px;color:#1f2937;\">If the address is a HubSpot contact, its <code>{{ $('Settings').item.json.statusProperty }}</code> property is now <code>complained</code>. Don't email this person from HubSpot or your inbox.</p>\n\n\n<p style=\"margin:32px 0 0;font-size:13px;line-height:20px;color:#6b7280;\">Sent by your n8n Resend to HubSpot sync.</p>\n</div>",
+        "html": "=<div style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;\">\n<p style=\"margin:0 0 16px;font-size:16px;line-height:24px;color:#1f2937;\"><strong>{{ $('Normalize event').item.json.email }}</strong> reported an email from you as spam. Resend has added the address to your Suppressions list, so Resend won't send to it again.{{ $('Resend email events').item.json.data.source_id ? ' <a href=\"https://resend.com/emails/' + $('Resend email events').item.json.data.source_id + '\">See the email in Resend</a>.' : '' }}</p>\n<p style=\"margin:0 0 16px;font-size:16px;line-height:24px;color:#1f2937;\">If the address is a HubSpot contact, its <code>{{ $('Settings').item.json.propertyPrefix }}complained_at</code> property now has today's date. Don't email this person from HubSpot or your inbox.</p>\n\n\n<p style=\"margin:32px 0 0;font-size:13px;line-height:20px;color:#6b7280;\">Sent by your n8n Resend to HubSpot sync.</p>\n</div>",
         "additionalOptions": {
           "idempotencyKey": "=hubspot-sync-complaint-{{ $('Resend email events').item.json.data.id }}",
           "tags": {
@@ -378,14 +345,14 @@
       "main": [
         [
           {
-            "node": "In HubSpot, status ranks higher?",
+            "node": "In HubSpot?",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "In HubSpot, status ranks higher?": {
+    "In HubSpot?": {
       "main": [
         [
           {
