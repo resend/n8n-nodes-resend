@@ -548,9 +548,9 @@ export function getSendAndWaitConfig(
   )
     .replace(/\\n/g, '\n')
     .replace(/<br>/g, '\n');
-  const subject = escapeHtml(
-    context.getNodeParameter('subject', 0, '') as string,
-  );
+  // The subject is the email's plain-text Subject header, never HTML, so it
+  // isn't escaped: escaping would show `&#039;` for every apostrophe.
+  const subject = context.getNodeParameter('subject', 0, '') as string;
   const approvalOptions = context.getNodeParameter(
     'approvalOptions.values',
     0,
