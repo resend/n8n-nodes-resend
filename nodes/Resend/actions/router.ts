@@ -19,6 +19,7 @@ import * as inboxDrafts from './inboxDraft';
 import * as inboxThreads from './inboxThread';
 import * as logs from './log';
 import * as receivingEmails from './receivingEmail';
+import * as securityChecks from './securityCheck';
 import * as segments from './segment';
 import * as suppressions from './suppression';
 import * as templates from './template';
@@ -44,6 +45,7 @@ const resourceModules: Record<string, { execute: OperationRouter }> = {
   inboxThreads,
   inboxDrafts,
   logs,
+  securityChecks,
 };
 
 const LEGACY_WORKFLOWS_RESOURCE = 'workflows';
