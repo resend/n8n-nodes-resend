@@ -1,0 +1,495 @@
+{
+  "name": "Monitor email bounce and complaint rates with Resend metrics",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Monitor email bounce and complaint rates with Resend\n\nMailbox providers send more of your email to spam when too many messages bounce or get marked as spam. This workflow checks your Resend metrics every morning and emails your team when a rate goes past your limit. It's for anyone sending product or marketing email through Resend.\n\n### How it works\n1. **Every day at 08:00** starts the check.\n2. Resend returns the sent, delivered, bounced and complained counts for the last 7 days, per sending domain, and for the last 24 hours.\n3. The workflow works out the bounce rate (bounced / sent) and the complaint rate (complaints / delivered).\n4. If a 7-day rate is over its limit, the team gets an alert with the numbers and what to check. The alert repeats each morning until the rate drops.\n5. On the summary day, the team gets the same numbers even when nothing is wrong.\n\n### Setup\n1. Install the Resend community node (`n8n-nodes-resend`, tested with 3.7.0).\n2. Add a **Resend** credential.\n3. Fill in **Settings**. Resend recommends a bounce rate under `4`% and a complaint rate under `0.08`%. `minimumEmails` skips alerts for low volume, where one bounce moves the rate a lot. `weeklySummaryDay` is `1` for Monday through `7` for Sunday.\n4. Verify your sending domain in Resend, and use it in `senderEmail`.\n5. Run the workflow once to check the numbers, then activate it.",
+        "height": 779,
+        "width": 480
+      },
+      "id": "43864e43-9f47-4d6d-a67c-3e4adf0e1d6a",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-600, 50]
+    },
+    {
+      "parameters": {
+        "content": "## Get the numbers\nTotals for the last 7 days, per sending domain, and for the last 24 hours.",
+        "height": 312,
+        "width": 912,
+        "color": 7
+      },
+      "id": "76eeb28f-c462-4848-ae04-f8080f6f7f9c",
+      "name": "Sticky Note1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-40, 150]
+    },
+    {
+      "parameters": {
+        "content": "## Compare with your limits\nThe limits are checked against exact rates. Emails round them to two decimals for bounces and three for complaints.",
+        "height": 312,
+        "width": 672,
+        "color": 7
+      },
+      "id": "6f9a4e9e-c766-4bc7-a4ee-234d2318543b",
+      "name": "Sticky Note2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [920, 150]
+    },
+    {
+      "parameters": {
+        "content": "## Email the team\nAn alert takes priority over the weekly summary. On other days, with no alert, nothing is sent.",
+        "height": 532,
+        "width": 192,
+        "color": 7
+      },
+      "id": "597ee480-6aca-4065-ae40-161b4b12c244",
+      "name": "Sticky Note3",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [1640, 50]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      },
+      "id": "125866eb-8843-4bb8-a6fa-b4aa94307c74",
+      "name": "Every day at 08:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 300]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "59ac1b6f-979b-4751-a501-23e08f5e2898",
+              "name": "senderEmail",
+              "value": "Deliverability <alerts@example.com>",
+              "type": "string"
+            },
+            {
+              "id": "a93a29bc-e709-4204-ac38-c96b0f7febdb",
+              "name": "alertEmail",
+              "value": "team@example.com",
+              "type": "string"
+            },
+            {
+              "id": "eb562cef-4b92-4612-a01e-69482dde1eec",
+              "name": "bounceRateLimit",
+              "value": 4,
+              "type": "number"
+            },
+            {
+              "id": "b49357ec-4d3a-4b39-afdc-0c30d038245f",
+              "name": "complaintRateLimit",
+              "value": 0.08,
+              "type": "number"
+            },
+            {
+              "id": "6ac3bec8-43ed-4762-aa43-9c5e8bdeb6b1",
+              "name": "minimumEmails",
+              "value": 100,
+              "type": "number"
+            },
+            {
+              "id": "157976e2-4854-4277-a75e-e2c79f565f6b",
+              "name": "weeklySummaryDay",
+              "value": 1,
+              "type": "number"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "57dda725-898d-4fb0-ae31-d79e084e3c3d",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "resource": "email",
+        "operation": "getMetrics",
+        "metricsOptions": {
+          "startDate": "={{ $now.minus({ days: 7 }).toISO() }}",
+          "endDate": "={{ $now.toISO() }}",
+          "metrics": ["sent", "delivered", "bounced", "complained"],
+          "dimensions": ["domain"]
+        }
+      },
+      "id": "8df59229-4bc2-4d1a-a3af-e670dfd04d8d",
+      "name": "Get metrics for the last 7 days",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [480, 300],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "resource": "email",
+        "operation": "getMetrics",
+        "metricsOptions": {
+          "startDate": "={{ $now.minus({ hours: 24 }).toISO() }}",
+          "endDate": "={{ $now.toISO() }}",
+          "metrics": ["sent", "delivered", "bounced", "complained"]
+        }
+      },
+      "id": "1583eedd-ccdf-4520-a1ba-3feccfc4524f",
+      "name": "Get metrics for the last 24 hours",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [720, 300],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "calculate-rates-weeksent",
+              "name": "weekSent",
+              "value": "={{ $('Get metrics for the last 7 days').item.json.totals.sent ?? 0 }}",
+              "type": "number"
+            },
+            {
+              "id": "calculate-rates-weekdelivered",
+              "name": "weekDelivered",
+              "value": "={{ $('Get metrics for the last 7 days').item.json.totals.delivered ?? 0 }}",
+              "type": "number"
+            },
+            {
+              "id": "calculate-rates-weekbounced",
+              "name": "weekBounced",
+              "value": "={{ $('Get metrics for the last 7 days').item.json.totals.bounced ?? 0 }}",
+              "type": "number"
+            },
+            {
+              "id": "calculate-rates-weekcomplained",
+              "name": "weekComplained",
+              "value": "={{ $('Get metrics for the last 7 days').item.json.totals.complained ?? 0 }}",
+              "type": "number"
+            },
+            {
+              "id": "calculate-rates-weekbouncerate",
+              "name": "weekBounceRate",
+              "value": "={{ $('Get metrics for the last 7 days').item.json.totals.sent ? $('Get metrics for the last 7 days').item.json.totals.bounced / $('Get metrics for the last 7 days').item.json.totals.sent * 100 : 0 }}",
+              "type": "number"
+            },
+            {
+              "id": "calculate-rates-weekcomplaintrate",
+              "name": "weekComplaintRate",
+              "value": "={{ $('Get metrics for the last 7 days').item.json.totals.delivered ? $('Get metrics for the last 7 days').item.json.totals.complained / $('Get metrics for the last 7 days').item.json.totals.delivered * 100 : 0 }}",
+              "type": "number"
+            },
+            {
+              "id": "calculate-rates-daysent",
+              "name": "daySent",
+              "value": "={{ $('Get metrics for the last 24 hours').item.json.totals.sent ?? 0 }}",
+              "type": "number"
+            },
+            {
+              "id": "calculate-rates-daybouncerate",
+              "name": "dayBounceRate",
+              "value": "={{ $('Get metrics for the last 24 hours').item.json.totals.sent ? $('Get metrics for the last 24 hours').item.json.totals.bounced / $('Get metrics for the last 24 hours').item.json.totals.sent * 100 : 0 }}",
+              "type": "number"
+            },
+            {
+              "id": "calculate-rates-daycomplaintrate",
+              "name": "dayComplaintRate",
+              "value": "={{ $('Get metrics for the last 24 hours').item.json.totals.delivered ? $('Get metrics for the last 24 hours').item.json.totals.complained / $('Get metrics for the last 24 hours').item.json.totals.delivered * 100 : 0 }}",
+              "type": "number"
+            },
+            {
+              "id": "calculate-rates-worstdomain",
+              "name": "worstDomain",
+              "value": "={{ ($('Get metrics for the last 7 days').item.json.data ?? []).filter((d) => d.sent > 0).map((d) => ({ name: d.domain_name, rate: Math.round(d.bounced / d.sent * 10000) / 100 })).sort((a, b) => b.rate - a.rate).map((d) => d.name + ' (' + d.rate + '%)')[0] ?? 'none' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "4516241f-8fc3-4b1a-ab47-f48193968a33",
+      "name": "Calculate rates",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [960, 300]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "check-limits-enoughvolume",
+              "name": "enoughVolume",
+              "value": "={{ $json.weekSent >= $('Settings').item.json.minimumEmails }}",
+              "type": "boolean"
+            },
+            {
+              "id": "check-limits-overbouncelimit",
+              "name": "overBounceLimit",
+              "value": "={{ $json.weekSent >= $('Settings').item.json.minimumEmails && $json.weekBounceRate > $('Settings').item.json.bounceRateLimit }}",
+              "type": "boolean"
+            },
+            {
+              "id": "check-limits-overcomplaintlimit",
+              "name": "overComplaintLimit",
+              "value": "={{ $json.weekSent >= $('Settings').item.json.minimumEmails && $json.weekComplaintRate > $('Settings').item.json.complaintRateLimit }}",
+              "type": "boolean"
+            },
+            {
+              "id": "check-limits-issummaryday",
+              "name": "isSummaryDay",
+              "value": "={{ $now.weekday === $('Settings').item.json.weeklySummaryDay }}",
+              "type": "boolean"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "6b701918-6632-455c-a572-ab226a39fa47",
+      "name": "Check limits",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [1200, 300]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "e8c4f870-d655-40af-a9ff-fa11eb57ea52",
+                    "leftValue": "={{ $json.overBounceLimit }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  },
+                  {
+                    "id": "9e30687c-e2b2-45ef-abe2-cf53fee56675",
+                    "leftValue": "={{ $json.overComplaintLimit }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "or"
+              },
+              "renameOutput": true,
+              "outputKey": "Over a limit"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "8c95b0ce-4095-4506-a321-8ce146bdfad3",
+                    "leftValue": "={{ $json.isSummaryDay }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Summary day"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "10f2091d-dc85-4a3e-a0b3-5f1150454dcc",
+      "name": "Alert or summary",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.5,
+      "position": [1440, 300]
+    },
+    {
+      "parameters": {
+        "from": "={{ $('Settings').item.json.senderEmail }}",
+        "to": "={{ $('Settings').item.json.alertEmail }}",
+        "subject": "={{ $('Check limits').item.json.overBounceLimit && $('Check limits').item.json.overComplaintLimit ? 'Bounce rate is ' + Math.round($('Check limits').item.json.weekBounceRate * 100) / 100 + '% and complaint rate is ' + Math.round($('Check limits').item.json.weekComplaintRate * 1000) / 1000 + '%' : $('Check limits').item.json.overBounceLimit ? 'Bounce rate is ' + Math.round($('Check limits').item.json.weekBounceRate * 100) / 100 + '%' : 'Complaint rate is ' + Math.round($('Check limits').item.json.weekComplaintRate * 1000) / 1000 + '%' }} over the last 7 days",
+        "html": "=<div style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;\">\n<p style=\"margin:0 0 16px;font-size:16px;line-height:24px;color:#1f2937;\">Your sending over the last 7 days is past a limit you set. Mailbox providers watch these rates, and high ones send more of your email to spam.</p>\n<table style=\"border-collapse:collapse;font-size:15px;line-height:22px;color:#1f2937;margin:0 0 16px;\"><tr><td style=\"padding:6px 16px 6px 0;color:#6b7280;\">Emails sent</td><td style=\"padding:6px 0;font-weight:600;\">{{ $('Check limits').item.json.weekSent }}</td></tr><tr><td style=\"padding:6px 16px 6px 0;color:#6b7280;\">Delivered</td><td style=\"padding:6px 0;font-weight:600;\">{{ $('Check limits').item.json.weekDelivered }}</td></tr><tr><td style=\"padding:6px 16px 6px 0;color:#6b7280;\">Bounce rate</td><td style=\"padding:6px 0;font-weight:600;\">{{ Math.round($('Check limits').item.json.weekBounceRate * 100) / 100 }}% ({{ $('Check limits').item.json.weekBounced }} bounced, limit {{ $('Settings').item.json.bounceRateLimit }}%)</td></tr><tr><td style=\"padding:6px 16px 6px 0;color:#6b7280;\">Complaint rate</td><td style=\"padding:6px 0;font-weight:600;\">{{ Math.round($('Check limits').item.json.weekComplaintRate * 1000) / 1000 }}% ({{ $('Check limits').item.json.weekComplained }} complaints, limit {{ $('Settings').item.json.complaintRateLimit }}%)</td></tr><tr><td style=\"padding:6px 16px 6px 0;color:#6b7280;\">Last 24 hours</td><td style=\"padding:6px 0;font-weight:600;\">{{ $('Check limits').item.json.daySent }} sent, {{ Math.round($('Check limits').item.json.dayBounceRate * 100) / 100 }}% bounced, {{ Math.round($('Check limits').item.json.dayComplaintRate * 1000) / 1000 }}% complaints</td></tr><tr><td style=\"padding:6px 16px 6px 0;color:#6b7280;\">Highest bounce rate</td><td style=\"padding:6px 0;font-weight:600;\">{{ $('Check limits').item.json.worstDomain }}</td></tr></table>\n<p style=\"margin:0 0 16px;font-size:16px;line-height:24px;color:#1f2937;\"><strong>High bounce rate:</strong> check where new addresses come from, and stop sending to old lists. Resend adds hard bounces to your Suppressions list, so they aren't sent to again.</p>\n<p style=\"margin:0 0 16px;font-size:16px;line-height:24px;color:#1f2937;\"><strong>High complaint rate:</strong> make sure every recipient asked for your email, and that marketing email has a working unsubscribe link.</p>\n<p style=\"margin:24px 0;\"><a href=\"https://resend.com/emails\" style=\"display:inline-block;background:#111827;color:#ffffff;text-decoration:none;font-size:15px;font-weight:600;padding:12px 20px;border-radius:6px;\">Open the Resend Dashboard</a></p>\n\n<p style=\"margin:32px 0 0;font-size:13px;line-height:20px;color:#6b7280;\">Sent by your n8n deliverability monitor. Limits are set in the workflow's Settings node.</p>\n</div>",
+        "additionalOptions": {
+          "tags": {
+            "tags": [
+              {
+                "name": "flow",
+                "value": "deliverability-monitor"
+              }
+            ]
+          }
+        }
+      },
+      "id": "789cf95f-30b9-4383-a5de-c5d11aa28fc5",
+      "name": "Send alert",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [1680, 200],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "from": "={{ $('Settings').item.json.senderEmail }}",
+        "to": "={{ $('Settings').item.json.alertEmail }}",
+        "subject": "=Email summary: {{ $('Check limits').item.json.weekSent }} sent, {{ Math.round($('Check limits').item.json.weekBounceRate * 100) / 100 }}% bounced in the last 7 days",
+        "html": "=<div style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;\">\n<p style=\"margin:0 0 16px;font-size:16px;line-height:24px;color:#1f2937;\">Here are your Resend numbers for the last 7 days. {{ $('Check limits').item.json.enoughVolume ? 'Everything is within your limits.' : 'You sent fewer than ' + $('Settings').item.json.minimumEmails + ' emails, so the limits are not checked yet.' }}</p>\n<table style=\"border-collapse:collapse;font-size:15px;line-height:22px;color:#1f2937;margin:0 0 16px;\"><tr><td style=\"padding:6px 16px 6px 0;color:#6b7280;\">Emails sent</td><td style=\"padding:6px 0;font-weight:600;\">{{ $('Check limits').item.json.weekSent }}</td></tr><tr><td style=\"padding:6px 16px 6px 0;color:#6b7280;\">Delivered</td><td style=\"padding:6px 0;font-weight:600;\">{{ $('Check limits').item.json.weekDelivered }}</td></tr><tr><td style=\"padding:6px 16px 6px 0;color:#6b7280;\">Bounce rate</td><td style=\"padding:6px 0;font-weight:600;\">{{ Math.round($('Check limits').item.json.weekBounceRate * 100) / 100 }}% ({{ $('Check limits').item.json.weekBounced }} bounced, limit {{ $('Settings').item.json.bounceRateLimit }}%)</td></tr><tr><td style=\"padding:6px 16px 6px 0;color:#6b7280;\">Complaint rate</td><td style=\"padding:6px 0;font-weight:600;\">{{ Math.round($('Check limits').item.json.weekComplaintRate * 1000) / 1000 }}% ({{ $('Check limits').item.json.weekComplained }} complaints, limit {{ $('Settings').item.json.complaintRateLimit }}%)</td></tr><tr><td style=\"padding:6px 16px 6px 0;color:#6b7280;\">Last 24 hours</td><td style=\"padding:6px 0;font-weight:600;\">{{ $('Check limits').item.json.daySent }} sent, {{ Math.round($('Check limits').item.json.dayBounceRate * 100) / 100 }}% bounced, {{ Math.round($('Check limits').item.json.dayComplaintRate * 1000) / 1000 }}% complaints</td></tr><tr><td style=\"padding:6px 16px 6px 0;color:#6b7280;\">Highest bounce rate</td><td style=\"padding:6px 0;font-weight:600;\">{{ $('Check limits').item.json.worstDomain }}</td></tr></table>\n\n\n<p style=\"margin:32px 0 0;font-size:13px;line-height:20px;color:#6b7280;\">Sent by your n8n deliverability monitor. Limits are set in the workflow's Settings node.</p>\n</div>",
+        "additionalOptions": {
+          "tags": {
+            "tags": [
+              {
+                "name": "flow",
+                "value": "deliverability-monitor"
+              }
+            ]
+          }
+        }
+      },
+      "id": "d9dbb034-0cb0-4f39-a30d-4a4cf0bc9041",
+      "name": "Send weekly summary",
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 2.1,
+      "position": [1680, 420],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    }
+  ],
+  "connections": {
+    "Every day at 08:00": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Get metrics for the last 7 days",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get metrics for the last 7 days": {
+      "main": [
+        [
+          {
+            "node": "Get metrics for the last 24 hours",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get metrics for the last 24 hours": {
+      "main": [
+        [
+          {
+            "node": "Calculate rates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calculate rates": {
+      "main": [
+        [
+          {
+            "node": "Check limits",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check limits": {
+      "main": [
+        [
+          {
+            "node": "Alert or summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alert or summary": {
+      "main": [
+        [
+          {
+            "node": "Send alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send weekly summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}
