@@ -964,10 +964,10 @@ describe('automation drift', () => {
   ])('documents topic_update steps on %s', (_operation, steps) => {
     expect(steps?.description).toContain('topic_update');
     expect(steps?.description).toContain(
-      '{"topic_id": "<topic id>", "subscription": "opt_in"}',
+      '{"topic_id": "&lt;topic ID&gt;", "subscription": "opt_in"}',
     );
     expect(steps?.description).toContain(
-      '{"topic_id": "<topic id>", "subscription": "opt_out"}',
+      '{"topic_id": "&lt;topic ID&gt;", "subscription": "opt_out"}',
     );
     expect(steps?.description).toContain(
       'Opting in does not clear a global unsubscribe, and opting out of every topic does not set one.',
