@@ -1293,6 +1293,30 @@ describe('topic_update steps', () => {
     );
   });
 
+  it('fails when its topic is deleted while the step is running', async () => {
+    const { account, call, create, sendFor, onlyRun } = setup();
+    const id = await create({
+      status: 'enabled',
+      steps: [trigger(), topicUpdate('opt_out')],
+      connections: [link('start', 'topic')],
+    });
+    await sendFor();
+    account.clock.advance(SECOND);
+    expect((await call('DELETE', `/topics/${NEWS}`)).status).toBe(200);
+    account.clock.advance(SECOND);
+    const run = await onlyRun(id);
+    expect(run).toMatchObject({
+      status: 'failed',
+      status_reason: 'topic_not_found',
+      completed_at: at(2 * SECOND),
+    });
+    expect(run.steps[1]).toMatchObject({
+      key: 'topic',
+      status: 'failed',
+      error: { code: 'topic_not_found' },
+    });
+  });
+
   it('fails when its topic was deleted before the step runs', async () => {
     const { account, call, create, sendFor, onlyRun } = setup();
     const id = await create({

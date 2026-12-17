@@ -419,6 +419,22 @@ function playRun(account, run, now) {
     entry.status = 'completed';
     entry.completed_at = iso(endsAt);
     if (step.type === 'topic_update') {
+      // The topic can disappear during the second this step runs. Fail
+      // then, without writing a choice for a topic that no longer exists.
+      if (!account.store.collection(TOPICS).has(step.config.topic_id)) {
+        const error = {
+          code: 'topic_not_found',
+          message: `The topic "${step.config.topic_id}" this step updates doesn't exist.`,
+        };
+        Object.assign(entry, {
+          status: 'failed',
+          completed_at: iso(endsAt),
+          error,
+        });
+        run.current = null;
+        endRun(run, 'failed', endsAt, error.code);
+        continue;
+      }
       // One topic. choose() writes that choice and leaves unsubscribed alone.
       choose(account.store, run.contactId, [
         {
