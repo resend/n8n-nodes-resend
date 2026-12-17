@@ -37,7 +37,7 @@ export const description: INodeProperties[] = [
       },
     },
     description:
-      'An array of step objects that define the automation\'s actions. Must include at least one trigger step. Step types: trigger, send_email, delay, wait_for_event, condition, contact_update, contact_delete, add_to_segment, skip_repeats. A skip_repeats step lets each contact through once: {"skip": "always"} blocks repeat arrivals until the contact has not reached the step for 180 days, while {"skip": "for", "duration": "7 days"} lets the contact through once per window (1 hour to 90 days).',
+      'An array of step objects that define the automation\'s actions. Must include at least one trigger step. Step types: trigger, send_email, delay, wait_for_event, condition, contact_update, contact_delete, add_to_segment, skip_repeats, topic_update. A skip_repeats step lets each contact through once: {"skip": "always"} blocks repeat arrivals until the contact has not reached the step for 180 days, while {"skip": "for", "duration": "7 days"} lets the contact through once per window (1 hour to 90 days). A topic_update step opts the contact in or out of one topic: {"topic_id": "<topic id>", "subscription": "opt_in"} or {"topic_id": "<topic id>", "subscription": "opt_out"}. Opting in does not clear a global unsubscribe, and opting out of every topic does not set one.',
   },
   {
     displayName: 'Connections (JSON)',

@@ -952,6 +952,77 @@ describe('automation drift', () => {
     },
   );
 
+  it.each([
+    ['create', createDescription.find((p) => p.name === 'automationSteps')],
+    [
+      'update',
+      (
+        (updateDescription.find((p) => p.name === 'automationUpdateFields')
+          ?.options ?? []) as INodeProperties[]
+      ).find((p) => p.name === 'steps'),
+    ],
+  ])('documents topic_update steps on %s', (_operation, steps) => {
+    expect(steps?.description).toContain('topic_update');
+    expect(steps?.description).toContain(
+      '{"topic_id": "<topic id>", "subscription": "opt_in"}',
+    );
+    expect(steps?.description).toContain(
+      '{"topic_id": "<topic id>", "subscription": "opt_out"}',
+    );
+    expect(steps?.description).toContain(
+      'Opting in does not clear a global unsubscribe, and opting out of every topic does not set one.',
+    );
+  });
+
+  it.each(['opt_in', 'opt_out'] as const)(
+    'sends a topic_update step with subscription %s on create and update',
+    async (subscription) => {
+      const steps = [
+        {
+          key: 'trigger',
+          type: 'trigger',
+          config: { event_name: 'user.created' },
+        },
+        {
+          key: 'topic',
+          type: 'topic_update',
+          config: { topic_id: 'topic_1', subscription },
+        },
+      ];
+      const connections = [{ from: 'trigger', to: 'topic' }];
+      const created = createExecuteMock({
+        parameters: {
+          automationName: 'Topics',
+          automationSteps: JSON.stringify(steps),
+          automationConnections: JSON.stringify(connections),
+          additionalOptions: {},
+        },
+      });
+      await automations.execute.call(created.context, 0, 'create');
+      expect(created.httpRequest.mock.calls[0][1].body).toEqual({
+        name: 'Topics',
+        steps,
+        connections,
+      });
+
+      const updated = createExecuteMock({
+        parameters: {
+          automationId: 'auto_1',
+          automationStatus: '',
+          automationUpdateFields: {
+            steps: JSON.stringify(steps),
+            connections: JSON.stringify(connections),
+          },
+        },
+      });
+      await automations.execute.call(updated.context, 0, 'update');
+      expect(updated.httpRequest.mock.calls[0][1].body).toEqual({
+        steps,
+        connections,
+      });
+    },
+  );
+
   it('offers every run status the API filters by', () => {
     const status = listRunsDescription.find(
       (p) => p.name === 'automationRunStatus',

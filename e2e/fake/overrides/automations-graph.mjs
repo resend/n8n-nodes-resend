@@ -22,6 +22,7 @@ const STEP_TYPES = [
   'contact_delete',
   'add_to_segment',
   'skip_repeats',
+  'topic_update',
 ];
 const CONNECTION_TYPES = [
   'default',
@@ -78,6 +79,25 @@ function durationError(value, field) {
   }
   if (ms > MAX_WAIT_MS) {
     return `has a \`${field}\` of ${JSON.stringify(value)}, over the 30 days it can be at most.`;
+  }
+  return undefined;
+}
+
+/**
+ * Why a topic_update config isn't `{ topic_id, subscription }` with
+ * `subscription` of `opt_in` or `opt_out` and no other fields.
+ * unverified: the messages.
+ */
+function topicUpdateError(config) {
+  if (!isText(config.topic_id)) return 'needs a `config.topic_id`.';
+  if (config.subscription !== 'opt_in' && config.subscription !== 'opt_out') {
+    return 'needs a `config.subscription` of opt_in or opt_out.';
+  }
+  const extra = Object.keys(config).find(
+    (key) => key !== 'topic_id' && key !== 'subscription',
+  );
+  if (extra !== undefined) {
+    return `has an unknown field \`config.${extra}\`.`;
   }
   return undefined;
 }
@@ -188,6 +208,8 @@ function configError({ type, config }) {
       return isText(config.segment_id)
         ? undefined
         : 'needs a `config.segment_id`.';
+    case 'topic_update':
+      return topicUpdateError(config);
     case 'skip_repeats':
       return skipRepeatsError(config);
     case 'condition':
@@ -267,9 +289,17 @@ export function graphError(steps, connections) {
  */
 export function topicError(store, steps) {
   for (const step of steps) {
-    const topicId = step.type === 'send_email' ? step.config.topic_id : null;
-    if (topicId != null && !store.collection(TOPICS).has(topicId)) {
-      return `The send_email step "${step.key}" names a topic that doesn't exist: "${topicId}". Create the topic first, or leave out \`config.topic_id\`.`;
+    if (step.type === 'send_email') {
+      const topicId = step.config.topic_id;
+      if (topicId != null && !store.collection(TOPICS).has(topicId)) {
+        return `The send_email step "${step.key}" names a topic that doesn't exist: "${topicId}". Create the topic first, or leave out \`config.topic_id\`.`;
+      }
+    }
+    if (
+      step.type === 'topic_update' &&
+      !store.collection(TOPICS).has(step.config.topic_id)
+    ) {
+      return `The topic_update step "${step.key}" names a topic that doesn't exist: "${step.config.topic_id}". Create the topic first.`;
     }
   }
   return undefined;
