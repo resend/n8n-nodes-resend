@@ -10,6 +10,7 @@ import * as email from '../nodes/Resend/actions/email';
 import * as events from '../nodes/Resend/actions/event';
 import * as logs from '../nodes/Resend/actions/log';
 import * as receivingEmails from '../nodes/Resend/actions/receivingEmail';
+import * as securityChecks from '../nodes/Resend/actions/securityCheck';
 import * as segments from '../nodes/Resend/actions/segment';
 import * as suppressions from '../nodes/Resend/actions/suppression';
 import * as templates from '../nodes/Resend/actions/template';
@@ -764,6 +765,31 @@ const cases: RequestCase[] = [
     parameters: { logId: 'log_1' },
     method: 'GET',
     endpoint: '/logs/log_1',
+  },
+  {
+    resource: 'securityChecks',
+    execute: securityChecks.execute,
+    operation: 'list',
+    response: { data: [] },
+    method: 'GET',
+    endpoint: '/security-checks',
+  },
+  {
+    resource: 'securityChecks',
+    execute: securityChecks.execute,
+    operation: 'get',
+    parameters: { securityCheckId: 'a/b?c' },
+    method: 'GET',
+    endpoint: '/security-checks/a%2Fb%3Fc',
+  },
+  {
+    resource: 'securityChecks',
+    execute: securityChecks.execute,
+    operation: 'recheck',
+    response: { object: 'security_check_recheck' },
+    method: 'POST',
+    endpoint: '/security-checks/recheck',
+    noBody: true,
   },
   {
     resource: 'receivingEmails',
