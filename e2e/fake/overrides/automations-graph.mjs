@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { DAY_MS, isObject } from '../util.mjs';
+import { DAY_MS, HOUR_MS, isObject } from '../util.mjs';
 import { TOPICS } from './contacts-store.mjs';
 import { DURATION_NOTE, readDuration } from './outbox.mjs';
 
@@ -21,6 +21,7 @@ const STEP_TYPES = [
   'contact_update',
   'contact_delete',
   'add_to_segment',
+  'skip_repeats',
 ];
 const CONNECTION_TYPES = [
   'default',
@@ -29,8 +30,19 @@ const CONNECTION_TYPES = [
   'timeout',
   'event_received',
 ];
+/**
+ * The connection types a run can leave a step by; any other step type
+ * goes on by `default` only.
+ */
+const BRANCHES = {
+  condition: ['condition_met', 'condition_not_met', 'default'],
+  wait_for_event: ['event_received', 'timeout', 'default'],
+};
 /** Resend's docs: a delay or a wait lasts 30 days at most. */
 const MAX_WAIT_MS = 30 * DAY_MS;
+/** Resend's API: a skip_repeats window is 1 hour to 90 days. */
+const MIN_SKIP_MS = HOUR_MS;
+const MAX_SKIP_MS = 90 * DAY_MS;
 const RULE_TYPES = ['rule', 'and', 'or'];
 /** Resend's docs: the operators a condition or a filter rule takes. */
 const OPERATORS = [
@@ -66,6 +78,31 @@ function durationError(value, field) {
   }
   if (ms > MAX_WAIT_MS) {
     return `has a \`${field}\` of ${JSON.stringify(value)}, over the 30 days it can be at most.`;
+  }
+  return undefined;
+}
+
+/**
+ * Why a skip_repeats config isn't `{ skip: 'always' }` or
+ * `{ skip: 'for', duration }` with a window of 1 hour to 90 days.
+ * unverified: the messages.
+ */
+function skipRepeatsError(config) {
+  if (config.skip !== 'always' && config.skip !== 'for') {
+    return 'needs a `config.skip` of always or for.';
+  }
+  const fields = config.skip === 'for' ? ['skip', 'duration'] : ['skip'];
+  const extra = Object.keys(config).find((key) => !fields.includes(key));
+  if (extra !== undefined) {
+    return `has an unknown field \`config.${extra}\` for skip ${config.skip}.`;
+  }
+  if (config.skip === 'always') return undefined;
+  const ms = readDuration(config.duration);
+  if (ms === undefined) {
+    return `has a \`config.duration\` the fake can't read as a duration: ${JSON.stringify(config.duration)}. ${DURATION_NOTE}`;
+  }
+  if (ms < MIN_SKIP_MS || ms > MAX_SKIP_MS) {
+    return `has a \`config.duration\` of ${JSON.stringify(config.duration)}: it must be between 1 hour and 90 days.`;
   }
   return undefined;
 }
@@ -151,6 +188,8 @@ function configError({ type, config }) {
       return isText(config.segment_id)
         ? undefined
         : 'needs a `config.segment_id`.';
+    case 'skip_repeats':
+      return skipRepeatsError(config);
     case 'condition':
       return ruleError(config, 'config', true);
     default:
@@ -194,11 +233,18 @@ export function graphError(steps, connections) {
     const bad = configError(step);
     if (bad) return `The ${step.type} step "${step.key}" ${bad}`;
   }
+  const typeOf = new Map(steps.map((step) => [step.key, step.type]));
   const outgoing = new Set();
   for (const { from, to, type = 'default' } of connections) {
     const missing = [from, to].find((key) => !keys.has(key));
     if (missing !== undefined) {
       return `The connection from "${from}" to "${to}" names a step that doesn't exist: "${missing}".`;
+    }
+    // unverified: Resend's answer to a branch type the step can't take.
+    // A run never follows one, so the fake refuses it.
+    const branches = BRANCHES[typeOf.get(from)] ?? ['default'];
+    if (!branches.includes(type)) {
+      return `The ${typeOf.get(from)} step "${from}" can't have a ${type} connection. Use ${branches.join(' or ')}.`;
     }
     // unverified: a step has one connection of each type, so a run
     // follows one path.

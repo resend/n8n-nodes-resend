@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { isObject } from '../util.mjs';
+import { DAY_MS, isObject } from '../util.mjs';
 import { graphOf, isVar } from './automations-graph.mjs';
 import { CONTACTS, subscribedTo, TOPICS } from './contacts-store.mjs';
 import { readDuration } from './outbox.mjs';
@@ -68,6 +68,12 @@ const CONTACT_OWN_FIELDS = new Set([
   'unsubscribed',
   'created_at',
 ]);
+
+/**
+ * Resend's API: a `skip: always` block lasts until the contact
+ * stops reaching the step for 180 days; each blocked arrival renews it.
+ */
+const SKIP_ALWAYS_IDLE_MS = 180 * DAY_MS;
 
 const iso = (ms) => new Date(ms).toISOString();
 
@@ -231,6 +237,43 @@ function nextStep(run, key, outcome) {
   return link && stepOf(run, link.to);
 }
 
+const isSkipRepeatsBlock = (entry) => entry.output?.reason === 'skip_repeats';
+
+/**
+ * The earlier run of the same automation that let `run`'s contact through
+ * the skip_repeats `step` and still blocks it at `at`; undefined when the
+ * contact goes through. A `for` window starts when the contact went
+ * through; an `always` block ends once the contact hasn't reached the step
+ * for 180 days.
+ * unverified: runs settle one after another, so a run that reaches the
+ * step before an older run did only sees that older run's arrival if it
+ * was played first.
+ */
+function blockingRun(account, run, step, at) {
+  let passed;
+  let lastArrival = Number.NEGATIVE_INFINITY;
+  for (const other of account.store
+    .collection(runsPath(run.automationId))
+    .values()) {
+    if (other === run || other.contactId !== run.contactId) continue;
+    for (const entry of other.trace) {
+      if (entry.key !== step.key || entry.type !== 'skip_repeats') continue;
+      const time = Date.parse(entry.started_at);
+      if (time > at) continue;
+      lastArrival = Math.max(lastArrival, time);
+      if (!isSkipRepeatsBlock(entry) && (!passed || time >= passed.at)) {
+        passed = { run: other, at: time };
+      }
+    }
+  }
+  if (!passed) return undefined;
+  const blocked =
+    step.config.skip === 'for'
+      ? at - passed.at < readDuration(step.config.duration)
+      : at - lastArrival < SKIP_ALWAYS_IDLE_MS;
+  return blocked ? passed.run : undefined;
+}
+
 /** Ends the run at `at`; a step still in progress shows as skipped. */
 function endRun(run, status, at, reason) {
   run.status = status;
@@ -280,6 +323,26 @@ function enter(account, run, step, at) {
         output: { reason: 'contact_deleted' },
       });
       endRun(run, 'skipped', at, 'contact_deleted');
+      return;
+    }
+    const blocking =
+      next.type === 'skip_repeats'
+        ? blockingRun(account, run, next, at)
+        : undefined;
+    if (blocking) {
+      // Resend's API: the run ends skipped at the step, whose
+      // output names the run that let the contact through.
+      Object.assign(entry, {
+        status: 'skipped',
+        completed_at: iso(at),
+        output: {
+          skipped: true,
+          reason: 'skip_repeats',
+          blocking_run_id: blocking.id,
+          contact_id: run.contactId,
+        },
+      });
+      endRun(run, 'skipped', at, 'skip_repeats');
       return;
     }
     const topicId = next.type === 'send_email' ? next.config.topic_id : null;

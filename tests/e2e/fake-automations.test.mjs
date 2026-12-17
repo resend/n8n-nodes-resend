@@ -36,6 +36,11 @@ const sendEmail = (key = 'welcome', config = {}) => ({
   config: { template: { id: TEMPLATE }, ...config },
 });
 const condition = (key, config) => ({ key, type: 'condition', config });
+const skipRepeats = (config, key = 'once') => ({
+  key,
+  type: 'skip_repeats',
+  config,
+});
 const rule = (field, operator, value) => ({
   type: 'rule',
   field,
@@ -230,6 +235,19 @@ describe('POST /automations', () => {
       [link('start', 'add')],
       /segment_id/,
     ],
+    // Resend's API: a skip_repeats window lasts 1 hour to 90 days.
+    ...['30 minutes', '91 days'].map((duration) => [
+      `a skip_repeats step skipping for ${duration}`,
+      [trigger(), skipRepeats({ skip: 'for', duration })],
+      [link('start', 'once')],
+      /"once".*between 1 hour and 90 days/,
+    ]),
+    [
+      'a skip_repeats step with a condition_met connection',
+      [trigger(), skipRepeats({ skip: 'always' }), sendEmail()],
+      [link('start', 'once'), link('once', 'welcome', 'condition_met')],
+      /"once".*condition_met/,
+    ],
     [
       'an unknown rule operator',
       [trigger(), condition('check', rule('event.plan', 'like', 'pro'))],
@@ -260,6 +278,31 @@ describe('POST /automations', () => {
       message,
     );
     expect((await call('GET', '/automations')).body.data).toEqual([]);
+  });
+
+  // Resend's API: the config is exactly { skip: 'always' } or
+  // { skip: 'for', duration }; the overlay's schema refuses anything else.
+  it.each([
+    ['without a skip', {}],
+    ['with an unknown skip', { skip: 'never' }],
+    ['skipping for no duration', { skip: 'for' }],
+    ['skipping always for a duration', { skip: 'always', duration: '1 day' }],
+  ])('refuses a skip_repeats step %s with 422', async (_label, config) => {
+    const { fake, call } = setup();
+    expectError(
+      await call('POST', '/automations', {
+        name: 'Bad',
+        steps: [trigger(), skipRepeats(config)],
+        connections: [link('start', 'once')],
+      }),
+      422,
+    );
+    expect(fake.records.at(-1).violations).toContainEqual(
+      expect.objectContaining({
+        where: 'body',
+        pointer: expect.stringMatching(/^\/steps\/1/),
+      }),
+    );
   });
 });
 
@@ -949,6 +992,117 @@ describe('automation runs', () => {
   });
 });
 
+// Resend's API: a skip_repeats step lets each contact through
+// once; a run that reaches it again ends skipped there, and the step's
+// output names the run that let the contact through.
+describe('skip_repeats steps', () => {
+  const graph = (config) => ({
+    status: 'enabled',
+    steps: [trigger(), skipRepeats(config), sendEmail()],
+    connections: [link('start', 'once'), link('once', 'welcome')],
+  });
+  const blocked = (blockingRunId) => ({
+    skipped: true,
+    reason: 'skip_repeats',
+    blocking_run_id: blockingRunId,
+    contact_id: ADA,
+  });
+
+  it('are stored and shown as sent, in both shapes', async () => {
+    const { fake, create, get } = setup();
+    for (const config of [
+      { skip: 'always' },
+      { skip: 'for', duration: '7 days' },
+      // Resend's API: a window lasts 1 hour to 90 days, both included.
+      { skip: 'for', duration: '1 hour' },
+      { skip: 'for', duration: '90 days' },
+    ]) {
+      const id = await create(graph(config));
+      expect((await get(id)).steps[1]).toEqual(skipRepeats(config));
+    }
+    expect(fake.violations).toEqual([]);
+  });
+
+  it('skip for: let the contact through once per window', async () => {
+    const { fake, account, create, sendFor, send, runs, getRun } = setup();
+    const id = await create(graph({ skip: 'for', duration: '1 day' }));
+    await sendFor();
+    account.clock.advance(HOUR);
+    await sendFor();
+    await send({ event: 'user.created', contact_id: BOB });
+    // Past the first run's window, but inside one the blocked run would
+    // have opened had it renewed the window.
+    account.clock.advance(DAY - MINUTE);
+    await sendFor();
+    account.clock.advance(MINUTE);
+    const [third, bob, second, first] = (await runs(id)).data;
+    expect((await getRun(id, first.id)).steps).toEqual([
+      runStep('start', 'trigger', 'completed', 0, SECOND),
+      runStep('once', 'skip_repeats', 'completed', SECOND, 2 * SECOND),
+      runStep('welcome', 'send_email', 'completed', 2 * SECOND, 3 * SECOND),
+    ]);
+    const end = HOUR + SECOND;
+    expect(await getRun(id, second.id)).toEqual({
+      object: 'automation_run',
+      id: second.id,
+      status: 'skipped',
+      status_reason: 'skip_repeats',
+      started_at: at(HOUR),
+      completed_at: at(end),
+      created_at: at(HOUR),
+      steps: [
+        runStep('start', 'trigger', 'completed', HOUR, end),
+        {
+          ...runStep('once', 'skip_repeats', 'skipped', end, end),
+          output: blocked(first.id),
+        },
+        runStep('welcome', 'send_email', 'skipped', null, null, end),
+      ],
+    });
+    // Another contact, and Ada once the day is over, go through.
+    expect(bob.status).toBe('completed');
+    expect(third.status).toBe('completed');
+    const listed = await runs(id, '?status=skipped');
+    expect(listed.data).toEqual([
+      expect.objectContaining({
+        id: second.id,
+        status: 'skipped',
+        status_reason: 'skip_repeats',
+      }),
+    ]);
+    expect(fake.violations).toEqual([]);
+  });
+
+  it('skip always: each blocked arrival renews the block for 180 days', async () => {
+    const { account, create, sendFor, runs, getRun } = setup();
+    const id = await create(graph({ skip: 'always' }));
+    await sendFor();
+    // 100 days, then 150 more: each within 180 days of the last arrival.
+    account.clock.advance(100 * DAY);
+    await sendFor();
+    account.clock.advance(150 * DAY);
+    await sendFor();
+    // 181 days without reaching the step: the contact goes through again.
+    account.clock.advance(181 * DAY);
+    await sendFor();
+    account.clock.advance(MINUTE);
+    const [fourth, third, second, first] = (await runs(id)).data;
+    expect(
+      [first, second, third, fourth].map((r) => [r.status, r.status_reason]),
+    ).toEqual([
+      ['completed', undefined],
+      ['skipped', 'skip_repeats'],
+      ['skipped', 'skip_repeats'],
+      ['completed', undefined],
+    ]);
+    for (const run of [second, third]) {
+      expect((await getRun(id, run.id)).steps[1].output).toEqual(
+        blocked(first.id),
+      );
+    }
+  });
+});
+
 /**
  * One request of each area that settles: whichever comes first after an
  * import, runs and event sends see the contacts as of their own time.
@@ -1184,6 +1338,20 @@ describe('setup.automations', () => {
         connections: [link('start', 'news')],
       }),
     ).toThrow(/setup\.automations\[0\]: .*"news".*topic/);
+    expect(
+      seed({
+        name: 'x',
+        steps: [trigger(), skipRepeats({ skip: 'for', duration: '91 days' })],
+        connections: [link('start', 'once')],
+      }),
+    ).toThrow(/setup\.automations\[0\]: .*"once".*90 days/);
+    expect(
+      seed({
+        name: 'x',
+        steps: [trigger(), skipRepeats({ skip: 'always' })],
+        connections: [link('start', 'once')],
+      }),
+    ).not.toThrow();
     expect(seed({ steps: [trigger()] })).toThrow(/needs a name/);
     // Left out means none; null is not a list.
     expect(seed({ name: 'x', steps: [trigger()], connections: null })).toThrow(

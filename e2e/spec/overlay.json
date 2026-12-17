@@ -288,6 +288,98 @@
       },
       "reason": "The spec makes dns_provider and links optional and says they are only present when supported is true. The API answers { object: 'connect_link', supported: false } with nothing else, or supported: true with dns_provider and always a mail link, plus a tracking link when the domain has a tracking subdomain (as the overlay for #230 recorded).",
       "link": "https://github.com/resend/resend-openapi/commit/a0b00b48"
+    },
+    {
+      "op": "add",
+      "path": "/components/schemas/AutomationSkipRepeatsStepConfig",
+      "value": {
+        "description": "Configuration for a `skip_repeats` step: `{ skip: \"always\" }` lets the contact through once, `{ skip: \"for\", duration }` once per window. `duration` is a human-readable duration (e.g. `\"7 days\"`) between 1 hour and 90 days.",
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["skip"],
+            "properties": { "skip": { "type": "string", "const": "always" } },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": ["skip", "duration"],
+            "properties": {
+              "skip": { "type": "string", "const": "for" },
+              "duration": { "type": "string" }
+            },
+            "additionalProperties": false
+          }
+        ]
+      },
+      "reason": "The API has a skip_repeats step that the pinned spec does not document yet. Its config is exactly { skip: 'always' } or { skip: 'for', duration: '<human-readable duration>' }, the duration between 1 hour and 90 days; no other fields are accepted."
+    },
+    {
+      "op": "add",
+      "path": "/components/schemas/AutomationSkipRepeatsStep",
+      "value": {
+        "type": "object",
+        "description": "A step that lets each contact through only once (or once per window). A run that reaches it for a contact it already let through ends skipped.",
+        "required": ["key", "type", "config"],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "A unique key for this step within the automation graph."
+          },
+          "type": {
+            "type": "string",
+            "enum": ["skip_repeats"],
+            "description": "The type of automation step."
+          },
+          "config": {
+            "$ref": "#/components/schemas/AutomationSkipRepeatsStepConfig"
+          }
+        }
+      },
+      "reason": "The skip_repeats step, a linear step with one default connection like delay or add_to_segment, which the pinned spec does not document yet."
+    },
+    {
+      "op": "replace",
+      "path": "/components/schemas/AutomationStep/oneOf",
+      "value": [
+        { "$ref": "#/components/schemas/AutomationSendEmailStep" },
+        { "$ref": "#/components/schemas/AutomationContactUpdateStep" },
+        { "$ref": "#/components/schemas/AutomationSkipRepeatsStep" },
+        { "$ref": "#/components/schemas/AutomationGenericStep" }
+      ],
+      "reason": "Create and update automation take skip_repeats steps, which the pinned spec does not document yet."
+    },
+    {
+      "op": "replace",
+      "path": "/components/schemas/AutomationStepResponse/properties/type/enum",
+      "value": [
+        "trigger",
+        "send_email",
+        "delay",
+        "wait_for_event",
+        "condition",
+        "contact_update",
+        "contact_delete",
+        "add_to_segment",
+        "skip_repeats"
+      ],
+      "reason": "Retrieve automation returns skip_repeats steps, which the pinned spec does not document yet."
+    },
+    {
+      "op": "replace",
+      "path": "/components/schemas/AutomationRunStep/properties/type/enum",
+      "value": [
+        "trigger",
+        "send_email",
+        "delay",
+        "wait_for_event",
+        "condition",
+        "contact_update",
+        "contact_delete",
+        "add_to_segment",
+        "skip_repeats"
+      ],
+      "reason": "A run's steps include skip_repeats steps, which the pinned spec does not document yet. When one stops the run, the run ends skipped with status_reason skip_repeats."
     }
   ]
 }

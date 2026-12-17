@@ -1,6 +1,9 @@
+import type { INodeProperties } from 'n8n-workflow';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as automations from '../nodes/Resend/actions/automation';
+import { description as createDescription } from '../nodes/Resend/actions/automation/create.operation';
 import { description as listRunsDescription } from '../nodes/Resend/actions/automation/listRuns.operation';
+import { description as updateDescription } from '../nodes/Resend/actions/automation/update.operation';
 import * as broadcasts from '../nodes/Resend/actions/broadcast';
 import * as contacts from '../nodes/Resend/actions/contact';
 import * as contactProperties from '../nodes/Resend/actions/contactProperty';
@@ -878,6 +881,76 @@ describe('automation drift', () => {
     });
     expect(result.map((item) => item.json.id)).toEqual(['run_1', 'run_2']);
   });
+
+  it.each([
+    ['create', createDescription.find((p) => p.name === 'automationSteps')],
+    [
+      'update',
+      (
+        (updateDescription.find((p) => p.name === 'automationUpdateFields')
+          ?.options ?? []) as INodeProperties[]
+      ).find((p) => p.name === 'steps'),
+    ],
+  ])('documents skip_repeats steps on %s', (_operation, steps) => {
+    expect(steps?.description).toContain('skip_repeats');
+    expect(steps?.description).toContain('{"skip": "always"}');
+    expect(steps?.description).toContain(
+      '{"skip": "for", "duration": "7 days"}',
+    );
+  });
+
+  it.each([{ skip: 'always' }, { skip: 'for', duration: '30 days' }])(
+    'sends a skip_repeats step with config %j on create and update',
+    async (config) => {
+      const steps = [
+        {
+          key: 'trigger',
+          type: 'trigger',
+          config: { event_name: 'user.created' },
+        },
+        { key: 'once', type: 'skip_repeats', config },
+        {
+          key: 'welcome',
+          type: 'send_email',
+          config: { template: { id: 'tmpl_123' } },
+        },
+      ];
+      const connections = [
+        { from: 'trigger', to: 'once' },
+        { from: 'once', to: 'welcome' },
+      ];
+      const created = createExecuteMock({
+        parameters: {
+          automationName: 'Welcome',
+          automationSteps: JSON.stringify(steps),
+          automationConnections: JSON.stringify(connections),
+          additionalOptions: {},
+        },
+      });
+      await automations.execute.call(created.context, 0, 'create');
+      expect(created.httpRequest.mock.calls[0][1].body).toEqual({
+        name: 'Welcome',
+        steps,
+        connections,
+      });
+
+      const updated = createExecuteMock({
+        parameters: {
+          automationId: 'auto_1',
+          automationStatus: '',
+          automationUpdateFields: {
+            steps: JSON.stringify(steps),
+            connections: JSON.stringify(connections),
+          },
+        },
+      });
+      await automations.execute.call(updated.context, 0, 'update');
+      expect(updated.httpRequest.mock.calls[0][1].body).toEqual({
+        steps,
+        connections,
+      });
+    },
+  );
 
   it('offers every run status the API filters by', () => {
     const status = listRunsDescription.find(
