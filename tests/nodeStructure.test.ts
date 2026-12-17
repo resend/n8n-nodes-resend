@@ -15,6 +15,7 @@ import * as inboxThreads from '../nodes/Resend/actions/inboxThread';
 import * as logs from '../nodes/Resend/actions/log';
 import * as receivingEmails from '../nodes/Resend/actions/receivingEmail';
 import { router } from '../nodes/Resend/actions/router';
+import * as securityChecks from '../nodes/Resend/actions/securityCheck';
 import * as segments from '../nodes/Resend/actions/segment';
 import * as suppressions from '../nodes/Resend/actions/suppression';
 import * as templates from '../nodes/Resend/actions/template';
@@ -46,6 +47,7 @@ const resourceModules: Record<string, ResourceModule> = {
   inboxThreads: inboxThreads as unknown as ResourceModule,
   logs: logs as unknown as ResourceModule,
   receivingEmails: receivingEmails as unknown as ResourceModule,
+  securityChecks: securityChecks as unknown as ResourceModule,
   segments: segments as unknown as ResourceModule,
   suppressions: suppressions as unknown as ResourceModule,
   templates: templates as unknown as ResourceModule,
