@@ -30,6 +30,14 @@ const CONNECTION_TYPES = [
   'timeout',
   'event_received',
 ];
+/**
+ * The connection types a run can leave a step by; any other step type
+ * goes on by `default` only.
+ */
+const BRANCHES = {
+  condition: ['condition_met', 'condition_not_met', 'default'],
+  wait_for_event: ['event_received', 'timeout', 'default'],
+};
 /** Resend's docs: a delay or a wait lasts 30 days at most. */
 const MAX_WAIT_MS = 30 * DAY_MS;
 /** Resend's API: a skip_repeats window is 1 hour to 90 days. */
@@ -225,11 +233,18 @@ export function graphError(steps, connections) {
     const bad = configError(step);
     if (bad) return `The ${step.type} step "${step.key}" ${bad}`;
   }
+  const typeOf = new Map(steps.map((step) => [step.key, step.type]));
   const outgoing = new Set();
   for (const { from, to, type = 'default' } of connections) {
     const missing = [from, to].find((key) => !keys.has(key));
     if (missing !== undefined) {
       return `The connection from "${from}" to "${to}" names a step that doesn't exist: "${missing}".`;
+    }
+    // unverified: Resend's answer to a branch type the step can't take.
+    // A run never follows one, so the fake refuses it.
+    const branches = BRANCHES[typeOf.get(from)] ?? ['default'];
+    if (!branches.includes(type)) {
+      return `The ${typeOf.get(from)} step "${from}" can't have a ${type} connection. Use ${branches.join(' or ')}.`;
     }
     // unverified: a step has one connection of each type, so a run
     // follows one path.

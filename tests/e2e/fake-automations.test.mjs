@@ -243,6 +243,12 @@ describe('POST /automations', () => {
       /"once".*between 1 hour and 90 days/,
     ]),
     [
+      'a skip_repeats step with a condition_met connection',
+      [trigger(), skipRepeats({ skip: 'always' }), sendEmail()],
+      [link('start', 'once'), link('once', 'welcome', 'condition_met')],
+      /"once".*condition_met/,
+    ],
+    [
       'an unknown rule operator',
       [trigger(), condition('check', rule('event.plan', 'like', 'pro'))],
       [link('start', 'check')],
@@ -1007,6 +1013,9 @@ describe('skip_repeats steps', () => {
     for (const config of [
       { skip: 'always' },
       { skip: 'for', duration: '7 days' },
+      // Resend's API: a window lasts 1 hour to 90 days, both included.
+      { skip: 'for', duration: '1 hour' },
+      { skip: 'for', duration: '90 days' },
     ]) {
       const id = await create(graph(config));
       expect((await get(id)).steps[1]).toEqual(skipRepeats(config));
@@ -1021,7 +1030,9 @@ describe('skip_repeats steps', () => {
     account.clock.advance(HOUR);
     await sendFor();
     await send({ event: 'user.created', contact_id: BOB });
-    account.clock.advance(DAY);
+    // Past the first run's window, but inside one the blocked run would
+    // have opened had it renewed the window.
+    account.clock.advance(DAY - MINUTE);
     await sendFor();
     account.clock.advance(MINUTE);
     const [third, bob, second, first] = (await runs(id)).data;

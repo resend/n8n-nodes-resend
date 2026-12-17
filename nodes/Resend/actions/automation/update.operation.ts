@@ -77,7 +77,7 @@ export const description: INodeProperties[] = [
         type: 'json',
         default: '[]',
         description:
-          'An array of step objects that replaces the automation graph. Must be provided together with Connections. The graph of an enabled automation cannot be updated. Step types: trigger, send_email, delay, wait_for_event, condition, contact_update, contact_delete, add_to_segment, skip_repeats. A skip_repeats step lets each contact through once: its config is {"skip": "always"}, or {"skip": "for", "duration": "7 days"} to let the contact through once per window (1 hour to 90 days).',
+          'An array of step objects that replaces the automation graph. Must be provided together with Connections. The graph of an enabled automation cannot be updated. Step types: trigger, send_email, delay, wait_for_event, condition, contact_update, contact_delete, add_to_segment, skip_repeats. A skip_repeats step lets each contact through once: {"skip": "always"} blocks repeat arrivals until the contact has not reached the step for 180 days, while {"skip": "for", "duration": "7 days"} lets the contact through once per window (1 hour to 90 days).',
       },
     ],
   },
