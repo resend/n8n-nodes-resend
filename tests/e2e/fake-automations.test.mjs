@@ -16,6 +16,7 @@ import {
 const ADA = 'c0000000-0000-4000-8000-00000000000a';
 const BOB = 'c0000000-0000-4000-8000-00000000000b';
 const NEWS = '70c10000-0000-4000-8000-000000000001';
+const DEALS = '70c10000-0000-4000-8000-000000000002';
 const TEMPLATE = '7e000000-0000-4000-8000-000000000001';
 /** The id of an automation a setup seeds. */
 const SEEDED = 'a0000000-0000-4000-8000-000000000001';
@@ -40,6 +41,11 @@ const skipRepeats = (config, key = 'once') => ({
   key,
   type: 'skip_repeats',
   config,
+});
+const topicUpdate = (subscription, topicId = NEWS, key = 'topic') => ({
+  key,
+  type: 'topic_update',
+  config: { topic_id: topicId, subscription },
 });
 const rule = (field, operator, value) => ({
   type: 'rule',
@@ -249,6 +255,18 @@ describe('POST /automations', () => {
       /"once".*condition_met/,
     ],
     [
+      'a topic_update step on a missing topic',
+      [trigger(), topicUpdate('opt_in', MISSING)],
+      [link('start', 'topic')],
+      new RegExp(`"topic".*topic.*${MISSING}`),
+    ],
+    [
+      'a topic_update step with a condition_met connection',
+      [trigger(), topicUpdate('opt_in'), sendEmail()],
+      [link('start', 'topic'), link('topic', 'welcome', 'condition_met')],
+      /"topic".*condition_met/,
+    ],
+    [
       'an unknown rule operator',
       [trigger(), condition('check', rule('event.plan', 'like', 'pro'))],
       [link('start', 'check')],
@@ -294,6 +312,37 @@ describe('POST /automations', () => {
         name: 'Bad',
         steps: [trigger(), skipRepeats(config)],
         connections: [link('start', 'once')],
+      }),
+      422,
+    );
+    expect(fake.records.at(-1).violations).toContainEqual(
+      expect.objectContaining({
+        where: 'body',
+        pointer: expect.stringMatching(/^\/steps\/1/),
+      }),
+    );
+  });
+
+  // Resend's API: the config is exactly { topic_id, subscription }, with
+  // subscription of opt_in or opt_out. The overlay's schema refuses anything else.
+  it.each([
+    ['without a topic', { subscription: 'opt_in' }],
+    ['without a subscription', { topic_id: NEWS }],
+    [
+      'with an unknown subscription',
+      { topic_id: NEWS, subscription: 'subscribed' },
+    ],
+    [
+      'with an extra field',
+      { topic_id: NEWS, subscription: 'opt_in', note: 'later' },
+    ],
+  ])('refuses a topic_update step %s with 422', async (_label, config) => {
+    const { fake, call } = setup();
+    expectError(
+      await call('POST', '/automations', {
+        name: 'Bad',
+        steps: [trigger(), { key: 'topic', type: 'topic_update', config }],
+        connections: [link('start', 'topic')],
       }),
       422,
     );
@@ -1103,6 +1152,203 @@ describe('skip_repeats steps', () => {
   });
 });
 
+// Resend's API: a topic_update step opts the contact in or out of one
+// topic. Opting in does not clear a global unsubscribe, and opting out of
+// every topic does not set one.
+describe('topic_update steps', () => {
+  const graph = (subscription, topicId = NEWS) => ({
+    status: 'enabled',
+    steps: [
+      trigger(),
+      topicUpdate(subscription, topicId),
+      sendEmail('news', { topic_id: topicId }),
+    ],
+    connections: [link('start', 'topic'), link('topic', 'news')],
+  });
+
+  it('are stored and shown for opt_in and opt_out', async () => {
+    const { fake, create, get } = setup();
+    for (const subscription of ['opt_in', 'opt_out']) {
+      const id = await create(graph(subscription));
+      expect((await get(id)).steps[1]).toEqual(topicUpdate(subscription));
+    }
+    expect(fake.violations).toEqual([]);
+  });
+
+  it('opts the contact in, and a later send on that topic goes out', async () => {
+    const { account, call, create, sendFor, onlyRun } = setup({
+      topics: [{ id: NEWS, name: 'News', default_subscription: 'opt_out' }],
+      contacts: [
+        { id: ADA, email: 'delivered+ada@resend.dev', first_name: 'Ada' },
+      ],
+    });
+    const id = await create(graph('opt_in'));
+    await sendFor();
+    account.clock.advance(MINUTE);
+    const run = await onlyRun(id);
+    expect(run).toMatchObject({
+      status: 'completed',
+      completed_at: at(3 * SECOND),
+    });
+    expect(run.steps).toEqual([
+      runStep('start', 'trigger', 'completed', 0, SECOND),
+      runStep('topic', 'topic_update', 'completed', SECOND, 2 * SECOND),
+      runStep('news', 'send_email', 'completed', 2 * SECOND, 3 * SECOND),
+    ]);
+    expect((await call('GET', `/contacts/${ADA}`)).body.unsubscribed).toBe(
+      false,
+    );
+    expect((await call('GET', `/contacts/${ADA}/topics`)).body.data).toEqual([
+      expect.objectContaining({ id: NEWS, subscription: 'opt_in' }),
+    ]);
+  });
+
+  it('opts a globally unsubscribed contact in without clearing that unsubscribe', async () => {
+    const { account, call, create, sendFor, onlyRun } = setup({
+      topics: [{ id: NEWS, name: 'News', default_subscription: 'opt_out' }],
+      contacts: [
+        {
+          id: ADA,
+          email: 'delivered+ada@resend.dev',
+          first_name: 'Ada',
+          unsubscribed: true,
+        },
+      ],
+    });
+    const id = await create(graph('opt_in'));
+    await sendFor();
+    account.clock.advance(MINUTE);
+    const run = await onlyRun(id);
+    const done = 2 * SECOND;
+    expect(run).toMatchObject({ status: 'completed', completed_at: at(done) });
+    expect(run.steps).toEqual([
+      runStep('start', 'trigger', 'completed', 0, SECOND),
+      runStep('topic', 'topic_update', 'completed', SECOND, done),
+      runStep('news', 'send_email', 'skipped', done, done),
+    ]);
+    expect((await call('GET', `/contacts/${ADA}`)).body.unsubscribed).toBe(
+      true,
+    );
+    expect((await call('GET', `/contacts/${ADA}/topics`)).body.data).toEqual([
+      expect.objectContaining({ id: NEWS, subscription: 'opt_in' }),
+    ]);
+  });
+
+  it('opts the contact out of every topic and does not set a global unsubscribe', async () => {
+    const { account, call, create, sendFor, onlyRun } = setup({
+      topics: [
+        { id: NEWS, name: 'News' },
+        { id: DEALS, name: 'Deals' },
+      ],
+      contacts: [
+        { id: ADA, email: 'delivered+ada@resend.dev', first_name: 'Ada' },
+      ],
+    });
+    const id = await create({
+      status: 'enabled',
+      steps: [
+        trigger(),
+        topicUpdate('opt_out', NEWS, 'leave-news'),
+        topicUpdate('opt_out', DEALS, 'leave-deals'),
+        sendEmail('welcome'),
+        sendEmail('on-news', { topic_id: NEWS }),
+      ],
+      connections: [
+        link('start', 'leave-news'),
+        link('leave-news', 'leave-deals'),
+        link('leave-deals', 'welcome'),
+        link('welcome', 'on-news'),
+      ],
+    });
+    await sendFor();
+    account.clock.advance(MINUTE);
+    const run = await onlyRun(id);
+    expect(run).toMatchObject({
+      status: 'completed',
+      completed_at: at(4 * SECOND),
+    });
+    expect(run.steps).toEqual([
+      runStep('start', 'trigger', 'completed', 0, SECOND),
+      runStep('leave-news', 'topic_update', 'completed', SECOND, 2 * SECOND),
+      runStep(
+        'leave-deals',
+        'topic_update',
+        'completed',
+        2 * SECOND,
+        3 * SECOND,
+      ),
+      runStep('welcome', 'send_email', 'completed', 3 * SECOND, 4 * SECOND),
+      runStep('on-news', 'send_email', 'skipped', 4 * SECOND, 4 * SECOND),
+    ]);
+    expect((await call('GET', `/contacts/${ADA}`)).body.unsubscribed).toBe(
+      false,
+    );
+    const topics = (await call('GET', `/contacts/${ADA}/topics`)).body.data;
+    expect(topics).toHaveLength(2);
+    expect(topics).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: NEWS, subscription: 'opt_out' }),
+        expect.objectContaining({ id: DEALS, subscription: 'opt_out' }),
+      ]),
+    );
+  });
+
+  it('fails when its topic is deleted while the step is running', async () => {
+    const { account, call, create, sendFor, onlyRun } = setup();
+    const id = await create({
+      status: 'enabled',
+      steps: [trigger(), topicUpdate('opt_out')],
+      connections: [link('start', 'topic')],
+    });
+    await sendFor();
+    account.clock.advance(SECOND);
+    expect((await call('DELETE', `/topics/${NEWS}`)).status).toBe(200);
+    account.clock.advance(SECOND);
+    const run = await onlyRun(id);
+    expect(run).toMatchObject({
+      status: 'failed',
+      status_reason: 'topic_not_found',
+      completed_at: at(2 * SECOND),
+    });
+    expect(run.steps[1]).toMatchObject({
+      key: 'topic',
+      status: 'failed',
+      error: { code: 'topic_not_found' },
+    });
+  });
+
+  it('fails when its topic was deleted before the step runs', async () => {
+    const { account, call, create, sendFor, onlyRun } = setup();
+    const id = await create({
+      status: 'enabled',
+      steps: [trigger(), delay('1 hour'), topicUpdate('opt_out')],
+      connections: [link('start', 'hold'), link('hold', 'topic')],
+    });
+    await sendFor();
+    account.clock.advance(MINUTE);
+    expect((await call('DELETE', `/topics/${NEWS}`)).status).toBe(200);
+    account.clock.advance(2 * HOUR);
+    const held = SECOND + HOUR;
+    const run = await onlyRun(id);
+    expect(run).toMatchObject({
+      status: 'failed',
+      status_reason: 'topic_not_found',
+      completed_at: at(held),
+    });
+    expect(run.steps).toEqual([
+      runStep('start', 'trigger', 'completed', 0, SECOND),
+      runStep('hold', 'delay', 'completed', SECOND, held),
+      {
+        ...runStep('topic', 'topic_update', 'failed', held, held),
+        error: {
+          code: 'topic_not_found',
+          message: expect.stringContaining(NEWS),
+        },
+      },
+    ]);
+  });
+});
+
 /**
  * One request of each area that settles: whichever comes first after an
  * import, runs and event sends see the contacts as of their own time.
@@ -1350,6 +1596,35 @@ describe('setup.automations', () => {
         name: 'x',
         steps: [trigger(), skipRepeats({ skip: 'always' })],
         connections: [link('start', 'once')],
+      }),
+    ).not.toThrow();
+    expect(
+      seed({
+        name: 'x',
+        steps: [trigger(), topicUpdate('opt_in', NEWS)],
+        connections: [link('start', 'topic')],
+      }),
+    ).toThrow(/setup\.automations\[0\]: .*"topic".*topic/);
+    expect(
+      seed({
+        name: 'x',
+        steps: [
+          trigger(),
+          { key: 'topic', type: 'topic_update', config: { topic_id: NEWS } },
+        ],
+        connections: [link('start', 'topic')],
+      }),
+    ).toThrow(/subscription/);
+    expect(() =>
+      fake.createAccount({
+        topics: [{ id: NEWS, name: 'News' }],
+        automations: [
+          {
+            name: 'x',
+            steps: [trigger(), topicUpdate('opt_out')],
+            connections: [link('start', 'topic')],
+          },
+        ],
       }),
     ).not.toThrow();
     expect(seed({ steps: [trigger()] })).toThrow(/needs a name/);

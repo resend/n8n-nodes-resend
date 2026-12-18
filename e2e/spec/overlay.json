@@ -380,6 +380,98 @@
         "skip_repeats"
       ],
       "reason": "A run's steps include skip_repeats steps, which the pinned spec does not document yet. When one stops the run, the run ends skipped with status_reason skip_repeats."
+    },
+    {
+      "op": "add",
+      "path": "/components/schemas/AutomationTopicUpdateStepConfig",
+      "value": {
+        "type": "object",
+        "description": "Configuration for a `topic_update` step. It opts the contact in or out of one topic. `subscription` is `opt_in` or `opt_out`. Opting in does not clear a global unsubscribe, and opting out of every topic does not set one.",
+        "required": ["topic_id", "subscription"],
+        "additionalProperties": false,
+        "properties": {
+          "topic_id": {
+            "type": "string",
+            "description": "The topic to opt the contact in or out of."
+          },
+          "subscription": {
+            "type": "string",
+            "enum": ["opt_in", "opt_out"],
+            "description": "`opt_in` subscribes the contact to the topic. `opt_out` unsubscribes the contact from the topic. Neither changes a global unsubscribe."
+          }
+        }
+      },
+      "reason": "The API has a topic_update step that the pinned spec does not document yet. Its config is exactly { topic_id: string, subscription: 'opt_in' | 'opt_out' }; no other fields are accepted. Opting in does not clear a global unsubscribe, and opting out of every topic does not set one."
+    },
+    {
+      "op": "add",
+      "path": "/components/schemas/AutomationTopicUpdateStep",
+      "value": {
+        "type": "object",
+        "description": "A step that opts the contact in or out of one topic. Opting in does not clear a global unsubscribe, and opting out of every topic does not set one.",
+        "required": ["key", "type", "config"],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "A unique key for this step within the automation graph."
+          },
+          "type": {
+            "type": "string",
+            "enum": ["topic_update"],
+            "description": "The type of automation step."
+          },
+          "config": {
+            "$ref": "#/components/schemas/AutomationTopicUpdateStepConfig"
+          }
+        }
+      },
+      "reason": "The topic_update step, a linear step with one default connection like delay or add_to_segment, which the pinned spec does not document yet."
+    },
+    {
+      "op": "replace",
+      "path": "/components/schemas/AutomationStep/oneOf",
+      "value": [
+        { "$ref": "#/components/schemas/AutomationSendEmailStep" },
+        { "$ref": "#/components/schemas/AutomationContactUpdateStep" },
+        { "$ref": "#/components/schemas/AutomationSkipRepeatsStep" },
+        { "$ref": "#/components/schemas/AutomationTopicUpdateStep" },
+        { "$ref": "#/components/schemas/AutomationGenericStep" }
+      ],
+      "reason": "Create and update automation take topic_update steps, which the pinned spec does not document yet."
+    },
+    {
+      "op": "replace",
+      "path": "/components/schemas/AutomationStepResponse/properties/type/enum",
+      "value": [
+        "trigger",
+        "send_email",
+        "delay",
+        "wait_for_event",
+        "condition",
+        "contact_update",
+        "contact_delete",
+        "add_to_segment",
+        "skip_repeats",
+        "topic_update"
+      ],
+      "reason": "Retrieve automation returns topic_update steps, which the pinned spec does not document yet."
+    },
+    {
+      "op": "replace",
+      "path": "/components/schemas/AutomationRunStep/properties/type/enum",
+      "value": [
+        "trigger",
+        "send_email",
+        "delay",
+        "wait_for_event",
+        "condition",
+        "contact_update",
+        "contact_delete",
+        "add_to_segment",
+        "skip_repeats",
+        "topic_update"
+      ],
+      "reason": "A run's steps include topic_update steps, which the pinned spec does not document yet."
     }
   ]
 }

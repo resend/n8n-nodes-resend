@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { DAY_MS, isObject } from '../util.mjs';
 import { graphOf, isVar } from './automations-graph.mjs';
-import { CONTACTS, subscribedTo, TOPICS } from './contacts-store.mjs';
+import { CONTACTS, choose, subscribedTo, TOPICS } from './contacts-store.mjs';
 import { readDuration } from './outbox.mjs';
 
 /**
@@ -31,6 +31,9 @@ import { readDuration } from './outbox.mjs';
  *
  * A known gap: steps have no effects here. Send Email sends nothing, and
  * Update Contact, Delete Contact and Add to Segment change nothing.
+ * A topic_update step does set that one topic choice. It does not change
+ * a global unsubscribe: opting in leaves one in place, and opting out of
+ * every topic does not set one.
  */
 
 export const AUTOMATIONS = '/automations';
@@ -58,6 +61,7 @@ const NEEDS_CONTACT = new Set([
   'contact_update',
   'add_to_segment',
   'contact_delete',
+  'topic_update',
 ]);
 /** A contact's own fields; other `contact.` paths read its properties. */
 const CONTACT_OWN_FIELDS = new Set([
@@ -345,6 +349,20 @@ function enter(account, run, step, at) {
       endRun(run, 'skipped', at, 'skip_repeats');
       return;
     }
+    if (
+      next.type === 'topic_update' &&
+      !store.collection(TOPICS).has(next.config.topic_id)
+    ) {
+      // Same as Send Email: a step whose topic was deleted keeps the id
+      // and fails every time it runs.
+      const error = {
+        code: 'topic_not_found',
+        message: `The topic "${next.config.topic_id}" this step updates doesn't exist.`,
+      };
+      Object.assign(entry, { status: 'failed', completed_at: iso(at), error });
+      endRun(run, 'failed', at, error.code);
+      return;
+    }
     const topicId = next.type === 'send_email' ? next.config.topic_id : null;
     if (topicId != null && !store.collection(TOPICS).has(topicId)) {
       // Resend's docs: a step whose topic was deleted "keeps the deleted
@@ -400,6 +418,31 @@ function playRun(account, run, now) {
     const how = outcome ?? outcomeOf(account, run, step);
     entry.status = 'completed';
     entry.completed_at = iso(endsAt);
+    if (step.type === 'topic_update') {
+      // The topic can disappear during the second this step runs. Fail
+      // then, without writing a choice for a topic that no longer exists.
+      if (!account.store.collection(TOPICS).has(step.config.topic_id)) {
+        const error = {
+          code: 'topic_not_found',
+          message: `The topic "${step.config.topic_id}" this step updates doesn't exist.`,
+        };
+        Object.assign(entry, {
+          status: 'failed',
+          completed_at: iso(endsAt),
+          error,
+        });
+        run.current = null;
+        endRun(run, 'failed', endsAt, error.code);
+        continue;
+      }
+      // One topic. choose() writes that choice and leaves unsubscribed alone.
+      choose(account.store, run.contactId, [
+        {
+          id: step.config.topic_id,
+          subscription: step.config.subscription,
+        },
+      ]);
+    }
     run.current = null;
     const next = nextStep(run, step.key, how);
     if (next) enter(account, run, next, endsAt);
