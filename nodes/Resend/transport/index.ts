@@ -134,6 +134,10 @@ function buildQuotaDescription(
     return `${base} Upgrade your plan to increase your monthly email quota.`;
   }
 
+  if (resendError.name === 'run_quota_exceeded') {
+    return `${base} Upgrade your plan to increase the automation run limit, or on a paid plan turn on pay-as-you-go for automation runs. Then retry the run.`;
+  }
+
   const retryAfter = headers['retry-after'] ?? headers['ratelimit-reset'];
   const remaining = headers['ratelimit-remaining'];
   const limit = headers['ratelimit-limit'];

@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="910" height="570" viewBox="0 0 910 570" role="img" aria-label="Resend API endpoints supported: 99% (140/141)">
-  <title>Resend API endpoints supported: 99% (140/141)</title>
+<svg xmlns="http://www.w3.org/2000/svg" width="910" height="570" viewBox="0 0 910 570" role="img" aria-label="Resend API endpoints supported: 100% (141/141)">
+  <title>Resend API endpoints supported: 100% (141/141)</title>
   <style>
     .bg { fill: #ffffff; }
     .t { fill: #1f2328; font: 600 16px -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
@@ -22,7 +22,7 @@
     }
   </style>
   <rect class="bg" width="910" height="570" rx="6"/>
-  <text class="t" x="20" y="30" aria-hidden="true">Resend API endpoints supported: 99% (140/141)</text>
+  <text class="t" x="20" y="30" aria-hidden="true">Resend API endpoints supported: 100% (141/141)</text>
   <text class="n" x="20" y="65">Emails</text>
   <text class="c" x="890" y="65" text-anchor="end">10/10</text>
   <rect class="s-supported" x="170" y="54" width="13" height="13" rx="3"><title>GET /emails: supported</title></rect>
@@ -148,7 +148,7 @@
   <rect class="s-supported" x="170" y="379" width="13" height="13" rx="3"><title>GET /logs: supported</title></rect>
   <rect class="s-supported" x="186" y="379" width="13" height="13" rx="3"><title>GET /logs/{log_id}: supported</title></rect>
   <text class="n" x="20" y="415">Automations</text>
-  <text class="c" x="890" y="415" text-anchor="end">10/11</text>
+  <text class="c" x="890" y="415" text-anchor="end">11/11</text>
   <rect class="s-supported" x="170" y="404" width="13" height="13" rx="3"><title>GET /automations: supported</title></rect>
   <rect class="s-supported" x="186" y="404" width="13" height="13" rx="3"><title>POST /automations: supported</title></rect>
   <rect class="s-supported" x="202" y="404" width="13" height="13" rx="3"><title>GET /automations/{automation_id}: supported</title></rect>
@@ -159,7 +159,7 @@
   <rect class="s-supported" x="282" y="404" width="13" height="13" rx="3"><title>GET /automations/{automation_id}/runs: supported</title></rect>
   <rect class="s-supported" x="298" y="404" width="13" height="13" rx="3"><title>GET /automations/{automation_id}/runs/{run_id}: supported</title></rect>
   <rect class="s-supported" x="314" y="404" width="13" height="13" rx="3"><title>POST /automations/{automation_id}/runs/{run_id}/cancel: supported</title></rect>
-  <rect class="s-missing" x="330" y="404" width="13" height="13" rx="3"><title>POST /automations/{automation_id}/runs/{run_id}/retry: not supported yet</title></rect>
+  <rect class="s-supported" x="330" y="404" width="13" height="13" rx="3"><title>POST /automations/{automation_id}/runs/{run_id}/retry: supported</title></rect>
   <text class="n" x="20" y="440">Events</text>
   <text class="c" x="890" y="440" text-anchor="end">6/6</text>
   <rect class="s-supported" x="170" y="429" width="13" height="13" rx="3"><title>GET /events: supported</title></rect>

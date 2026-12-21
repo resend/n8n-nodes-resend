@@ -8,6 +8,7 @@ import * as get from './get.operation';
 import * as getRun from './getRun.operation';
 import * as list from './list.operation';
 import * as listRuns from './listRuns.operation';
+import * as retryRun from './retryRun.operation';
 import * as stop from './stop.operation';
 import * as update from './update.operation';
 
@@ -21,6 +22,7 @@ export {
   getRun,
   list,
   listRuns,
+  retryRun,
   stop,
   update,
 };
@@ -88,6 +90,13 @@ export const operations: INodeProperties[] = [
         action: 'List automation runs',
       },
       {
+        name: 'Retry Run',
+        value: 'retryRun',
+        description:
+          "Retry a run that stopped at the automation run limit or failed on Resend's side",
+        action: 'Retry an automation run',
+      },
+      {
         name: 'Stop',
         value: 'stop',
         description: 'Stop a running automation and disable it',
@@ -116,4 +125,5 @@ export const descriptions: INodeProperties[] = [
   ...listRuns.description,
   ...getRun.description,
   ...cancelRun.description,
+  ...retryRun.description,
 ];

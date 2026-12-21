@@ -8,6 +8,7 @@ import * as get from './get.operation';
 import * as getRun from './getRun.operation';
 import * as list from './list.operation';
 import * as listRuns from './listRuns.operation';
+import * as retryRun from './retryRun.operation';
 import * as stop from './stop.operation';
 import * as update from './update.operation';
 
@@ -22,6 +23,7 @@ export const execute = createOperationRouter(
     listRuns,
     getRun,
     cancelRun,
+    retryRun,
   },
   { list },
 );
