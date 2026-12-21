@@ -312,7 +312,7 @@
           }
         ]
       },
-      "reason": "The API has a skip_repeats step that the pinned spec does not document yet. Its config is exactly { skip: 'always' } or { skip: 'for', duration: '<human-readable duration>' }, the duration between 1 hour and 90 days; no other fields are accepted."
+      "reason": "Upstream lists skip_repeats in AutomationGenericStep, whose config takes any object, and gives its config only in prose. Its config is exactly { skip: 'always' } or { skip: 'for', duration: '<human-readable duration>' }, the duration between 1 hour and 90 days; no other fields are accepted."
     },
     {
       "op": "add",
@@ -336,7 +336,20 @@
           }
         }
       },
-      "reason": "The skip_repeats step, a linear step with one default connection like delay or add_to_segment, which the pinned spec does not document yet."
+      "reason": "The skip_repeats step, a linear step with one default connection like delay or add_to_segment, with its config checked."
+    },
+    {
+      "op": "replace",
+      "path": "/components/schemas/AutomationGenericStep/properties/type/enum",
+      "value": [
+        "trigger",
+        "delay",
+        "wait_for_event",
+        "condition",
+        "contact_delete",
+        "add_to_segment"
+      ],
+      "reason": "Upstream added skip_repeats to the generic step. With AutomationSkipRepeatsStep in AutomationStep.oneOf, a skip_repeats step would match two branches, and one with a bad config would pass as a generic step, so skip_repeats stays out of the generic step and its own schema checks it."
     },
     {
       "op": "replace",
@@ -348,38 +361,6 @@
         { "$ref": "#/components/schemas/AutomationGenericStep" }
       ],
       "reason": "Create and update automation take skip_repeats steps, which the pinned spec does not document yet."
-    },
-    {
-      "op": "replace",
-      "path": "/components/schemas/AutomationStepResponse/properties/type/enum",
-      "value": [
-        "trigger",
-        "send_email",
-        "delay",
-        "wait_for_event",
-        "condition",
-        "contact_update",
-        "contact_delete",
-        "add_to_segment",
-        "skip_repeats"
-      ],
-      "reason": "Retrieve automation returns skip_repeats steps, which the pinned spec does not document yet."
-    },
-    {
-      "op": "replace",
-      "path": "/components/schemas/AutomationRunStep/properties/type/enum",
-      "value": [
-        "trigger",
-        "send_email",
-        "delay",
-        "wait_for_event",
-        "condition",
-        "contact_update",
-        "contact_delete",
-        "add_to_segment",
-        "skip_repeats"
-      ],
-      "reason": "A run's steps include skip_repeats steps, which the pinned spec does not document yet. When one stops the run, the run ends skipped with status_reason skip_repeats."
     },
     {
       "op": "add",

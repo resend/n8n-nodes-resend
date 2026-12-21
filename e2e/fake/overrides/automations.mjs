@@ -18,6 +18,7 @@ import {
   runListView,
   runsPath,
   runView,
+  settleDraining,
   stopAutomation,
 } from './automations-store.mjs';
 import {
@@ -150,7 +151,7 @@ const handlers = {
   'POST /automations/{automation_id}/stop'(ctx) {
     const { automation, error } = automationAt(ctx);
     if (error) return error;
-    stopAutomation(ctx.account, automation);
+    stopAutomation(ctx.account, automation, ctx.body?.drain === true);
     return reply(200, {
       object: 'automation',
       id: automation.id,
@@ -184,6 +185,29 @@ const handlers = {
     return reply(200, runView(run));
   },
 
+  'POST /automations/{automation_id}/runs/{run_id}/retry'(ctx) {
+    const { automation } = automationAt(ctx);
+    const { run, error } = runAt(ctx);
+    if (error) return error;
+    // Resend's docs: only a quota_exceeded run, or one that failed with an
+    // internal_error in the last 30 days, can be retried. The fake has no
+    // run limit and no internal errors, so it never has such a run and
+    // answers every retry with the docs' 422 for the run it gets.
+    // unverified: which message wins when several apply.
+    if (run.status === 'running') {
+      return validationError('This run is already running.');
+    }
+    if (run.status === 'failed' && run.status_reason !== undefined) {
+      return validationError(
+        "Only runs that failed on Resend's side can be retried.",
+      );
+    }
+    if (automation.status !== 'enabled') {
+      return validationError('Enable the automation to retry this run.');
+    }
+    return validationError("This run can't be retried.");
+  },
+
   'POST /automations/{automation_id}/runs/{run_id}/cancel'(ctx) {
     const { run, error } = runAt(ctx);
     if (error) return error;
@@ -213,6 +237,7 @@ export const overrides = Object.fromEntries(
     key,
     (ctx) => {
       settleContacts(ctx.account, ctx);
+      settleDraining(ctx.account);
       return handler(ctx);
     },
   ]),
