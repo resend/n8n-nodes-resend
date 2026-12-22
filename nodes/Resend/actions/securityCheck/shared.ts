@@ -17,14 +17,14 @@ export function createSecurityCheckIdField(
       },
     },
     options: [
+      { name: 'Admin Count', value: 'team.owner_ratio' },
       { name: 'API Key Permissions', value: 'api_keys.least_privilege' },
       { name: 'API Key Usage', value: 'api_keys.recently_used' },
+      { name: 'Authorized App Usage', value: 'oauth_grants.recently_used' },
+      { name: 'Member MFA', value: 'members.mfa_enabled' },
       { name: 'Member Sign-Ins', value: 'members.recently_signed_in' },
-      { name: 'Member Two-Factor', value: 'members.mfa_enabled' },
-      { name: 'OAuth App Usage', value: 'oauth_grants.recently_used' },
       { name: 'Resend Client Versions', value: 'sdks.up_to_date' },
-      { name: 'Team Owners', value: 'team.owner_ratio' },
-      { name: 'Team Two-Factor Requirement', value: 'team.mfa_required' },
+      { name: 'Team MFA Enforcement', value: 'team.mfa_required' },
     ],
     description,
   };
