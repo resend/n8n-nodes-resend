@@ -1,4 +1,4 @@
-import { notFound } from '../errors.mjs';
+import { fakeError, notFound } from '../errors.mjs';
 import { reply } from './contacts-store.mjs';
 
 const IDS = [
@@ -17,14 +17,13 @@ const check = (id) => ({
   id,
   severity: 'medium',
   status: 'unknown',
-  title: id,
+  name: id,
   description: 'The check has not run yet.',
   criteria: id,
   dashboard_url: null,
-  evaluated_at: null,
+  updated_at: null,
   status_changed_at: null,
   finding_count: 0,
-  findings: [],
 });
 
 export const overrides = {
@@ -39,6 +38,18 @@ export const overrides = {
     const id = ctx.params.security_check_id;
     if (!IDS.includes(id)) return notFound('Security check not found');
     return reply(200, check(id));
+  },
+  'GET /security-checks/{security_check_id}/findings'(ctx) {
+    const id = ctx.params.security_check_id;
+    if (!IDS.includes(id)) return notFound('Security check not found');
+    if (id.startsWith('members.')) {
+      return fakeError(
+        403,
+        'validation_error',
+        "Member findings aren't available through the API. View them in the dashboard, at the check's dashboard_url.",
+      );
+    }
+    return reply(200, { object: 'list', has_more: false, data: [] });
   },
   'POST /security-checks/recheck'() {
     return reply(202, { object: 'security_check_recheck' });
