@@ -1224,6 +1224,16 @@ const cases: RequestCase[] = [
     parameters: { automationId: 'auto_1' },
     method: 'POST',
     endpoint: '/automations/auto_1/stop',
+    noBody: true,
+  },
+  {
+    resource: 'automations',
+    execute: automations.execute,
+    operation: 'stop',
+    parameters: { automationId: 'auto_1', drain: true },
+    method: 'POST',
+    endpoint: '/automations/auto_1/stop',
+    body: { drain: true },
   },
   {
     resource: 'automations',
