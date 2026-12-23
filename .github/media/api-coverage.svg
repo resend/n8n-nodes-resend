@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="910" height="570" viewBox="0 0 910 570" role="img" aria-label="Resend API endpoints supported: 100% (140/140)">
-  <title>Resend API endpoints supported: 100% (140/140)</title>
+<svg xmlns="http://www.w3.org/2000/svg" width="910" height="595" viewBox="0 0 910 595" role="img" aria-label="Resend API endpoints supported: 100% (144/144)">
+  <title>Resend API endpoints supported: 100% (144/144)</title>
   <style>
     .bg { fill: #ffffff; }
     .t { fill: #1f2328; font: 600 16px -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
@@ -21,8 +21,8 @@
       .s-notPlanned { fill: #30363d; }
     }
   </style>
-  <rect class="bg" width="910" height="570" rx="6"/>
-  <text class="t" x="20" y="30" aria-hidden="true">Resend API endpoints supported: 100% (140/140)</text>
+  <rect class="bg" width="910" height="595" rx="6"/>
+  <text class="t" x="20" y="30" aria-hidden="true">Resend API endpoints supported: 100% (144/144)</text>
   <text class="n" x="20" y="65">Emails</text>
   <text class="c" x="890" y="65" text-anchor="end">10/10</text>
   <rect class="s-supported" x="170" y="54" width="13" height="13" rx="3"><title>GET /emails: supported</title></rect>
@@ -209,10 +209,16 @@
   <rect class="s-supported" x="586" y="504" width="13" height="13" rx="3"><title>PATCH /inboxes/{inbox_id}/drafts/{draft_id}: supported</title></rect>
   <rect class="s-supported" x="602" y="504" width="13" height="13" rx="3"><title>DELETE /inboxes/{inbox_id}/drafts/{draft_id}: supported</title></rect>
   <rect class="s-supported" x="618" y="504" width="13" height="13" rx="3"><title>POST /inboxes/{inbox_id}/drafts/{draft_id}/send: supported</title></rect>
-  <rect class="s-supported" x="20" y="537" width="13" height="13" rx="3"/>
-  <text class="c" x="39" y="548">supported</text>
-  <rect class="s-missing" x="124" y="537" width="13" height="13" rx="3"/>
-  <text class="c" x="143" y="548">not supported yet</text>
-  <rect class="s-notPlanned" x="284" y="537" width="13" height="13" rx="3"/>
-  <text class="c" x="303" y="548">not planned</text>
+  <text class="n" x="20" y="540">Security Checks</text>
+  <text class="c" x="890" y="540" text-anchor="end">4/4</text>
+  <rect class="s-supported" x="170" y="529" width="13" height="13" rx="3"><title>GET /security-checks: supported</title></rect>
+  <rect class="s-supported" x="186" y="529" width="13" height="13" rx="3"><title>GET /security-checks/{security_check_id}: supported</title></rect>
+  <rect class="s-supported" x="202" y="529" width="13" height="13" rx="3"><title>GET /security-checks/{security_check_id}/findings: supported</title></rect>
+  <rect class="s-supported" x="218" y="529" width="13" height="13" rx="3"><title>POST /security-checks/recheck: supported</title></rect>
+  <rect class="s-supported" x="20" y="562" width="13" height="13" rx="3"/>
+  <text class="c" x="39" y="573">supported</text>
+  <rect class="s-missing" x="124" y="562" width="13" height="13" rx="3"/>
+  <text class="c" x="143" y="573">not supported yet</text>
+  <rect class="s-notPlanned" x="284" y="562" width="13" height="13" rx="3"/>
+  <text class="c" x="303" y="573">not planned</text>
 </svg>
