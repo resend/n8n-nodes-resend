@@ -353,6 +353,31 @@
     },
     {
       "op": "replace",
+      "path": "/components/schemas/AutomationGenericStep/description",
+      "value": "A `trigger`, `delay`, `wait_for_event`, `condition`, `contact_delete` or `add_to_segment` step. A `skip_repeats` step is an `AutomationSkipRepeatsStep`.",
+      "reason": "Upstream's description lists skip_repeats, which the entry above takes out of the generic step."
+    },
+    {
+      "op": "replace",
+      "path": "/paths/~1automations~1{automation_id}~1runs~1{run_id}~1retry/post/responses/429/content/application~1json/schema",
+      "value": {
+        "anyOf": [
+          { "$ref": "#/components/schemas/RunQuotaExceededError" },
+          {
+            "type": "object",
+            "description": "Returned when the team is over its request rate limit.",
+            "properties": {
+              "statusCode": { "type": "integer" },
+              "name": { "type": "string", "enum": ["rate_limit_exceeded"] },
+              "message": { "type": "string" }
+            }
+          }
+        ]
+      },
+      "reason": "Upstream documents only the run quota error for this 429, but every endpoint also answers 429 rate_limit_exceeded when the team sends too many requests."
+    },
+    {
+      "op": "replace",
       "path": "/components/schemas/AutomationStep/oneOf",
       "value": [
         { "$ref": "#/components/schemas/AutomationSendEmailStep" },

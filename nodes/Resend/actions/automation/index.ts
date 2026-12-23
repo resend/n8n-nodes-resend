@@ -99,7 +99,8 @@ export const operations: INodeProperties[] = [
       {
         name: 'Stop',
         value: 'stop',
-        description: 'Stop a running automation and disable it',
+        description:
+          'Stop an automation, and cancel its runs in progress or let them finish',
         action: 'Stop an automation',
       },
       {

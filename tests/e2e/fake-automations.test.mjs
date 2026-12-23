@@ -612,6 +612,7 @@ describe('POST /automations/{automation_id}/stop', () => {
     await sendFor();
     account.clock.advance(MINUTE);
     const res = await call('POST', `/automations/${id}/stop`, { drain: true });
+    expect(res.status).toBe(200);
     expect(res.body).toEqual({ object: 'automation', id, status: 'draining' });
     // A draining automation starts no new runs.
     await sendFor();
@@ -632,7 +633,39 @@ describe('POST /automations/{automation_id}/stop', () => {
     const { call, create } = setup();
     const id = await create({ status: 'enabled' });
     const res = await call('POST', `/automations/${id}/stop`, { drain: true });
+    expect(res.status).toBe(200);
     expect(res.body).toEqual({ object: 'automation', id, status: 'disabled' });
+  });
+
+  it('disables a draining automation as its last run ends, without another request', async () => {
+    const { fake, account, call, create, sendFor } = setup();
+    const id = await create({
+      status: 'enabled',
+      steps: [trigger(), delay('1 hour')],
+    });
+    await sendFor();
+    await call('POST', `/automations/${id}/stop`, { drain: true });
+    const stored = account.store.collection('/automations').get(id);
+    account.clock.advance(2 * HOUR);
+    fake.settle(account);
+    const [run] = account.store.collection(`/automations/${id}/runs`).values();
+    expect(run.status).toBe('completed');
+    expect(stored.status).toBe('disabled');
+    // When the run ended, not when the clock was read.
+    expect(stored.updated_at).toBe(run.completed_at);
+  });
+
+  it('disables a draining automation when its last run is cancelled', async () => {
+    const { account, call, create, sendFor, runs } = setup();
+    const id = await create({ status: 'enabled' });
+    await sendFor();
+    await call('POST', `/automations/${id}/stop`, { drain: true });
+    const [run] = (await runs(id)).data;
+    const res = await call('POST', `/automations/${id}/runs/${run.id}/cancel`);
+    expect(res.status).toBe(200);
+    expect(account.store.collection('/automations').get(id).status).toBe(
+      'disabled',
+    );
   });
 
   it('refuses a drain that is not a boolean with 422', async () => {
@@ -647,6 +680,15 @@ describe('POST /automations/{automation_id}/stop', () => {
 });
 
 describe('POST /automations/{automation_id}/runs/{run_id}/retry', () => {
+  it('can answer with the account rate limit, not only the run quota', async () => {
+    const { fake, call } = setup({ ...PEOPLE, rateLimit: { perSecond: 1 } });
+    const retry = () =>
+      call('POST', `/automations/${MISSING}/runs/${MISSING}/retry`);
+    await retry();
+    expectError(await retry(), 429, { name: 'rate_limit_exceeded' });
+    expect(fake.violations).toEqual([]);
+  });
+
   it('refuses the runs Resend does not retry, with its messages', async () => {
     const { account, call, create, sendFor, runs } = setup();
     const id = await create({ status: 'enabled' });

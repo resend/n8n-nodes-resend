@@ -218,6 +218,7 @@ const handlers = {
         `The run is ${run.status}: only a running or quota_exceeded run can be cancelled.`,
       );
     }
+    settleDraining(ctx.account);
     return reply(200, {
       object: 'automation_run',
       id: run.id,
@@ -237,7 +238,6 @@ export const overrides = Object.fromEntries(
     key,
     (ctx) => {
       settleContacts(ctx.account, ctx);
-      settleDraining(ctx.account);
       return handler(ctx);
     },
   ]),
