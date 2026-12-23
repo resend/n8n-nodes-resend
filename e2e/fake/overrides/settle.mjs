@@ -1,5 +1,9 @@
 import { holdingDeliveries, settleDeliveries } from '../webhooks.mjs';
-import { nextRunAt, settleAutomationRuns } from './automations-store.mjs';
+import {
+  nextRunAt,
+  settleAutomationRuns,
+  settleDraining,
+} from './automations-store.mjs';
 import { nextBroadcastAt, settleBroadcasts } from './broadcasts-store.mjs';
 import { nextImportAt, settleImports } from './contact-imports.mjs';
 import { settleDomains } from './domains-store.mjs';
@@ -37,6 +41,7 @@ export function settleContacts(account, ctx) {
   }
   // An import still running shows as in progress from 10 s.
   settleImports(account, now);
+  settleDraining(account);
 }
 
 /**
