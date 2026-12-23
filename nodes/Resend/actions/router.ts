@@ -149,11 +149,16 @@ export async function router(
 
       // n8n sends an item to the error output (On Error: Continue (using
       // error output)) only when it has a top-level `error`, or when its JSON
-      // has no keys but `error`, `message` and `details`. `statusCode` and
-      // `description` are kept in the JSON, so the item carries the error.
+      // has no keys but `error`, `message` and `details`. With Continue
+      // (regular output), n8n replaces the JSON of an item that has a
+      // top-level `error` with `{ error: message }`, dropping `statusCode`
+      // and `description`, so the item only carries it for the error output.
+      const node = this.getNode();
       returnData.push({
         json: errorData,
-        error: toNodeError(this.getNode(), error, i),
+        ...(node.onError === 'continueErrorOutput'
+          ? { error: toNodeError(node, error, i) }
+          : {}),
         pairedItem: { item: i },
       });
     }

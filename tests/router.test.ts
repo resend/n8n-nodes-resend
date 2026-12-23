@@ -152,7 +152,6 @@ describe('router', () => {
       [
         {
           json: { error: 'list boom' },
-          error: expect.any(NodeApiError),
           pairedItem: { item: 0 },
         },
       ],
@@ -328,11 +327,41 @@ describe('router', () => {
       [
         {
           json: { error: 'boom' },
-          error: expect.any(NodeApiError),
           pairedItem: { item: 0 },
         },
       ],
     ]);
+    executeSpy.mockRestore();
+  });
+
+  it('keeps a failed item unmarked with Continue (regular output)', async () => {
+    // n8n replaces the JSON of an item with a top-level `error` by
+    // `{ error: message }` on the regular output, which would drop
+    // `statusCode` and `description`.
+    const apiError = new NodeApiError(
+      testNode,
+      { message: 'Email not found', name: 'not_found', statusCode: 404 },
+      {
+        message: 'Not Found (404)',
+        description: 'Email not found',
+        httpCode: '404',
+      },
+    );
+    const executeSpy = vi.spyOn(email, 'execute').mockRejectedValue(apiError);
+    const { context } = createExecuteMock({
+      parameters: { resource: 'email', operation: 'retrieve' },
+      continueOnFail: true,
+    });
+    context.getNode = () => ({ ...testNode, onError: 'continueRegularOutput' });
+
+    const [items] = await router.call(context);
+
+    expect(items[0]).not.toHaveProperty('error');
+    expect(items[0].json).toEqual({
+      error: 'Not Found (404)',
+      statusCode: '404',
+      description: 'Email not found',
+    });
     executeSpy.mockRestore();
   });
 
@@ -355,6 +384,8 @@ describe('router', () => {
       continueOnFail: true,
     });
 
+    context.getNode = () => ({ ...testNode, onError: 'continueErrorOutput' });
+
     const [items] = await router.call(context);
 
     expect(items[0].error).toBe(apiError);
@@ -376,6 +407,8 @@ describe('router', () => {
       parameters: { resource: 'email', operation: 'send' },
       continueOnFail: true,
     });
+
+    context.getNode = () => ({ ...testNode, onError: 'continueErrorOutput' });
 
     const [items] = await router.call(context);
 
