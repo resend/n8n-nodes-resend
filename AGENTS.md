@@ -27,6 +27,8 @@ pnpm lint
 pnpm lint:n8n
 pnpm typecheck
 pnpm test
+pnpm exec tsdown
+pnpm scan
 ```
 
 ## Pull request title
