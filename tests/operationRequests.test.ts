@@ -1,4 +1,5 @@
 import type { IExecuteFunctions, INodeExecutionData } from 'n8n-workflow';
+import { NodeApiError } from 'n8n-workflow';
 import { describe, expect, it } from 'vitest';
 import * as account from '../nodes/Resend/actions/account';
 import * as automations from '../nodes/Resend/actions/automation';
@@ -10,6 +11,7 @@ import * as email from '../nodes/Resend/actions/email';
 import * as events from '../nodes/Resend/actions/event';
 import * as logs from '../nodes/Resend/actions/log';
 import * as receivingEmails from '../nodes/Resend/actions/receivingEmail';
+import * as securityChecks from '../nodes/Resend/actions/securityCheck';
 import * as segments from '../nodes/Resend/actions/segment';
 import * as suppressions from '../nodes/Resend/actions/suppression';
 import * as templates from '../nodes/Resend/actions/template';
@@ -766,6 +768,41 @@ const cases: RequestCase[] = [
     endpoint: '/logs/log_1',
   },
   {
+    resource: 'securityChecks',
+    execute: securityChecks.execute,
+    operation: 'list',
+    response: { data: [] },
+    method: 'GET',
+    endpoint: '/security-checks',
+  },
+  {
+    resource: 'securityChecks',
+    execute: securityChecks.execute,
+    operation: 'get',
+    parameters: { securityCheckId: 'a/b?c' },
+    method: 'GET',
+    endpoint: '/security-checks/a%2Fb%3Fc',
+  },
+  {
+    resource: 'securityChecks',
+    execute: securityChecks.execute,
+    operation: 'listFindings',
+    parameters: { securityCheckId: 'a/b?c' },
+    response: { data: [] },
+    method: 'GET',
+    endpoint: '/security-checks/a%2Fb%3Fc/findings',
+    noBody: true,
+  },
+  {
+    resource: 'securityChecks',
+    execute: securityChecks.execute,
+    operation: 'recheck',
+    response: { object: 'security_check_recheck' },
+    method: 'POST',
+    endpoint: '/security-checks/recheck',
+    noBody: true,
+  },
+  {
     resource: 'receivingEmails',
     execute: receivingEmails.execute,
     operation: 'get',
@@ -1383,6 +1420,80 @@ describe('operation results', () => {
       broadcast_id: 'bc_1,bc_2',
       dimensions: 'period,broadcast',
     });
+  });
+});
+
+describe('security check findings', () => {
+  const parameters = { securityCheckId: 'api_keys.recently_used' };
+
+  it.each([
+    [
+      'an API key',
+      {
+        object: 'api_key',
+        id: '4f1c2b9e-0ce1-4ea6-ab68-afcd6dc2e794',
+        name: 'ci-deploy',
+      },
+    ],
+    [
+      'a client version',
+      {
+        object: 'sdk_version',
+        id: 'resend-node@5.1.0',
+        name: 'Node.js SDK 5.1.0',
+        latest_version: '6.48.0',
+        api_key_names: ['billing-worker'],
+        caller_count: 1,
+      },
+    ],
+    [
+      'a client version without the fields older results lack',
+      {
+        object: 'sdk_version',
+        id: 'resend-node@5.1.0',
+        name: 'Node.js SDK 5.1.0',
+        latest_version: null,
+        api_key_names: null,
+        caller_count: null,
+      },
+    ],
+  ])(
+    'returns %s as an item paired with the input, without a query',
+    async (_label, finding) => {
+      const { context, httpRequest } = createExecuteMock({
+        parameters,
+        response: { object: 'list', has_more: false, data: [finding] },
+      });
+
+      await expect(
+        securityChecks.execute.call(context, 2, 'listFindings'),
+      ).resolves.toEqual([{ json: finding, pairedItem: { item: 2 } }]);
+      expect(httpRequest).toHaveBeenCalledTimes(1);
+      expect(httpRequest.mock.calls[0][1]).not.toHaveProperty('qs');
+    },
+  );
+
+  it('reports the 403 of a member check', async () => {
+    const message =
+      "Member findings aren't available through the API. View them in the dashboard, at the check's dashboard_url.";
+    const { context } = createExecuteMock({
+      parameters: { securityCheckId: 'members.mfa_enabled' },
+      requestError: { name: 'validation_error', message, statusCode: 403 },
+    });
+
+    const error = await securityChecks.execute
+      .call(context, 0, 'listFindings')
+      .then(
+        () => {
+          throw new Error('listFindings did not throw');
+        },
+        (thrown: NodeApiError) => thrown,
+      );
+
+    expect(error).toBeInstanceOf(NodeApiError);
+    expect(error.message).toBe('Validation Error (403)');
+    expect(error.description).toBe(message);
+    expect(error.httpCode).toBe('403');
   });
 });
 

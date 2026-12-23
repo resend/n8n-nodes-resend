@@ -305,7 +305,8 @@ describe('list operations', () => {
       .flatMap(
         (property) =>
           (property.displayOptions?.show?.resource ?? []) as string[],
-      );
+      )
+      .filter((resource) => resource !== 'securityChecks');
     const hasField = (name: string, resource: string) =>
       properties.some(
         (property) =>

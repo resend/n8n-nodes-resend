@@ -188,6 +188,7 @@ const MAKERS = {
   },
   '/emails/receiving/{email_id}/attachments/{attachment_id}': () =>
     RECEIVED.attachments[0].id,
+  '/security-checks/{security_check_id}': () => 'sdks.up_to_date',
   '/oauth/grants/{oauth_grant_id}': {
     setup: { oauthGrants: [GRANT] },
     make: () => GRANT.id,
