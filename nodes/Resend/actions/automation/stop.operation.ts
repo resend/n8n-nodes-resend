@@ -21,6 +21,20 @@ export const description: INodeProperties[] = [
     },
     description: 'The unique identifier of the automation to stop',
   },
+  {
+    displayName: 'Let Runs Finish',
+    name: 'drain',
+    type: 'boolean',
+    default: false,
+    displayOptions: {
+      show: {
+        resource: ['automations'],
+        operation: ['stop'],
+      },
+    },
+    description:
+      'Whether to let the runs in progress finish instead of cancelling them. No new runs start either way. The automation is then draining until its last run ends, and disabled after that.',
+  },
 ];
 
 export async function execute(
@@ -28,11 +42,13 @@ export async function execute(
   index: number,
 ): Promise<INodeExecutionData[]> {
   const automationId = this.getNodeParameter('automationId', index) as string;
+  const drain = this.getNodeParameter('drain', index, false) as boolean;
 
   const response = await apiRequest.call(
     this,
     'POST',
     `/automations/${encodeURIComponent(automationId)}/stop`,
+    drain ? { drain: true } : undefined,
   );
 
   return [{ json: response, pairedItem: { item: index } }];
