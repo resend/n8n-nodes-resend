@@ -472,6 +472,40 @@ describe('webhook', () => {
     });
   });
 
+  describe.each(['whsec_', 'whsec_   ', 'whsec_!!!', 'whsec_=='])(
+    'with the secret "%s", which decodes to an empty key',
+    (emptySecret) => {
+      it.each([
+        {
+          webhookSetup: 'manual' as const,
+          staticData: {},
+          credentials: {
+            resendWebhookSigningSecretApi: {
+              webhookSigningSecret: emptySecret,
+            },
+          },
+        },
+        {
+          webhookSetup: 'automatic' as const,
+          staticData: { webhookSigningSecret: emptySecret },
+        },
+      ])(
+        'rejects a payload signed with an empty key with $webhookSetup setup',
+        async (setup) => {
+          const { context, response } = signedWebhook(
+            { type: 'email.sent' },
+            { ...setup, secret: 'whsec_' },
+          );
+
+          await expect(trigger.webhook.call(context)).resolves.toEqual({
+            noWebhookResponse: true,
+          });
+          expect(response.statusCode).toBe(401);
+        },
+      );
+    },
+  );
+
   it('answers 401 when Svix headers are missing', async () => {
     const { context, response } = signedWebhook(
       { type: 'email.sent' },
@@ -632,6 +666,20 @@ describe('webhook after a signing secret rotation', () => {
       webhookId: 'wh_rotated',
       webhookSigningSecret: ROTATED_SECRET,
     });
+  });
+
+  it('replaces a stored secret that decodes to an empty key', async () => {
+    const { context, staticData } = afterRotation('wh_empty_secret', {
+      staticData: {
+        webhookId: 'wh_empty_secret',
+        webhookSigningSecret: 'whsec_',
+      },
+    });
+
+    await expect(trigger.webhook.call(context)).resolves.toHaveProperty(
+      'workflowData',
+    );
+    expect(staticData.webhookSigningSecret).toBe(ROTATED_SECRET);
   });
 
   it('does not ask Resend when the stored secret verifies the delivery', async () => {

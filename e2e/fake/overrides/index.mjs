@@ -11,6 +11,7 @@ import * as inboxes from './inboxes.mjs';
 import * as logs from './logs.mjs';
 import * as oauth from './oauth.mjs';
 import * as receiving from './receiving.mjs';
+import * as securityChecks from './security-checks.mjs';
 import * as templates from './templates.mjs';
 import * as usage from './usage.mjs';
 import * as webhooks from './webhooks.mjs';
@@ -39,6 +40,7 @@ const AREAS = {
   inboxThreads,
   inboxDrafts,
   oauth,
+  securityChecks,
 };
 
 /**
