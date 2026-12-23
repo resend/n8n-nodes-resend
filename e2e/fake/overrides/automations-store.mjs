@@ -562,6 +562,7 @@ export function resumeWaiting(account, contact, event) {
     current.endsAt = now;
     playRun(account, run, now);
   }
+  settleDraining(account);
 }
 
 /**
@@ -619,15 +620,19 @@ export function stopAutomation(account, automation, drain = false) {
 /**
  * Resend's docs: a draining automation becomes `disabled` when its last
  * run ends. Only one stopped here: a seeded draining one has runs the fake
- * can't see. unverified: its updated_at then.
+ * can't see. unverified: its updated_at is then when that run ended.
  */
 export function settleDraining(account) {
   for (const automation of account.store.collection(AUTOMATIONS).values()) {
     if (automation.status !== 'draining' || !automation.drained) continue;
-    const running = [
+    const runs = [
       ...account.store.collection(runsPath(automation.id)).values(),
-    ].some((run) => run.status === 'running');
-    if (!running) automation.status = 'disabled';
+    ];
+    if (runs.some((run) => run.status === 'running')) continue;
+    automation.status = 'disabled';
+    automation.updated_at = iso(
+      Math.max(...runs.map((run) => Date.parse(run.completed_at))),
+    );
   }
 }
 
