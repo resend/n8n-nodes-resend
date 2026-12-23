@@ -681,10 +681,14 @@ describe('POST /automations/{automation_id}/stop', () => {
 
 describe('POST /automations/{automation_id}/runs/{run_id}/retry', () => {
   it('can answer with the account rate limit, not only the run quota', async () => {
-    const { fake, call } = setup({ ...PEOPLE, rateLimit: { perSecond: 1 } });
+    // A fixed clock keeps both requests in one rate window.
+    const { fake, call } = fakeAccount(
+      { rateLimit: { perSecond: 1 } },
+      { fake: { wallClock: () => 1_000_000 } },
+    );
     const retry = () =>
       call('POST', `/automations/${MISSING}/runs/${MISSING}/retry`);
-    await retry();
+    expectError(await retry(), 404);
     expectError(await retry(), 429, { name: 'rate_limit_exceeded' });
     expect(fake.violations).toEqual([]);
   });
