@@ -1280,6 +1280,15 @@ const cases: RequestCase[] = [
     method: 'POST',
     endpoint: '/automations/auto_1/runs/run_1/cancel',
   },
+  {
+    resource: 'automations',
+    execute: automations.execute,
+    operation: 'retryRun',
+    parameters: { automationId: 'auto_1', runId: 'run_1' },
+    method: 'POST',
+    endpoint: '/automations/auto_1/runs/run_1/retry',
+    noBody: true,
+  },
 ];
 
 describe.each(cases)(

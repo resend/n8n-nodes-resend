@@ -456,6 +456,19 @@ describe('handleResendApiError', () => {
     expect(error.description).toContain('increase your monthly email quota');
   });
 
+  it('explains automation run limit errors without rate limit advice', () => {
+    const error = expectNodeApiError({
+      name: 'run_quota_exceeded',
+      message: "You have reached your plan's automation run limit.",
+      statusCode: 429,
+    });
+
+    expect(error.message).toBe('Run Quota Exceeded (429)');
+    expect(error.description).toContain('pay-as-you-go');
+    expect(error.description).toContain('increase the automation run limit');
+    expect(error.description).not.toContain('concurrent requests');
+  });
+
   it('reports rate limit headers', () => {
     const error = expectNodeApiError({
       name: 'Error',
