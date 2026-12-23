@@ -68,6 +68,9 @@ async function verifySvixSignature(
 
   const secret = webhookSigningSecret.replace(/^whsec_/, '');
   const secretBytes = Buffer.from(secret, 'base64');
+  if (secretBytes.length === 0) {
+    throw new NodeOperationError(node, 'Webhook signing secret is empty');
+  }
 
   const signedPayload = `${svixId}.${svixTimestamp}.${payload}`;
   const expectedSignature = createHmac('sha256', secretBytes)
