@@ -465,6 +465,7 @@ describe('handleResendApiError', () => {
 
     expect(error.message).toBe('Run Quota Exceeded (429)');
     expect(error.description).toContain('pay-as-you-go');
+    expect(error.description).toContain('increase the automation run limit');
     expect(error.description).not.toContain('concurrent requests');
   });
 
