@@ -28,6 +28,7 @@ import {
   unknownKey,
 } from './contacts-store.mjs';
 import { settleContacts } from './settle.mjs';
+import { findTemplate } from './templates.mjs';
 
 /**
  * The automations area: automations and their runs. The runs themselves
@@ -45,6 +46,33 @@ function automationAt(ctx) {
     .collection(AUTOMATIONS)
     .get(ctx.params.automation_id);
   return automation ? { automation } : { error: automationMissing() };
+}
+
+/**
+ * Why Resend won't enable an automation with this graph, as a 422 message;
+ * undefined when it will. The messages are its docs' (update automation),
+ * and `graphError` has already refused a graph without steps or a trigger.
+ */
+function enableError(store, { steps, connections }) {
+  const connected = new Set(connections.map((c) => c.from));
+  if (steps.some((s) => s.type === 'trigger' && !connected.has(s.key))) {
+    return 'Connect the trigger to at least one step.';
+  }
+  for (const { key, type, config } of steps) {
+    if (type !== 'send_email') continue;
+    const version = findTemplate(store, config.template.id)?.published;
+    // unverified: the wording after the step's key.
+    if (!version) return `Step "${key}": The template is not published.`;
+    const missing = version.variables.find(
+      (v) =>
+        v.fallback_value === undefined &&
+        config.template.variables?.[v.key] === undefined,
+    );
+    if (missing) {
+      return `Step "${key}": The template variable "${missing.key}" has no fallback value and is not set in the step.`;
+    }
+  }
+  return undefined;
 }
 
 function runAt(ctx) {
@@ -107,9 +135,17 @@ const handlers = {
       const bad =
         graphError(steps, connections) ?? topicError(ctx.store, steps);
       if (bad) return validationError(bad);
-      // Runs in progress keep the graph they started with.
-      Object.assign(automation, graphOf({ steps, connections }));
     }
+    const graph =
+      steps === undefined ? automation : graphOf({ steps, connections });
+    // Resend's docs: "If the workflow fails validation, the API returns
+    // `422`". Enabling an enabled one does nothing.
+    if (status === 'enabled' && automation.status !== 'enabled') {
+      const bad = enableError(ctx.store, graph);
+      if (bad) return validationError(bad);
+    }
+    // Runs in progress keep the graph they started with.
+    if (steps !== undefined) Object.assign(automation, graph);
     if (name !== undefined) automation.name = name;
     if (status === 'disabled' && automation.status !== 'disabled') {
       disableAutomation(ctx.account, automation);

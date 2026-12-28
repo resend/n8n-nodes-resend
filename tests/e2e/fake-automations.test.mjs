@@ -501,6 +501,59 @@ describe('PATCH /automations/{automation_id}', () => {
     expect((await get(id)).steps[1].config.topic_id).toBe(NEWS);
   });
 
+  // The messages are Resend's docs' (update automation).
+  it('enables only an automation whose trigger leads to a step', async () => {
+    const { call, create, get } = setup();
+    const id = await create({ connections: [] });
+    const enable = () =>
+      call('PATCH', `/automations/${id}`, { name: 'On', status: 'enabled' });
+    const refused = await enable();
+    expectError(refused, 422, /^Connect the trigger to at least one step\.$/);
+    // "Nothing is published and the status doesn't change."
+    expect(await get(id)).toMatchObject({
+      name: 'Welcome',
+      status: 'disabled',
+    });
+    await call('PATCH', `/automations/${id}`, {
+      steps: [trigger(), delay('1 day')],
+      connections: [link('start', 'hold')],
+    });
+    expect((await enable()).status).toBe(200);
+    expect(await get(id)).toMatchObject({ name: 'On', status: 'enabled' });
+  });
+
+  it('enables a Send Email step only with a published template and its variables', async () => {
+    const { call, create, get } = setup();
+    const { body: template } = await call('POST', '/templates', {
+      name: 'Welcome',
+      from: 'Acme <onboarding@resend.dev>',
+      subject: 'Hi',
+      html: '<p>{{{MANAGE_URL}}}</p>',
+      variables: [{ key: 'MANAGE_URL', type: 'string' }],
+    });
+    const graph = (variables) => ({
+      steps: [
+        trigger(),
+        sendEmail('welcome', { template: { id: template.id, variables } }),
+      ],
+      connections: [link('start', 'welcome')],
+    });
+    const id = await create(graph({}));
+    const enable = (fields = {}) =>
+      call('PATCH', `/automations/${id}`, { ...fields, status: 'enabled' });
+    expectError(await enable(), 422, /^Step "welcome": .*not published/);
+    await call('POST', `/templates/${template.id}/publish`);
+    expectError(
+      await enable(),
+      422,
+      /^Step "welcome": The template variable "MANAGE_URL" has no fallback value/,
+    );
+    expect((await get(id)).status).toBe('disabled');
+    const url = { MANAGE_URL: 'https://example.com' };
+    expect((await enable(graph(url))).status).toBe(200);
+    expect((await get(id)).status).toBe('enabled');
+  });
+
   it('disabling cancels a run in progress when it reaches its next step', async () => {
     const { account, call, create, sendFor, onlyRun } = setup();
     const id = await create({
