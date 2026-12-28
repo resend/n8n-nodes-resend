@@ -446,6 +446,17 @@ describe('handleResendApiError', () => {
     expect(error.description).toContain('approximately 60 second(s)');
   });
 
+  it('explains daily search quota errors without the rate limit advice', () => {
+    const error = expectNodeApiError({
+      name: 'daily_search_quota_exceeded',
+      message: 'You have reached your daily quota of search requests.',
+      statusCode: 429,
+    });
+
+    expect(error.description).toContain('resets at midnight UTC');
+    expect(error.description).not.toContain('reducing concurrent requests');
+  });
+
   it('explains monthly quota errors', () => {
     const error = expectNodeApiError({
       name: 'monthly_quota_exceeded',
