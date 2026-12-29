@@ -454,6 +454,9 @@ describe('handleResendApiError', () => {
     });
 
     expect(error.description).toContain('resets at midnight UTC');
+    expect(error.description).toContain(
+      'use the Resend Trigger node instead of searching',
+    );
     expect(error.description).not.toContain('reducing concurrent requests');
   });
 
