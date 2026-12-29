@@ -17,4 +17,4 @@ overrides:
   tmp: 0.2.7
 
 patchedDependencies:
-  '@n8n/scan-community-package@1.7.2': patches/@n8n__scan-community-package@1.7.2.patch
+  '@n8n/scan-community-package@1.9.0': patches/@n8n__scan-community-package@1.9.0.patch
