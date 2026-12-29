@@ -130,6 +130,10 @@ function buildQuotaDescription(
     return `${base} Upgrade your plan to remove the daily sending limit, or wait until your quota resets.${resetNote}`;
   }
 
+  if (resendError.name === 'daily_search_quota_exceeded') {
+    return `${base} The quota resets at midnight UTC. To get every email as it changes, use the Resend Trigger node instead of searching.`;
+  }
+
   if (resendError.name === 'monthly_quota_exceeded') {
     return `${base} Upgrade your plan to increase your monthly email quota.`;
   }
