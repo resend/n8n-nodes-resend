@@ -365,13 +365,19 @@ const PARENTS = {
   'POST /automations/{automation_id}/runs/{run_id}/cancel': {
     automation_id: triggeredAutomation,
   },
+  'POST /automations/{automation_id}/runs/{run_id}/retry': {
+    automation_id: triggeredAutomation,
+  },
 };
 
 /**
  * Operations that need state the check can't make through the API or a
  * setup key, and why: they must still answer without a 5xx.
  */
-const NEEDS_STATE = {};
+const NEEDS_STATE = {
+  'POST /automations/{automation_id}/runs/{run_id}/retry':
+    'only a quota_exceeded run or one that failed with an internal_error can be retried, and the fake has no run limit and no internal errors',
+};
 
 // ---------- requests ----------
 

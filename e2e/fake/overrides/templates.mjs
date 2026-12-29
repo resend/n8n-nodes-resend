@@ -83,7 +83,7 @@ function renderTemplate(source, variables = {}, definitions = []) {
 // ---------- the store ----------
 
 /** The stored template with this id or alias. */
-function findTemplate(store, idOrAlias) {
+export function findTemplate(store, idOrAlias) {
   const templates = store.collection(TEMPLATES);
   return (
     templates.get(idOrAlias) ??

@@ -501,6 +501,59 @@ describe('PATCH /automations/{automation_id}', () => {
     expect((await get(id)).steps[1].config.topic_id).toBe(NEWS);
   });
 
+  // The messages are Resend's docs' (update automation).
+  it('enables only an automation whose trigger leads to a step', async () => {
+    const { call, create, get } = setup();
+    const id = await create({ connections: [] });
+    const enable = () =>
+      call('PATCH', `/automations/${id}`, { name: 'On', status: 'enabled' });
+    const refused = await enable();
+    expectError(refused, 422, /^Connect the trigger to at least one step\.$/);
+    // "Nothing is published and the status doesn't change."
+    expect(await get(id)).toMatchObject({
+      name: 'Welcome',
+      status: 'disabled',
+    });
+    await call('PATCH', `/automations/${id}`, {
+      steps: [trigger(), delay('1 day')],
+      connections: [link('start', 'hold')],
+    });
+    expect((await enable()).status).toBe(200);
+    expect(await get(id)).toMatchObject({ name: 'On', status: 'enabled' });
+  });
+
+  it('enables a Send Email step only with a published template and its variables', async () => {
+    const { call, create, get } = setup();
+    const { body: template } = await call('POST', '/templates', {
+      name: 'Welcome',
+      from: 'Acme <onboarding@resend.dev>',
+      subject: 'Hi',
+      html: '<p>{{{MANAGE_URL}}}</p>',
+      variables: [{ key: 'MANAGE_URL', type: 'string' }],
+    });
+    const graph = (variables) => ({
+      steps: [
+        trigger(),
+        sendEmail('welcome', { template: { id: template.id, variables } }),
+      ],
+      connections: [link('start', 'welcome')],
+    });
+    const id = await create(graph({}));
+    const enable = (fields = {}) =>
+      call('PATCH', `/automations/${id}`, { ...fields, status: 'enabled' });
+    expectError(await enable(), 422, /^Step "welcome": .*not published/);
+    await call('POST', `/templates/${template.id}/publish`);
+    expectError(
+      await enable(),
+      422,
+      /^Step "welcome": The template variable "MANAGE_URL" has no fallback value/,
+    );
+    expect((await get(id)).status).toBe('disabled');
+    const url = { MANAGE_URL: 'https://example.com' };
+    expect((await enable(graph(url))).status).toBe(200);
+    expect((await get(id)).status).toBe('enabled');
+  });
+
   it('disabling cancels a run in progress when it reaches its next step', async () => {
     const { account, call, create, sendFor, onlyRun } = setup();
     const id = await create({
@@ -601,6 +654,136 @@ describe('POST /automations/{automation_id}/stop', () => {
     // No new runs once stopped.
     await sendFor();
     expect((await runs(id)).data).toHaveLength(2);
+  });
+
+  it('with drain, lets the runs in progress finish, then disables it', async () => {
+    const { account, call, create, get, sendFor, runs } = setup();
+    const id = await create({
+      status: 'enabled',
+      steps: [trigger(), delay('1 hour')],
+    });
+    await sendFor();
+    account.clock.advance(MINUTE);
+    const res = await call('POST', `/automations/${id}/stop`, { drain: true });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ object: 'automation', id, status: 'draining' });
+    // A draining automation starts no new runs.
+    await sendFor();
+    expect((await runs(id)).data.map((r) => r.status)).toEqual(['running']);
+    expect((await get(id)).status).toBe('draining');
+    // Resend's docs: it becomes disabled when its last run ends.
+    account.clock.advance(HOUR);
+    expect((await runs(id)).data.map((r) => r.status)).toEqual(['completed']);
+    expect((await get(id)).status).toBe('disabled');
+    // A disabled automation keeps its status.
+    const again = await call('POST', `/automations/${id}/stop`, {
+      drain: true,
+    });
+    expect(again.body.status).toBe('disabled');
+  });
+
+  it('with drain and no run in progress, disables it right away', async () => {
+    const { call, create } = setup();
+    const id = await create({ status: 'enabled' });
+    const res = await call('POST', `/automations/${id}/stop`, { drain: true });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ object: 'automation', id, status: 'disabled' });
+  });
+
+  it('disables a draining automation as its last run ends, without another request', async () => {
+    const { fake, account, call, create, sendFor } = setup();
+    const id = await create({
+      status: 'enabled',
+      steps: [trigger(), delay('1 hour')],
+    });
+    await sendFor();
+    await call('POST', `/automations/${id}/stop`, { drain: true });
+    const stored = account.store.collection('/automations').get(id);
+    account.clock.advance(2 * HOUR);
+    fake.settle(account);
+    const [run] = account.store.collection(`/automations/${id}/runs`).values();
+    expect(run.status).toBe('completed');
+    expect(stored.status).toBe('disabled');
+    // When the run ended, not when the clock was read.
+    expect(stored.updated_at).toBe(run.completed_at);
+  });
+
+  it('disables a draining automation when its last run is cancelled', async () => {
+    const { account, call, create, sendFor, runs } = setup();
+    const id = await create({ status: 'enabled' });
+    await sendFor();
+    await call('POST', `/automations/${id}/stop`, { drain: true });
+    const [run] = (await runs(id)).data;
+    const res = await call('POST', `/automations/${id}/runs/${run.id}/cancel`);
+    expect(res.status).toBe(200);
+    expect(account.store.collection('/automations').get(id).status).toBe(
+      'disabled',
+    );
+  });
+
+  it('refuses a drain that is not a boolean with 422', async () => {
+    const { call, create, get } = setup();
+    const id = await create({ status: 'enabled' });
+    const res = await call('POST', `/automations/${id}/stop`, {
+      drain: 'yes',
+    });
+    expectError(res, 422, { name: 'validation_error' });
+    expect((await get(id)).status).toBe('enabled');
+  });
+});
+
+describe('POST /automations/{automation_id}/runs/{run_id}/retry', () => {
+  it('can answer with the account rate limit, not only the run quota', async () => {
+    // A fixed clock keeps both requests in one rate window.
+    const { fake, call } = fakeAccount(
+      { rateLimit: { perSecond: 1 } },
+      { fake: { wallClock: () => 1_000_000 } },
+    );
+    const retry = () =>
+      call('POST', `/automations/${MISSING}/runs/${MISSING}/retry`);
+    expectError(await retry(), 404);
+    expectError(await retry(), 429, { name: 'rate_limit_exceeded' });
+    expect(fake.violations).toEqual([]);
+  });
+
+  it('refuses the runs Resend does not retry, with its messages', async () => {
+    const { account, call, create, sendFor, runs } = setup();
+    const id = await create({ status: 'enabled' });
+    await sendFor();
+    const [running] = (await runs(id)).data;
+    const retry = (runId) =>
+      call('POST', `/automations/${id}/runs/${runId}/retry`);
+    expectError(await retry(running.id), 422, {
+      message: 'This run is already running.',
+    });
+    account.clock.advance(2 * DAY);
+    expectError(await retry(running.id), 422, {
+      message: "This run can't be retried.",
+    });
+    await call('POST', `/automations/${id}/stop`);
+    expectError(await retry(running.id), 422, {
+      message: 'Enable the automation to retry this run.',
+    });
+    expectError(await retry(MISSING), 404);
+  });
+
+  it('refuses a run that failed because of its setup', async () => {
+    const { account, call, create, sendFor, onlyRun } = setup();
+    const id = await create({
+      status: 'enabled',
+      steps: [trigger(), sendEmail('news', { topic_id: NEWS })],
+      connections: [link('start', 'news')],
+    });
+    expect((await call('DELETE', `/topics/${NEWS}`)).status).toBe(200);
+    await sendFor();
+    account.clock.advance(MINUTE);
+    const run = await onlyRun(id);
+    expect(run.status).toBe('failed');
+    expectError(
+      await call('POST', `/automations/${id}/runs/${run.id}/retry`),
+      422,
+      { message: "Only runs that failed on Resend's side can be retried." },
+    );
   });
 });
 

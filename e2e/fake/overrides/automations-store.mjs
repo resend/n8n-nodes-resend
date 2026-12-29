@@ -562,6 +562,7 @@ export function resumeWaiting(account, contact, event) {
     current.endsAt = now;
     playRun(account, run, now);
   }
+  settleDraining(account);
 }
 
 /**
@@ -593,17 +594,45 @@ export function disableAutomation(account, automation) {
 }
 
 /**
- * Stops `automation` now (Resend's docs): it is disabled, and its runs in
- * progress and its quota_exceeded runs are cancelled at once.
+ * Stops `automation` now (Resend's docs): its quota_exceeded runs are
+ * cancelled. Without `drain` it is disabled and its runs in progress are
+ * cancelled at once. With `drain` an enabled one is `draining` while runs
+ * are in progress (`settleDraining` disables it after the last one), and a
+ * disabled or draining one keeps its status.
  */
-export function stopAutomation(account, automation) {
+export function stopAutomation(account, automation, drain = false) {
   const now = account.clock.now();
-  automation.status = 'disabled';
+  const runs = [...account.store.collection(runsPath(automation.id)).values()];
+  for (const run of runs) {
+    if (!drain || run.status === 'quota_exceeded') cancelRun(run, now);
+  }
+  if (!drain) {
+    automation.status = 'disabled';
+  } else if (automation.status === 'enabled') {
+    const running = runs.some((run) => run.status === 'running');
+    automation.status = running ? 'draining' : 'disabled';
+    automation.drained = running;
+  }
+  // unverified: updated_at changes when a drain leaves the status as is.
   automation.updated_at = iso(now);
-  for (const run of account.store
-    .collection(runsPath(automation.id))
-    .values()) {
-    cancelRun(run, now);
+}
+
+/**
+ * Resend's docs: a draining automation becomes `disabled` when its last
+ * run ends. Only one stopped here: a seeded draining one has runs the fake
+ * can't see. unverified: its updated_at is then when that run ended.
+ */
+export function settleDraining(account) {
+  for (const automation of account.store.collection(AUTOMATIONS).values()) {
+    if (automation.status !== 'draining' || !automation.drained) continue;
+    const runs = [
+      ...account.store.collection(runsPath(automation.id)).values(),
+    ];
+    if (runs.some((run) => run.status === 'running')) continue;
+    automation.status = 'disabled';
+    automation.updated_at = iso(
+      Math.max(...runs.map((run) => Date.parse(run.completed_at))),
+    );
   }
 }
 
