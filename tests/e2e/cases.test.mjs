@@ -1,8 +1,9 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { Workflow } from 'n8n-workflow';
+import { Expression, Workflow } from 'n8n-workflow';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { exactly, ref, step } from '../../e2e/cases/_helpers.mjs';
 import { readable } from '../../e2e/cases/transport/_common.mjs';
@@ -845,6 +846,14 @@ describe('expect.execution', () => {
 });
 
 describe('case helpers', () => {
+  // n8n-workflow leaves registering its evaluator to the host. This takes the
+  // `@n8n/tournament` n8n-workflow itself depends on.
+  const require = createRequire(import.meta.url);
+  const { Tournament } = createRequire(require.resolve('n8n-workflow'))(
+    '@n8n/tournament',
+  );
+  Expression.registerLegacyEvaluator(Tournament);
+
   /**
    * What n8n's own expression engine (n8n-workflow's, which runs a node's
    * parameters) makes of `expression` in the node after step `step`, whose
