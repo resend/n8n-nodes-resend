@@ -1,7 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="910" height="570" viewBox="0 0 910 570" role="img" aria-label="Operations tested: 100% (140/140)">
   <title>Operations tested: 100% (140/140)</title>
   <style>
-    .bg { fill: #ffffff; }
     .t { fill: #1f2328; font: 600 16px -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
     .n { fill: #1f2328; font: 13px -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
     .c { fill: #59636e; font: 12px -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
@@ -9,19 +8,16 @@
     .s-known { fill: #9a6700; }
     .s-failing { fill: #cf222e; }
     .s-missing, .s-uncovered { fill: #8c959f; }
-    .s-notPlanned { fill: #d0d7de; }
+    .s-notPlanned { fill: #818b98; fill-opacity: 0.35; }
     @media (prefers-color-scheme: dark) {
-      .bg { fill: #0d1117; }
       .t, .n { fill: #e6edf3; }
       .c { fill: #8b949e; }
       .s-supported, .s-passing { fill: #2ea043; }
       .s-known { fill: #d29922; }
       .s-failing { fill: #da3633; }
       .s-missing, .s-uncovered { fill: #6e7681; }
-      .s-notPlanned { fill: #30363d; }
     }
   </style>
-  <rect class="bg" width="910" height="570" rx="6"/>
   <text class="t" x="20" y="30" aria-hidden="true">Operations tested: 100% (140/140)</text>
   <text class="n" x="20" y="65">Account</text>
   <text class="c" x="890" y="65" text-anchor="end">4/4</text>
