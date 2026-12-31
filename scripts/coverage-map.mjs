@@ -53,7 +53,6 @@ const TEST_LEGEND = {
 };
 
 const STYLE = `
-    .bg { fill: #ffffff; }
     .t { fill: #1f2328; font: 600 16px -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
     .n { fill: #1f2328; font: 13px -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
     .c { fill: #59636e; font: 12px -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
@@ -61,16 +60,14 @@ const STYLE = `
     .s-known { fill: #9a6700; }
     .s-failing { fill: #cf222e; }
     .s-missing, .s-uncovered { fill: #8c959f; }
-    .s-notPlanned { fill: #d0d7de; }
+    .s-notPlanned { fill: #818b98; fill-opacity: 0.35; }
     @media (prefers-color-scheme: dark) {
-      .bg { fill: #0d1117; }
       .t, .n { fill: #e6edf3; }
       .c { fill: #8b949e; }
       .s-supported, .s-passing { fill: #2ea043; }
       .s-known { fill: #d29922; }
       .s-failing { fill: #da3633; }
       .s-missing, .s-uncovered { fill: #6e7681; }
-      .s-notPlanned { fill: #30363d; }
     }
   `;
 
@@ -137,7 +134,6 @@ export function renderRows({ title, rows, legend }) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${height}" viewBox="0 0 ${WIDTH} ${height}" role="img" aria-label="${escapeXml(title)}">
   <title>${escapeXml(title)}</title>
   <style>${STYLE}</style>
-  <rect class="bg" width="${WIDTH}" height="${height}" rx="6"/>
   <text class="t" x="${PAD}" y="${TITLE_BASELINE}" aria-hidden="true">${escapeXml(title)}</text>
 ${parts.join('\n')}
 </svg>

@@ -76,6 +76,11 @@ describe('renderRows', () => {
     expect(svg).toContain('.s-known { fill: #d29922; }');
   });
 
+  it('has no background, so the page shows through', () => {
+    const rects = svg.match(/<rect [^>]*>/g);
+    expect(rects.filter((r) => !r.includes('class="s-'))).toEqual([]);
+  });
+
   it('is accessible', () => {
     expect(svg).toContain('role="img"');
     expect(svg).toMatch(/aria-label="Demo &lt;1&gt;/);
